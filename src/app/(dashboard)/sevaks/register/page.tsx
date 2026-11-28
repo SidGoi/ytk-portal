@@ -1,12 +1,30 @@
 "use client";
+
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import { useBatch } from "@/context/BatchContext";
 import { SmartDropdown } from "@/components/ui/SmartDropdown";
 import { GujaratiInput } from "@/components/ui/GujaratiInput";
 import { FileUploader } from "@/components/ui/FileUploader";
 import { PhoneInput, COUNTRY_RULES } from "@/components/ui/PhoneInput";
 import { CalendarPicker } from "@/components/ui/CalendarPicker";
-import { Plus, Trash2, Check, ArrowRight, ArrowLeft, Search, Loader2 } from "lucide-react";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Plus,
+  Trash2,
+  Check,
+  ArrowRight,
+  ArrowLeft,
+  Search,
+  Loader2,
+} from "lucide-react";
 
 const STEPS = [
   "1. Personal",
@@ -21,10 +39,16 @@ const sanitizeName = (val: string) => val.replace(/[0-9]/g, "");
 
 export default function SevakRegistrationPage() {
   const router = useRouter();
+  const { batches, selectedBatch } = useBatch();
+  const [batchOptions, setBatchOptions] = useState<string[]>(() =>
+    batches.map((b) => b.code)
+  );
+
   const [step, setStep] = useState(0);
   const [submitting, setSubmitting] = useState(false);
+  const [submitStatus, setSubmitStatus] = useState<string>("");
   const [savedSevakId, setSavedSevakId] = useState<string | null>(null);
-  const [generatedYtkId, setGeneratedYtkId] = useState<string>("Auto-generated on Save");
+  const [pincodeLoading, setPincodeLoading] = useState(false);
 
   // Master data cache
   const [masters, setMasters] = useState<Record<string, any[]>>({});
@@ -35,7 +59,8 @@ export default function SevakRegistrationPage() {
 
   // Complete 6-Step Form State
   const [form, setForm] = useState<any>({
-    talimBatch: "",
+    talimBatch: batches[0]?.code || selectedBatch || "",
+    rollNumber: "",
     status: "Not Arrived",
     personal: {
       firstName: "",
@@ -48,7 +73,7 @@ export default function SevakRegistrationPage() {
       gender: "Male",
       maritalStatus: "SINGLE",
       height: "",
-      lensNumber: "",
+      hasGoggles: false,
       sevakPhotoUrl: "",
       latestPhotoUrl: "",
     },
@@ -80,13 +105,29 @@ export default function SevakRegistrationPage() {
     },
     referee: { name: "", cityVillage: "", countryCode: "+91", mobileNo: "" },
     inspiredBy: {
-      ytkSevak: { selected: false, lookupMode: "YTK ID", ytkId: "", name: "", city: "", mobileNo: "" },
+      ytkSevak: {
+        selected: false,
+        lookupMode: "YTK ID",
+        ytkId: "",
+        name: "",
+        city: "",
+        mobileNo: "",
+      },
       sant: { selected: false, santName: "" },
       bapa: { selected: false, interactions: [] },
       other: { selected: false, note: "" },
     },
     educations: [{ degree: "", specialization: "", passoutYear: "", remark: "" }],
-    employments: [{ companyName: "", jobRole: "", fromYear: "", toYear: "", specialization: "", remark: "" }],
+    employments: [
+      {
+        companyName: "",
+        jobRole: "",
+        fromYear: "",
+        toYear: "",
+        specialization: "",
+        remark: "",
+      },
+    ],
     familyMembers: [
       {
         satsangStatus: "Satsangi",
@@ -115,23 +156,69 @@ export default function SevakRegistrationPage() {
       hasVidyamandir: false,
       vidyamandirs: [{ name: "", from: "", to: "" }],
       registeredKaryakar: [{ activity: "", designation: "", details: "" }],
-      swayamsevak: [{ mandir: "", department: "", from: "", to: "", santNirdeshak: "", remark: "" }],
-      utsavSeva: [{ utsavName: "", department: "", roleType: "Swayam Sevak", skillDetails: "", santName: "", days: "" }],
+      swayamsevak: [
+        { mandir: "", department: "", from: "", to: "", santNirdeshak: "", remark: "" },
+      ],
+      utsavSeva: [
+        {
+          utsavName: "",
+          department: "",
+          roleType: "Swayam Sevak",
+          skillDetails: "",
+          santName: "",
+          days: "",
+        },
+      ],
     },
     other: {
       talents: [{ talent: "", grade: "", detail: "", experience: "" }],
       achievements: [{ category: "", otherAchievement: "", remarks: "" }],
       preferredLanguage: "",
       languageProficiency: [
-        { language: "", listening: "Good", reading: "Good", speaking: "Good", writing: "Good" },
+        {
+          language: "",
+          listening: "Good",
+          reading: "Good",
+          speaking: "Good",
+          writing: "Good",
+        },
       ],
     },
   });
 
+  // Always default to Latest Batch from BatchStore (/api/batches)
+  useEffect(() => {
+    if (batches.length > 0) {
+      const codes = batches.map((b) => b.code);
+      setBatchOptions(codes);
+      const latestCode = codes[0];
+      setForm((prev: any) => ({
+        ...prev,
+        talimBatch: prev.talimBatch || latestCode || selectedBatch || "",
+      }));
+    } else {
+      fetch("/api/batches")
+        .then((r) => r.json())
+        .then((data) => {
+          const codes = Array.isArray(data?.items)
+            ? data.items.map((b: any) => String(b.code))
+            : [];
+          setBatchOptions(codes);
+          const latestCode = data?.latestBatch || codes[0] || "";
+          if (latestCode) {
+            setForm((prev: any) => ({
+              ...prev,
+              talimBatch: prev.talimBatch || latestCode,
+            }));
+          }
+        })
+        .catch(() => {});
+    }
+  }, [batches, selectedBatch]);
+
   // Load initial master lists
   useEffect(() => {
     const categories = [
-      "TALIM_BATCH",
       "CASTE",
       "CATEGORY",
       "BLOOD_GROUP",
@@ -161,6 +248,47 @@ export default function SevakRegistrationPage() {
     setMasters((prev) => ({ ...prev, [cat]: [...(prev[cat] || []), item] }));
   };
 
+  // Auto-populate Taluka, District, State from 6-digit Indian Pincode
+  const handlePincodeChange = async (rawVal: string) => {
+    const pin = rawVal.replace(/\D/g, "").slice(0, 6);
+    setForm((prev: any) => ({
+      ...prev,
+      addresses: {
+        ...prev.addresses,
+        current: { ...prev.addresses.current, pincode: pin },
+      },
+    }));
+
+    if (pin.length === 6) {
+      setPincodeLoading(true);
+      try {
+        const res = await fetch(`https://api.postalpincode.in/pincode/${pin}`);
+        const data = await res.json();
+        const postOffice = data?.[0]?.PostOffice?.[0];
+        if (data?.[0]?.Status === "Success" && postOffice) {
+          setForm((prev: any) => ({
+            ...prev,
+            addresses: {
+              ...prev.addresses,
+              current: {
+                ...prev.addresses.current,
+                pincode: pin,
+                taluka: postOffice.Block && postOffice.Block !== "NA" ? postOffice.Block : postOffice.Division || prev.addresses.current.taluka,
+                district: postOffice.District || prev.addresses.current.district,
+                state: postOffice.State || prev.addresses.current.state,
+                country: postOffice.Country || "India",
+              },
+            },
+          }));
+        }
+      } catch {
+        // Silently allow manual entry if offline
+      } finally {
+        setPincodeLoading(false);
+      }
+    }
+  };
+
   // Dynamic City -> Taluka/District/State + City Area + Kshetra filtering
   const handleCityChange = async (cityId: string) => {
     const cityObj = (masters.CITY_VILLAGE || []).find((c) => c._id === cityId);
@@ -173,9 +301,9 @@ export default function SevakRegistrationPage() {
           cityVillage: cityId,
           cityArea: "",
           kshetra: "",
-          taluka: cityObj?.metadata?.talukaName || "",
-          district: cityObj?.metadata?.districtName || "",
-          state: cityObj?.metadata?.stateName || "",
+          taluka: cityObj?.metadata?.talukaName || prev.addresses.current.taluka,
+          district: cityObj?.metadata?.districtName || prev.addresses.current.district,
+          state: cityObj?.metadata?.stateName || prev.addresses.current.state,
           country: cityObj?.metadata?.countryName || "India",
         },
       },
@@ -187,11 +315,15 @@ export default function SevakRegistrationPage() {
         fetch(`/api/masters/KSHETRA?parentId=${cityId}`).then((r) => r.json()),
       ]);
       setCityAreas(Array.isArray(areasRes) ? areasRes : []);
-      setFilteredKshetras(Array.isArray(kshetraRes) && kshetraRes.length > 0 ? kshetraRes : masters.KSHETRA || []);
+      setFilteredKshetras(
+        Array.isArray(kshetraRes) && kshetraRes.length > 0
+          ? kshetraRes
+          : masters.KSHETRA || []
+      );
     }
   };
 
-  // Auto-populate Sant Nirdeshak, Nirdeshak, Mandir when Kshetra changes
+  // Auto-populate Sant Nirdeshak, Nirdeshak, Mandir when Kshetra changes (remains editable)
   const handleKshetraSelect = (
     kshetraId: string,
     target: "current" | "talim" | "submitted"
@@ -209,9 +341,9 @@ export default function SevakRegistrationPage() {
             current: {
               ...prev.addresses.current,
               kshetra: kshetraId,
-              santNirdeshak: meta.santNirdeshak || "",
-              nirdeshak: meta.nirdeshak || "",
-              mandir: meta.mandir || "",
+              santNirdeshak: meta.santNirdeshak || prev.addresses.current.santNirdeshak,
+              nirdeshak: meta.nirdeshak || prev.addresses.current.nirdeshak,
+              mandir: meta.mandir || prev.addresses.current.mandir,
             },
           },
         };
@@ -222,9 +354,9 @@ export default function SevakRegistrationPage() {
           addresses: {
             ...prev.addresses,
             talimKshetra: kshetraId,
-            talimSantNirdeshak: meta.santNirdeshak || "",
-            talimNirdeshak: meta.nirdeshak || "",
-            talimMandir: meta.mandir || "",
+            talimSantNirdeshak: meta.santNirdeshak || prev.addresses.talimSantNirdeshak,
+            talimNirdeshak: meta.nirdeshak || prev.addresses.talimNirdeshak,
+            talimMandir: meta.mandir || prev.addresses.talimMandir,
           },
         };
       }
@@ -233,9 +365,9 @@ export default function SevakRegistrationPage() {
         addresses: {
           ...prev.addresses,
           submittedFromKshetra: kshetraId,
-          submittedSantNirdeshak: meta.santNirdeshak || "",
-          submittedNirdeshak: meta.nirdeshak || "",
-          submittedMandir: meta.mandir || "",
+          submittedSantNirdeshak: meta.santNirdeshak || prev.addresses.submittedSantNirdeshak,
+          submittedNirdeshak: meta.nirdeshak || prev.addresses.submittedNirdeshak,
+          submittedMandir: meta.mandir || prev.addresses.submittedMandir,
         },
       };
     });
@@ -244,18 +376,25 @@ export default function SevakRegistrationPage() {
   // Lookup Inspired-By YTK Sevak
   const handleLookupSevak = async () => {
     if (!lookupQuery.trim()) return;
-    const res = await fetch(`/api/sevaks/lookup?q=${encodeURIComponent(lookupQuery.trim())}`);
-    const data = await res.json();
-    if (data) {
-      setForm((prev: any) => ({
-        ...prev,
-        inspiredBy: {
-          ...prev.inspiredBy,
-          ytkSevak: { ...prev.inspiredBy.ytkSevak, ...data },
-        },
-      }));
-    } else {
-      alert("No existing Sevak found with that YTK ID or Mobile Number.");
+    try {
+      const res = await fetch(
+        `/api/sevaks/lookup?q=${encodeURIComponent(lookupQuery.trim())}`
+      );
+      const data = await res.json();
+      if (data && data.ytkId) {
+        setForm((prev: any) => ({
+          ...prev,
+          inspiredBy: {
+            ...prev.inspiredBy,
+            ytkSevak: { ...prev.inspiredBy.ytkSevak, ...data },
+          },
+        }));
+        toast.success(`Found Sevak ${data.ytkId}`);
+      } else {
+        toast.info("No existing Sevak found with that YTK ID or Mobile Number.");
+      }
+    } catch {
+      toast.error("Failed to look up Sevak details.");
     }
   };
 
@@ -266,8 +405,13 @@ export default function SevakRegistrationPage() {
     setForm({ ...form, educations: updated });
 
     if (degreeId) {
-      const specs = await fetch(`/api/masters/SPECIALIZATION?parentId=${degreeId}`).then((r) => r.json());
-      setSpecializations((prev) => ({ ...prev, [idx]: Array.isArray(specs) ? specs : [] }));
+      const specs = await fetch(
+        `/api/masters/SPECIALIZATION?parentId=${degreeId}`
+      ).then((r) => r.json());
+      setSpecializations((prev) => ({
+        ...prev,
+        [idx]: Array.isArray(specs) ? specs : [],
+      }));
     }
   };
 
@@ -306,6 +450,7 @@ export default function SevakRegistrationPage() {
       const p = form.personal;
       return Boolean(
         form.talimBatch &&
+          String(form.rollNumber || "").trim() &&
           p.firstName.trim() &&
           p.middleName.trim() &&
           p.lastName.trim() &&
@@ -322,31 +467,108 @@ export default function SevakRegistrationPage() {
     return true;
   };
 
+  // Deferred Cloudinary Upload Helper (runs only on final form submit)
+  const uploadSingleFile = async (
+    fileOrUrl: File | string | null,
+    folder: string
+  ): Promise<string> => {
+    if (!fileOrUrl) return "";
+    if (typeof fileOrUrl === "string") return fileOrUrl;
+
+    const fd = new FormData();
+    fd.append("file", fileOrUrl);
+    fd.append("folder", folder);
+
+    const res = await fetch("/api/upload", {
+      method: "POST",
+      body: fd,
+    });
+    const data = await res.json();
+
+    if (!res.ok || !data?.url) {
+      throw new Error(data?.error || `Failed to upload ${fileOrUrl.name}`);
+    }
+    return data.url;
+  };
+
   const handleFinalSubmit = async () => {
     setSubmitting(true);
-    const payload = {
-      ...form,
-      personal: {
-        ...form.personal,
-        height: form.personal.height ? parseFloat(form.personal.height) : undefined,
-        lensNumber: form.personal.lensNumber ? parseFloat(form.personal.lensNumber) : 0,
-      },
-    };
+    try {
+      const hasQueuedFiles =
+        form.personal.sevakPhotoUrl instanceof File ||
+        form.personal.latestPhotoUrl instanceof File ||
+        (form.inspiredBy.bapa.interactions || []).some(
+          (i: any) => i.fileUrl instanceof File
+        );
 
-    const res = await fetch("/api/sevaks", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    const created = await res.json();
-    setSubmitting(false);
+      if (hasQueuedFiles) {
+        setSubmitStatus("Uploading photos & documents...");
+      }
 
-    if (created?._id) {
+      // 1. Upload queued files to Cloudinary first in parallel
+      const [sevakPhotoUrl, latestPhotoUrl, uploadedInteractions] =
+        await Promise.all([
+          uploadSingleFile(form.personal.sevakPhotoUrl, "ytk/sevak_photos"),
+          uploadSingleFile(form.personal.latestPhotoUrl, "ytk/latest_photos"),
+          Promise.all(
+            (form.inspiredBy.bapa.interactions || []).map(async (inter: any) => ({
+              ...inter,
+              fileUrl: await uploadSingleFile(
+                inter.fileUrl,
+                "ytk/bapa_interactions"
+              ),
+            }))
+          ),
+        ]);
+
+      setSubmitStatus("Saving Sevak record...");
+
+      // 2. Build clean DB payload with Cloudinary URLs
+      const payload = {
+        ...form,
+        rollNumber: Number(form.rollNumber),
+        personal: {
+          ...form.personal,
+          sevakPhotoUrl,
+          latestPhotoUrl,
+          height: form.personal.height
+            ? parseFloat(form.personal.height)
+            : undefined,
+          hasGoggles: Boolean(form.personal.hasGoggles),
+        },
+        inspiredBy: {
+          ...form.inspiredBy,
+          bapa: {
+            ...form.inspiredBy.bapa,
+            interactions: uploadedInteractions,
+          },
+        },
+      };
+
+      // 3. Store complete Sevak record in MongoDB
+      const res = await fetch("/api/sevaks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const created = await res.json();
+
+      if (!res.ok || !created?._id) {
+        toast.error(created?.error || "Failed to save Sevak record.");
+        return;
+      }
+
       setSavedSevakId(created._id);
-      setGeneratedYtkId(created.ytkId);
+      toast.success(
+        `Sevak (Roll #${created.rollNumber || form.rollNumber}) registered successfully!`,
+        { duration: 2500 }
+      );
       router.push("/sevaks");
-    } else {
-      alert(created?.error || "Failed to save Sevak record.");
+    } catch (err: any) {
+      toast.error(err?.message || "Error uploading files or saving registration.");
+    } finally {
+      setSubmitting(false);
+      setSubmitStatus("");
     }
   };
 
@@ -355,9 +577,6 @@ export default function SevakRegistrationPage() {
       {/* Top Page Title */}
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-bold text-slate-900">New registration</h1>
-        <div className="rounded-xl bg-slate-900 text-white px-4 py-2 text-xs font-mono">
-          System ID: <span className="font-bold text-blue-400">{generatedYtkId}</span>
-        </div>
       </div>
 
       {/* Clean Numbered Stepper with Line Progress */}
@@ -371,7 +590,7 @@ export default function SevakRegistrationPage() {
                 key={label}
                 type="button"
                 onClick={() => idx <= step && setStep(idx)}
-                className="flex flex-col gap-2 text-left group"
+                className="flex flex-col gap-2 text-left group cursor-pointer"
               >
                 <div className="flex items-center gap-2">
                   <span
@@ -387,7 +606,11 @@ export default function SevakRegistrationPage() {
                   </span>
                   <span
                     className={`text-xs font-semibold truncate ${
-                      isCurrent ? "text-blue-700" : isCompleted ? "text-slate-800" : "text-slate-400"
+                      isCurrent
+                        ? "text-blue-700"
+                        : isCompleted
+                        ? "text-slate-800"
+                        : "text-slate-400"
                     }`}
                   >
                     {label.replace(/^\d+\.\s*/, "")}
@@ -396,7 +619,11 @@ export default function SevakRegistrationPage() {
                 <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
                   <div
                     className={`h-full transition-all duration-300 ${
-                      isCompleted ? "w-full bg-emerald-500" : isCurrent ? "w-1/2 bg-blue-600" : "w-0"
+                      isCompleted
+                        ? "w-full bg-emerald-500"
+                        : isCurrent
+                        ? "w-1/2 bg-blue-600"
+                        : "w-0"
                     }`}
                   />
                 </div>
@@ -415,56 +642,117 @@ export default function SevakRegistrationPage() {
             </h2>
 
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-              <SmartDropdown
-                label="Talim Batch"
-                category="TALIM_BATCH"
-                options={masters.TALIM_BATCH || []}
-                value={form.talimBatch}
-                onChange={(val) => setForm({ ...form, talimBatch: val })}
-                onOptionAdded={(item) => appendMaster("TALIM_BATCH", item)}
-                required
-              />
+              {/* Talim Batch fetched from BatchStore and defaulted to Latest Batch */}
               <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700">Sevak System ID</label>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Talim Batch *
+                </label>
+                <Select
+                  value={form.talimBatch}
+                  onValueChange={(val) => val && setForm({ ...form, talimBatch: val })}
+                >
+                  <SelectTrigger className="h-10 w-full rounded-lg border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 cursor-pointer">
+                    <SelectValue placeholder="Select Talim Batch">
+                      {form.talimBatch ? `Batch ${form.talimBatch}` : "Select Talim Batch"}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent
+                    sideOffset={4}
+                    className="z-50 rounded-xl border-slate-200 bg-white shadow-xl"
+                  >
+                    {batchOptions.length === 0 ? (
+                      <SelectItem value="NO_BATCH" disabled className="text-xs text-slate-400">
+                        No batches found — create one in top menu
+                      </SelectItem>
+                    ) : (
+                      batchOptions.map((code, idx) => (
+                        <SelectItem
+                          key={code}
+                          value={code}
+                          className="text-sm font-medium cursor-pointer"
+                        >
+                          Batch {code} {idx === 0 ? "(Latest)" : ""}
+                        </SelectItem>
+                      ))
+                    )}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {/* Roll Number (Number Input replacing Sevak System ID) */}
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-slate-700">
+                  Roll Number *
+                </label>
                 <input
-                  type="text"
-                  readOnly
-                  value={generatedYtkId}
-                  className="w-full rounded-lg border border-slate-200 bg-slate-100 px-3 py-2 text-sm font-mono text-slate-600 cursor-not-allowed"
+                  type="number"
+                  min={1}
+                  required
+                  placeholder="e.g. 101"
+                  value={form.rollNumber}
+                  onChange={(e) =>
+                    setForm({ ...form, rollNumber: e.target.value })
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
               </div>
+
               <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700">First Name *</label>
+                <label className="block text-xs font-semibold text-slate-700">
+                  First Name *
+                </label>
                 <input
                   type="text"
                   required
                   value={form.personal.firstName}
                   onChange={(e) =>
-                    setForm({ ...form, personal: { ...form.personal, firstName: sanitizeName(e.target.value) } })
+                    setForm({
+                      ...form,
+                      personal: {
+                        ...form.personal,
+                        firstName: sanitizeName(e.target.value),
+                      },
+                    })
                   }
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
               </div>
               <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700">Middle Name *</label>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Middle Name *
+                </label>
                 <input
                   type="text"
                   required
                   value={form.personal.middleName}
                   onChange={(e) =>
-                    setForm({ ...form, personal: { ...form.personal, middleName: sanitizeName(e.target.value) } })
+                    setForm({
+                      ...form,
+                      personal: {
+                        ...form.personal,
+                        middleName: sanitizeName(e.target.value),
+                      },
+                    })
                   }
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
               </div>
               <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700">Last Name *</label>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Last Name *
+                </label>
                 <input
                   type="text"
                   required
                   value={form.personal.lastName}
                   onChange={(e) =>
-                    setForm({ ...form, personal: { ...form.personal, lastName: sanitizeName(e.target.value) } })
+                    setForm({
+                      ...form,
+                      personal: {
+                        ...form.personal,
+                        lastName: sanitizeName(e.target.value),
+                      },
+                    })
                   }
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
@@ -473,14 +761,21 @@ export default function SevakRegistrationPage() {
                 label="Birth Date"
                 required
                 value={form.personal.birthDate}
-                onChangeSingle={(iso) => setForm({ ...form, personal: { ...form.personal, birthDate: iso } })}
+                onChangeSingle={(iso) =>
+                  setForm({
+                    ...form,
+                    personal: { ...form.personal, birthDate: iso },
+                  })
+                }
               />
               <SmartDropdown
                 label="Caste"
                 category="CASTE"
                 options={masters.CASTE || []}
                 value={form.personal.caste}
-                onChange={(val) => setForm({ ...form, personal: { ...form.personal, caste: val } })}
+                onChange={(val) =>
+                  setForm({ ...form, personal: { ...form.personal, caste: val } })
+                }
                 onOptionAdded={(item) => appendMaster("CASTE", item)}
               />
               <SmartDropdown
@@ -488,7 +783,9 @@ export default function SevakRegistrationPage() {
                 category="CATEGORY"
                 options={masters.CATEGORY || []}
                 value={form.personal.category}
-                onChange={(val) => setForm({ ...form, personal: { ...form.personal, category: val } })}
+                onChange={(val) =>
+                  setForm({ ...form, personal: { ...form.personal, category: val } })
+                }
                 onOptionAdded={(item) => appendMaster("CATEGORY", item)}
               />
               <SmartDropdown
@@ -496,70 +793,113 @@ export default function SevakRegistrationPage() {
                 category="BLOOD_GROUP"
                 options={masters.BLOOD_GROUP || []}
                 value={form.personal.bloodGroup}
-                onChange={(val) => setForm({ ...form, personal: { ...form.personal, bloodGroup: val } })}
+                onChange={(val) =>
+                  setForm({ ...form, personal: { ...form.personal, bloodGroup: val } })
+                }
                 onOptionAdded={(item) => appendMaster("BLOOD_GROUP", item)}
               />
               <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700">Gender</label>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Gender
+                </label>
                 <select
                   value={form.personal.gender}
-                  onChange={(e) => setForm({ ...form, personal: { ...form.personal, gender: e.target.value } })}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      personal: { ...form.personal, gender: e.target.value },
+                    })
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm cursor-pointer"
                 >
                   <option value="Male">Male</option>
                   <option value="Female">Female</option>
                 </select>
               </div>
               <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700">Marital Status</label>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Marital Status
+                </label>
                 <select
                   value={form.personal.maritalStatus}
-                  onChange={(e) => setForm({ ...form, personal: { ...form.personal, maritalStatus: e.target.value } })}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      personal: { ...form.personal, maritalStatus: e.target.value },
+                    })
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm cursor-pointer"
                 >
                   <option value="SINGLE">SINGLE</option>
                   <option value="MARRIED">MARRIED</option>
                 </select>
               </div>
               <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700">Height (ft, e.g., 5.8)</label>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Height (ft, e.g., 5.8)
+                </label>
                 <input
                   type="number"
                   step="0.01"
                   value={form.personal.height}
-                  onChange={(e) => setForm({ ...form, personal: { ...form.personal, height: e.target.value } })}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      personal: { ...form.personal, height: e.target.value },
+                    })
+                  }
                   placeholder="5.8"
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
               </div>
-              <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700">Lens Number (Vision)</label>
-                <input
-                  type="number"
-                  step="0.25"
-                  value={form.personal.lensNumber}
-                  onChange={(e) => setForm({ ...form, personal: { ...form.personal, lensNumber: e.target.value } })}
-                  placeholder="-1.5"
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                />
+
+              {/* Goggles / Vision Checkbox */}
+              <div className="space-y-1.5 flex flex-col justify-end">
+                <label className="inline-flex items-center gap-2.5 h-10 rounded-lg border border-slate-300 bg-slate-50/70 px-3.5 text-xs font-semibold text-slate-800 cursor-pointer hover:bg-slate-100/80 transition">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(form.personal.hasGoggles)}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        personal: {
+                          ...form.personal,
+                          hasGoggles: e.target.checked,
+                        },
+                      })
+                    }
+                    className="h-4 w-4 rounded border-slate-300 text-blue-600 cursor-pointer"
+                  />
+                  <span>Goggles / Vision</span>
+                </label>
               </div>
             </div>
 
-            {/* Dual Photo Uploads */}
+            {/* Dual Photo Uploads (Deferred until final form submit) */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
               <FileUploader
                 label="Sevak Photo"
                 accept="image/*"
                 folder="ytk/sevak_photos"
                 value={form.personal.sevakPhotoUrl}
-                onChange={(url) => setForm({ ...form, personal: { ...form.personal, sevakPhotoUrl: url } })}
+                onChange={(fileOrUrl) =>
+                  setForm({
+                    ...form,
+                    personal: { ...form.personal, sevakPhotoUrl: fileOrUrl },
+                  })
+                }
               />
               <FileUploader
                 label="Latest Photo"
                 accept="image/*"
                 folder="ytk/latest_photos"
                 value={form.personal.latestPhotoUrl}
-                onChange={(url) => setForm({ ...form, personal: { ...form.personal, latestPhotoUrl: url } })}
+                onChange={(fileOrUrl) =>
+                  setForm({
+                    ...form,
+                    personal: { ...form.personal, latestPhotoUrl: fileOrUrl },
+                  })
+                }
               />
             </div>
           </div>
@@ -571,18 +911,31 @@ export default function SevakRegistrationPage() {
             </h2>
 
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-              <div className="md:col-span-2">
-                <GujaratiInput
-                  label="Current Address"
+              {/* English Current Address Input */}
+              <div className="md:col-span-2 space-y-1.5">
+                <label className="block text-xs font-semibold text-slate-700">
+                  Current Address
+                </label>
+                <input
+                  type="text"
+                  placeholder="House / Street / Landmark in English"
                   value={form.addresses.current.address}
-                  onChange={(val) =>
+                  onChange={(e) =>
                     setForm({
                       ...form,
-                      addresses: { ...form.addresses, current: { ...form.addresses.current, address: val } },
+                      addresses: {
+                        ...form.addresses,
+                        current: {
+                          ...form.addresses.current,
+                          address: e.target.value,
+                        },
+                      },
                     })
                   }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
               </div>
+
               <SmartDropdown
                 label="City / Village"
                 category="CITY_VILLAGE"
@@ -600,44 +953,180 @@ export default function SevakRegistrationPage() {
                 onChange={(val) =>
                   setForm({
                     ...form,
-                    addresses: { ...form.addresses, current: { ...form.addresses.current, cityArea: val } },
+                    addresses: {
+                      ...form.addresses,
+                      current: { ...form.addresses.current, cityArea: val },
+                    },
                   })
                 }
                 onOptionAdded={(item) => setCityAreas((prev) => [...prev, item])}
               />
+
+              {/* Pincode triggers auto Taluka, District, State */}
               <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700">Taluka</label>
-                <input
-                  readOnly
-                  value={form.addresses.current.taluka}
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700">District</label>
-                <input
-                  readOnly
-                  value={form.addresses.current.district}
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700">State</label>
-                <input
-                  readOnly
-                  value={form.addresses.current.state}
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700">Pincode</label>
+                <label className="flex items-center justify-between text-xs font-semibold text-slate-700">
+                  <span>Pincode</span>
+                  {pincodeLoading && (
+                    <span className="text-[10px] text-blue-600 font-medium">
+                      Looking up...
+                    </span>
+                  )}
+                </label>
                 <input
                   type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  placeholder="e.g. 380001"
                   value={form.addresses.current.pincode}
+                  onChange={(e) => handlePincodeChange(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-slate-700">
+                  Taluka
+                </label>
+                <input
+                  type="text"
+                  value={form.addresses.current.taluka}
                   onChange={(e) =>
                     setForm({
                       ...form,
-                      addresses: { ...form.addresses, current: { ...form.addresses.current, pincode: e.target.value } },
+                      addresses: {
+                        ...form.addresses,
+                        current: {
+                          ...form.addresses.current,
+                          taluka: e.target.value,
+                        },
+                      },
+                    })
+                  }
+                  className="w-full rounded-lg border border-slate-300 bg-slate-50/70 px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-slate-700">
+                  District
+                </label>
+                <input
+                  type="text"
+                  value={form.addresses.current.district}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      addresses: {
+                        ...form.addresses,
+                        current: {
+                          ...form.addresses.current,
+                          district: e.target.value,
+                        },
+                      },
+                    })
+                  }
+                  className="w-full rounded-lg border border-slate-300 bg-slate-50/70 px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-slate-700">
+                  State
+                </label>
+                <input
+                  type="text"
+                  value={form.addresses.current.state}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      addresses: {
+                        ...form.addresses,
+                        current: {
+                          ...form.addresses.current,
+                          state: e.target.value,
+                        },
+                      },
+                    })
+                  }
+                  className="w-full rounded-lg border border-slate-300 bg-slate-50/70 px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+
+            {/* Current Kshetra Group (Editable Sant Nirdeshak, Nirdeshak, Mandir) */}
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4 pt-2 border-t border-slate-100">
+              <SmartDropdown
+                label="Current Kshetra"
+                category="KSHETRA"
+                parentId={form.addresses.current.cityVillage}
+                options={
+                  filteredKshetras.length > 0
+                    ? filteredKshetras
+                    : masters.KSHETRA || []
+                }
+                value={form.addresses.current.kshetra}
+                onChange={(val) => handleKshetraSelect(val, "current")}
+                onOptionAdded={(item) => appendMaster("KSHETRA", item)}
+              />
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-slate-700">
+                  Sant Nirdeshak
+                </label>
+                <input
+                  type="text"
+                  value={form.addresses.current.santNirdeshak}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      addresses: {
+                        ...form.addresses,
+                        current: {
+                          ...form.addresses.current,
+                          santNirdeshak: e.target.value,
+                        },
+                      },
+                    })
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-slate-700">
+                  Nirdeshak
+                </label>
+                <input
+                  type="text"
+                  value={form.addresses.current.nirdeshak}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      addresses: {
+                        ...form.addresses,
+                        current: {
+                          ...form.addresses.current,
+                          nirdeshak: e.target.value,
+                        },
+                      },
+                    })
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-slate-700">
+                  Mandir
+                </label>
+                <input
+                  type="text"
+                  value={form.addresses.current.mandir}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      addresses: {
+                        ...form.addresses,
+                        current: {
+                          ...form.addresses.current,
+                          mandir: e.target.value,
+                        },
+                      },
                     })
                   }
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
@@ -645,76 +1134,45 @@ export default function SevakRegistrationPage() {
               </div>
             </div>
 
-            {/* Current Kshetra Group */}
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4 pt-2 border-t border-slate-100">
-              <SmartDropdown
-                label="Current Kshetra"
-                category="KSHETRA"
-                parentId={form.addresses.current.cityVillage}
-                options={filteredKshetras.length > 0 ? filteredKshetras : masters.KSHETRA || []}
-                value={form.addresses.current.kshetra}
-                onChange={(val) => handleKshetraSelect(val, "current")}
-                onOptionAdded={(item) => appendMaster("KSHETRA", item)}
-              />
-              <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700">Sant Nirdeshak</label>
-                <input
-                  readOnly
-                  value={form.addresses.current.santNirdeshak}
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700">Nirdeshak</label>
-                <input
-                  readOnly
-                  value={form.addresses.current.nirdeshak}
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700">Mandir</label>
-                <input
-                  readOnly
-                  value={form.addresses.current.mandir}
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
-                />
-              </div>
-            </div>
-
             {/* Address Clone Checkboxes */}
             <div className="flex flex-wrap gap-6 pt-2">
-              <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700">
+              <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={form.addresses.isPermanentSameAsCurrent}
                   onChange={(e) =>
                     setForm({
                       ...form,
-                      addresses: { ...form.addresses, isPermanentSameAsCurrent: e.target.checked },
+                      addresses: {
+                        ...form.addresses,
+                        isPermanentSameAsCurrent: e.target.checked,
+                      },
                     })
                   }
-                  className="rounded border-slate-300 text-blue-600"
+                  className="rounded border-slate-300 text-blue-600 cursor-pointer"
                 />
                 Is PERMANENT ADDRESS same as CURRENT ADDRESS
               </label>
-              <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700">
+              <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={form.addresses.isTalimSameAsCurrent}
                   onChange={(e) =>
                     setForm({
                       ...form,
-                      addresses: { ...form.addresses, isTalimSameAsCurrent: e.target.checked },
+                      addresses: {
+                        ...form.addresses,
+                        isTalimSameAsCurrent: e.target.checked,
+                      },
                     })
                   }
-                  className="rounded border-slate-300 text-blue-600"
+                  className="rounded border-slate-300 text-blue-600 cursor-pointer"
                 />
                 Is TALIM ADDRESS same as CURRENT ADDRESS
               </label>
             </div>
 
-            {/* Talim Kshetra & Submitted From Kshetra */}
+            {/* Talim Kshetra & Submitted From Kshetra (Editable Sant Nirdeshak, Nirdeshak, Mandir) */}
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4 pt-2 border-t border-slate-100">
               <SmartDropdown
                 label="Talim Kshetra"
@@ -726,27 +1184,60 @@ export default function SevakRegistrationPage() {
                 required
               />
               <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700">Sant Nirdeshak</label>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Sant Nirdeshak
+                </label>
                 <input
-                  readOnly
+                  type="text"
                   value={form.addresses.talimSantNirdeshak}
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      addresses: {
+                        ...form.addresses,
+                        talimSantNirdeshak: e.target.value,
+                      },
+                    })
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
               </div>
               <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700">Nirdeshak</label>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Nirdeshak
+                </label>
                 <input
-                  readOnly
+                  type="text"
                   value={form.addresses.talimNirdeshak}
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      addresses: {
+                        ...form.addresses,
+                        talimNirdeshak: e.target.value,
+                      },
+                    })
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
               </div>
               <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700">Mandir</label>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Mandir
+                </label>
                 <input
-                  readOnly
+                  type="text"
                   value={form.addresses.talimMandir}
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      addresses: {
+                        ...form.addresses,
+                        talimMandir: e.target.value,
+                      },
+                    })
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
               </div>
 
@@ -760,27 +1251,60 @@ export default function SevakRegistrationPage() {
                 required
               />
               <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700">Sant Nirdeshak</label>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Sant Nirdeshak
+                </label>
                 <input
-                  readOnly
+                  type="text"
                   value={form.addresses.submittedSantNirdeshak}
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      addresses: {
+                        ...form.addresses,
+                        submittedSantNirdeshak: e.target.value,
+                      },
+                    })
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
               </div>
               <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700">Nirdeshak</label>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Nirdeshak
+                </label>
                 <input
-                  readOnly
+                  type="text"
                   value={form.addresses.submittedNirdeshak}
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      addresses: {
+                        ...form.addresses,
+                        submittedNirdeshak: e.target.value,
+                      },
+                    })
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
               </div>
               <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700">Mandir</label>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Mandir
+                </label>
                 <input
-                  readOnly
+                  type="text"
                   value={form.addresses.submittedMandir}
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      addresses: {
+                        ...form.addresses,
+                        submittedMandir: e.target.value,
+                      },
+                    })
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
               </div>
             </div>
@@ -793,12 +1317,20 @@ export default function SevakRegistrationPage() {
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700">Referee Name</label>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Referee Name
+                </label>
                 <input
                   type="text"
                   value={form.referee.name}
                   onChange={(e) =>
-                    setForm({ ...form, referee: { ...form.referee, name: sanitizeName(e.target.value) } })
+                    setForm({
+                      ...form,
+                      referee: {
+                        ...form.referee,
+                        name: sanitizeName(e.target.value),
+                      },
+                    })
                   }
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
@@ -808,15 +1340,30 @@ export default function SevakRegistrationPage() {
                 category="CITY_VILLAGE"
                 options={masters.CITY_VILLAGE || []}
                 value={form.referee.cityVillage}
-                onChange={(val) => setForm({ ...form, referee: { ...form.referee, cityVillage: val } })}
+                onChange={(val) =>
+                  setForm({
+                    ...form,
+                    referee: { ...form.referee, cityVillage: val },
+                  })
+                }
                 onOptionAdded={(item) => appendMaster("CITY_VILLAGE", item)}
               />
               <PhoneInput
                 label="Referee Mobile No."
                 countryCode={form.referee.countryCode}
                 mobileNo={form.referee.mobileNo}
-                onCountryChange={(c) => setForm({ ...form, referee: { ...form.referee, countryCode: c } })}
-                onNumberChange={(n) => setForm({ ...form, referee: { ...form.referee, mobileNo: n } })}
+                onCountryChange={(c) =>
+                  setForm({
+                    ...form,
+                    referee: { ...form.referee, countryCode: c },
+                  })
+                }
+                onNumberChange={(n) =>
+                  setForm({
+                    ...form,
+                    referee: { ...form.referee, mobileNo: n },
+                  })
+                }
               />
             </div>
 
@@ -830,7 +1377,10 @@ export default function SevakRegistrationPage() {
                   { key: "bapa", label: "Bapa" },
                   { key: "other", label: "Other" },
                 ].map((opt) => (
-                  <label key={opt.key} className="inline-flex items-center gap-2 text-xs font-medium text-slate-800">
+                  <label
+                    key={opt.key}
+                    className="inline-flex items-center gap-2 text-xs font-medium text-slate-800 cursor-pointer"
+                  >
                     <input
                       type="checkbox"
                       checked={form.inspiredBy[opt.key].selected}
@@ -839,11 +1389,14 @@ export default function SevakRegistrationPage() {
                           ...form,
                           inspiredBy: {
                             ...form.inspiredBy,
-                            [opt.key]: { ...form.inspiredBy[opt.key], selected: e.target.checked },
+                            [opt.key]: {
+                              ...form.inspiredBy[opt.key],
+                              selected: e.target.checked,
+                            },
                           },
                         })
                       }
-                      className="rounded border-slate-300 text-blue-600"
+                      className="rounded border-slate-300 text-blue-600 cursor-pointer"
                     />
                     {opt.label}
                   </label>
@@ -855,7 +1408,9 @@ export default function SevakRegistrationPage() {
                 <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
                   <div className="flex flex-wrap items-end gap-3">
                     <div className="space-y-1">
-                      <label className="text-[11px] font-semibold text-slate-600">Search By</label>
+                      <label className="text-[11px] font-semibold text-slate-600">
+                        Search By
+                      </label>
                       <select
                         value={form.inspiredBy.ytkSevak.lookupMode}
                         onChange={(e) =>
@@ -863,11 +1418,14 @@ export default function SevakRegistrationPage() {
                             ...form,
                             inspiredBy: {
                               ...form.inspiredBy,
-                              ytkSevak: { ...form.inspiredBy.ytkSevak, lookupMode: e.target.value },
+                              ytkSevak: {
+                                ...form.inspiredBy.ytkSevak,
+                                lookupMode: e.target.value,
+                              },
                             },
                           })
                         }
-                        className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                        className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs cursor-pointer"
                       >
                         <option value="YTK ID">YTK ID</option>
                         <option value="Mobile Number">Mobile Number</option>
@@ -881,14 +1439,14 @@ export default function SevakRegistrationPage() {
                         type="text"
                         value={lookupQuery}
                         onChange={(e) => setLookupQuery(e.target.value)}
-                        placeholder="e.g. YTK2025S014 or 9876543210"
+                        placeholder="e.g. YTK2026F001 or 9876543210"
                         className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
                       />
                     </div>
                     <button
                       type="button"
                       onClick={handleLookupSevak}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-blue-700"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-blue-700 cursor-pointer"
                     >
                       <Search className="w-3.5 h-3.5" />
                       Fetch Details
@@ -897,19 +1455,27 @@ export default function SevakRegistrationPage() {
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
                     <div>
                       <span className="text-slate-400 block">YTK ID</span>
-                      <span className="font-semibold">{form.inspiredBy.ytkSevak.ytkId || "—"}</span>
+                      <span className="font-semibold">
+                        {form.inspiredBy.ytkSevak.ytkId || "—"}
+                      </span>
                     </div>
                     <div>
                       <span className="text-slate-400 block">Name</span>
-                      <span className="font-semibold">{form.inspiredBy.ytkSevak.name || "—"}</span>
+                      <span className="font-semibold">
+                        {form.inspiredBy.ytkSevak.name || "—"}
+                      </span>
                     </div>
                     <div>
                       <span className="text-slate-400 block">City</span>
-                      <span className="font-semibold">{form.inspiredBy.ytkSevak.city || "—"}</span>
+                      <span className="font-semibold">
+                        {form.inspiredBy.ytkSevak.city || "—"}
+                      </span>
                     </div>
                     <div>
                       <span className="text-slate-400 block">Mobile Number</span>
-                      <span className="font-semibold">{form.inspiredBy.ytkSevak.mobileNo || "—"}</span>
+                      <span className="font-semibold">
+                        {form.inspiredBy.ytkSevak.mobileNo || "—"}
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -918,14 +1484,19 @@ export default function SevakRegistrationPage() {
               {/* 2. Sant */}
               {form.inspiredBy.sant.selected && (
                 <div className="max-w-md">
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Sant Name</label>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Sant Name
+                  </label>
                   <input
                     type="text"
                     value={form.inspiredBy.sant.santName}
                     onChange={(e) =>
                       setForm({
                         ...form,
-                        inspiredBy: { ...form.inspiredBy, sant: { selected: true, santName: e.target.value } },
+                        inspiredBy: {
+                          ...form.inspiredBy,
+                          sant: { selected: true, santName: e.target.value },
+                        },
                       })
                     }
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
@@ -937,75 +1508,116 @@ export default function SevakRegistrationPage() {
               {form.inspiredBy.bapa.selected && (
                 <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
                   <div className="flex flex-wrap gap-4">
-                    {["In-Person", "Patra", "Voice Note", "Other"].map((bType) => {
-                      const active = form.inspiredBy.bapa.interactions.some((i: any) => i.type === bType);
-                      return (
-                        <label key={bType} className="inline-flex items-center gap-2 text-xs font-medium">
-                          <input
-                            type="checkbox"
-                            checked={active}
-                            onChange={() => toggleBapaInteraction(bType)}
-                            className="rounded border-slate-300 text-blue-600"
-                          />
-                          {bType}
-                        </label>
-                      );
-                    })}
+                    {["In-Person", "Patra", "Voice Note", "Other"].map(
+                      (bType) => {
+                        const active =
+                          form.inspiredBy.bapa.interactions.some(
+                            (i: any) => i.type === bType
+                          );
+                        return (
+                          <label
+                            key={bType}
+                            className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={active}
+                              onChange={() => toggleBapaInteraction(bType)}
+                              className="rounded border-slate-300 text-blue-600 cursor-pointer"
+                            />
+                            {bType}
+                          </label>
+                        );
+                      }
+                    )}
                   </div>
 
-                  {form.inspiredBy.bapa.interactions.map((inter: any, idx: number) => (
-                    <div key={inter.type} className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-slate-200">
-                      <FileUploader
-                        label={`${inter.type} - ${inter.type === "Voice Note" ? "Voice Note / Audio" : "Document"} Upload`}
-                        accept={inter.type === "Voice Note" ? "audio/*" : ".pdf,image/*"}
-                        folder="ytk/bapa_interactions"
-                        value={inter.fileUrl}
-                        onChange={(url) => {
-                          const next = [...form.inspiredBy.bapa.interactions];
-                          next[idx].fileUrl = url;
-                          setForm({
-                            ...form,
-                            inspiredBy: { ...form.inspiredBy, bapa: { ...form.inspiredBy.bapa, interactions: next } },
-                          });
-                        }}
-                      />
-                      {inter.type === "Other" && (
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">Other Note</label>
-                          <textarea
-                            rows={2}
-                            value={inter.note}
-                            onChange={(e) => {
-                              const next = [...form.inspiredBy.bapa.interactions];
-                              next[idx].note = e.target.value;
-                              setForm({
-                                ...form,
-                                inspiredBy: {
-                                  ...form.inspiredBy,
-                                  bapa: { ...form.inspiredBy.bapa, interactions: next },
+                  {form.inspiredBy.bapa.interactions.map(
+                    (inter: any, idx: number) => (
+                      <div
+                        key={inter.type}
+                        className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-slate-200"
+                      >
+                        <FileUploader
+                          label={`${inter.type} - ${
+                            inter.type === "Voice Note"
+                              ? "Voice Note / Audio"
+                              : "Document"
+                          } Upload`}
+                          accept={
+                            inter.type === "Voice Note"
+                              ? "audio/*"
+                              : ".pdf,image/*"
+                          }
+                          folder="ytk/bapa_interactions"
+                          value={inter.fileUrl}
+                          onChange={(fileOrUrl) => {
+                            const next = [
+                              ...form.inspiredBy.bapa.interactions,
+                            ];
+                            next[idx].fileUrl = fileOrUrl;
+                            setForm({
+                              ...form,
+                              inspiredBy: {
+                                ...form.inspiredBy,
+                                bapa: {
+                                  ...form.inspiredBy.bapa,
+                                  interactions: next,
                                 },
-                              });
-                            }}
-                            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                          />
-                        </div>
-                      )}
-                    </div>
-                  ))}
+                              },
+                            });
+                          }}
+                        />
+                        {inter.type === "Other" && (
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700 mb-1">
+                              Other Note
+                            </label>
+                            <textarea
+                              rows={2}
+                              value={inter.note}
+                              onChange={(e) => {
+                                const next = [
+                                  ...form.inspiredBy.bapa.interactions,
+                                ];
+                                next[idx].note = e.target.value;
+                                setForm({
+                                  ...form,
+                                  inspiredBy: {
+                                    ...form.inspiredBy,
+                                    bapa: {
+                                      ...form.inspiredBy.bapa,
+                                      interactions: next,
+                                    },
+                                  },
+                                });
+                              }}
+                              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                            />
+                          </div>
+                        )}
+                      </div>
+                    )
+                  )}
                 </div>
               )}
 
               {/* 4. Other */}
               {form.inspiredBy.other.selected && (
                 <div className="max-w-lg">
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Other Inspiration Note</label>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Other Inspiration Note
+                  </label>
                   <textarea
                     rows={2}
                     value={form.inspiredBy.other.note}
                     onChange={(e) =>
                       setForm({
                         ...form,
-                        inspiredBy: { ...form.inspiredBy, other: { selected: true, note: e.target.value } },
+                        inspiredBy: {
+                          ...form.inspiredBy,
+                          other: { selected: true, note: e.target.value },
+                        },
                       })
                     }
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
@@ -1022,23 +1634,36 @@ export default function SevakRegistrationPage() {
         <div className="space-y-6">
           <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-4">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-bold text-slate-900">2.1 Education Details</h2>
+              <h2 className="text-sm font-bold text-slate-900">
+                2.1 Education Details
+              </h2>
               <button
                 type="button"
                 onClick={() =>
                   setForm({
                     ...form,
-                    educations: [...form.educations, { degree: "", specialization: "", passoutYear: "", remark: "" }],
+                    educations: [
+                      ...form.educations,
+                      {
+                        degree: "",
+                        specialization: "",
+                        passoutYear: "",
+                        remark: "",
+                      },
+                    ],
                   })
                 }
-                className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" /> Add new Education
               </button>
             </div>
 
             {form.educations.map((edu: any, idx: number) => (
-              <div key={idx} className="grid grid-cols-1 md:grid-cols-4 gap-4 p-4 rounded-xl bg-slate-50 border border-slate-200">
+              <div
+                key={idx}
+                className="grid grid-cols-1 md:grid-cols-4 gap-4 p-4 rounded-xl bg-slate-50 border border-slate-200"
+              >
                 <SmartDropdown
                   label="Degree"
                   category="DEGREE"
@@ -1059,11 +1684,16 @@ export default function SevakRegistrationPage() {
                     setForm({ ...form, educations: next });
                   }}
                   onOptionAdded={(item) =>
-                    setSpecializations((prev) => ({ ...prev, [idx]: [...(prev[idx] || []), item] }))
+                    setSpecializations((prev) => ({
+                      ...prev,
+                      [idx]: [...(prev[idx] || []), item],
+                    }))
                   }
                 />
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-slate-700">Passout Year</label>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Passout Year
+                  </label>
                   <input
                     type="number"
                     placeholder="2026"
@@ -1077,7 +1707,9 @@ export default function SevakRegistrationPage() {
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-slate-700">Remark</label>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Remark
+                  </label>
                   <input
                     type="text"
                     value={edu.remark}
@@ -1095,7 +1727,9 @@ export default function SevakRegistrationPage() {
 
           <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-4">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-bold text-slate-900">2.2 Employment / Experience Details</h2>
+              <h2 className="text-sm font-bold text-slate-900">
+                2.2 Employment / Experience Details
+              </h2>
               <button
                 type="button"
                 onClick={() =>
@@ -1103,20 +1737,32 @@ export default function SevakRegistrationPage() {
                     ...form,
                     employments: [
                       ...form.employments,
-                      { companyName: "", jobRole: "", fromYear: "", toYear: "", specialization: "", remark: "" },
+                      {
+                        companyName: "",
+                        jobRole: "",
+                        fromYear: "",
+                        toYear: "",
+                        specialization: "",
+                        remark: "",
+                      },
                     ],
                   })
                 }
-                className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" /> Add new Employment
               </button>
             </div>
 
             {form.employments.map((emp: any, idx: number) => (
-              <div key={idx} className="grid grid-cols-1 md:grid-cols-3 gap-4 p-4 rounded-xl bg-slate-50 border border-slate-200">
+              <div
+                key={idx}
+                className="grid grid-cols-1 md:grid-cols-3 gap-4 p-4 rounded-xl bg-slate-50 border border-slate-200"
+              >
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-slate-700">Company Name</label>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Company Name
+                  </label>
                   <input
                     type="text"
                     value={emp.companyName}
@@ -1129,7 +1775,9 @@ export default function SevakRegistrationPage() {
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-slate-700">Job / Work Role</label>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Job / Work Role
+                  </label>
                   <input
                     type="text"
                     value={emp.jobRole}
@@ -1151,10 +1799,14 @@ export default function SevakRegistrationPage() {
                     next[idx].specialization = val;
                     setForm({ ...form, employments: next });
                   }}
-                  onOptionAdded={(item) => appendMaster("EMPLOYMENT_SPECIALIZATION", item)}
+                  onOptionAdded={(item) =>
+                    appendMaster("EMPLOYMENT_SPECIALIZATION", item)
+                  }
                 />
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-slate-700">Experience From (Year)</label>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Experience From (Year)
+                  </label>
                   <input
                     type="number"
                     placeholder="2023"
@@ -1168,7 +1820,9 @@ export default function SevakRegistrationPage() {
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-slate-700">Experience To (Year)</label>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Experience To (Year)
+                  </label>
                   <input
                     type="number"
                     placeholder="2025"
@@ -1182,7 +1836,9 @@ export default function SevakRegistrationPage() {
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-slate-700">Remark</label>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Remark
+                  </label>
                   <input
                     type="text"
                     value={emp.remark}
@@ -1204,7 +1860,9 @@ export default function SevakRegistrationPage() {
       {step === 2 && (
         <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-slate-900">Family Contact & Occupation Details</h2>
+            <h2 className="text-sm font-bold text-slate-900">
+              Family Contact & Occupation Details
+            </h2>
             <button
               type="button"
               onClick={() =>
@@ -1229,16 +1887,21 @@ export default function SevakRegistrationPage() {
                   ],
                 })
               }
-              className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" /> Add Family Member
             </button>
           </div>
 
           {form.familyMembers.map((fam: any, idx: number) => (
-            <div key={idx} className="grid grid-cols-1 md:grid-cols-4 gap-4 p-4 rounded-xl bg-slate-50 border border-slate-200">
+            <div
+              key={idx}
+              className="grid grid-cols-1 md:grid-cols-4 gap-4 p-4 rounded-xl bg-slate-50 border border-slate-200"
+            >
               <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700">Satsangi / Gunbhavi</label>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Satsangi / Gunbhavi
+                </label>
                 <select
                   value={fam.satsangStatus}
                   onChange={(e) => {
@@ -1246,7 +1909,7 @@ export default function SevakRegistrationPage() {
                     next[idx].satsangStatus = e.target.value;
                     setForm({ ...form, familyMembers: next });
                   }}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm cursor-pointer"
                 >
                   <option value="Satsangi">Satsangi</option>
                   <option value="Gunbhavi">Gunbhavi</option>
@@ -1265,7 +1928,9 @@ export default function SevakRegistrationPage() {
                 onOptionAdded={(item) => appendMaster("RELATIONSHIP", item)}
               />
               <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700">Full Name</label>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Full Name
+                </label>
                 <input
                   type="text"
                   value={fam.name}
@@ -1293,7 +1958,9 @@ export default function SevakRegistrationPage() {
                 }}
               />
               <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700">Email</label>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Email
+                </label>
                 <input
                   type="email"
                   value={fam.email}
@@ -1315,7 +1982,9 @@ export default function SevakRegistrationPage() {
                 }}
               />
               <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700">Occupation</label>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Occupation
+                </label>
                 <select
                   value={fam.occupation}
                   onChange={(e) => {
@@ -1323,7 +1992,7 @@ export default function SevakRegistrationPage() {
                     next[idx].occupation = e.target.value;
                     setForm({ ...form, familyMembers: next });
                   }}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm cursor-pointer"
                 >
                   <option value="Retired">Retired</option>
                   <option value="Job">Job</option>
@@ -1334,7 +2003,9 @@ export default function SevakRegistrationPage() {
               {fam.occupation === "Job" && (
                 <>
                   <div className="space-y-1.5">
-                    <label className="block text-xs font-semibold text-slate-700">Industry Type</label>
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Industry Type
+                    </label>
                     <input
                       type="text"
                       value={fam.industryType}
@@ -1347,7 +2018,9 @@ export default function SevakRegistrationPage() {
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <label className="block text-xs font-semibold text-slate-700">Company Name</label>
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Company Name
+                    </label>
                     <input
                       type="text"
                       value={fam.companyName}
@@ -1363,7 +2036,9 @@ export default function SevakRegistrationPage() {
               )}
               {fam.occupation === "Business / Farming" && (
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-slate-700">If Business, then which?</label>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    If Business, then which?
+                  </label>
                   <input
                     type="text"
                     value={fam.businessType}
@@ -1377,7 +2052,9 @@ export default function SevakRegistrationPage() {
                 </div>
               )}
               <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700">Additional Details</label>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Additional Details
+                </label>
                 <input
                   type="text"
                   value={fam.details}
@@ -1409,32 +2086,63 @@ export default function SevakRegistrationPage() {
                   countryCode={form.contact[slot].countryCode}
                   mobileNo={form.contact[slot].mobileNo}
                   onCountryChange={(c) =>
-                    setForm({ ...form, contact: { ...form.contact, [slot]: { ...form.contact[slot], countryCode: c } } })
+                    setForm({
+                      ...form,
+                      contact: {
+                        ...form.contact,
+                        [slot]: { ...form.contact[slot], countryCode: c },
+                      },
+                    })
                   }
                   onNumberChange={(n) =>
-                    setForm({ ...form, contact: { ...form.contact, [slot]: { ...form.contact[slot], mobileNo: n } } })
+                    setForm({
+                      ...form,
+                      contact: {
+                        ...form.contact,
+                        [slot]: { ...form.contact[slot], mobileNo: n },
+                      },
+                    })
                   }
                 />
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-slate-700">Email ID</label>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Email ID
+                  </label>
                   <input
                     type="email"
                     value={form.contact[slot].email}
                     onChange={(e) =>
-                      setForm({ ...form, contact: { ...form.contact, [slot]: { ...form.contact[slot], email: e.target.value } } })
+                      setForm({
+                        ...form,
+                        contact: {
+                          ...form.contact,
+                          [slot]: {
+                            ...form.contact[slot],
+                            email: e.target.value,
+                          },
+                        },
+                      })
                     }
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-slate-700">WhatsApp Number</label>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    WhatsApp Number
+                  </label>
                   <input
                     type="text"
                     value={form.contact[slot].whatsapp}
                     onChange={(e) =>
                       setForm({
                         ...form,
-                        contact: { ...form.contact, [slot]: { ...form.contact[slot], whatsapp: e.target.value.replace(/\D/g, "") } },
+                        contact: {
+                          ...form.contact,
+                          [slot]: {
+                            ...form.contact[slot],
+                            whatsapp: e.target.value.replace(/\D/g, ""),
+                          },
+                        },
                       })
                     }
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
@@ -1450,24 +2158,43 @@ export default function SevakRegistrationPage() {
       {step === 4 && (
         <div className="space-y-6">
           <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-5">
-            <h2 className="text-sm font-bold text-slate-900">5.1 Satsang Network</h2>
+            <h2 className="text-sm font-bold text-slate-900">
+              5.1 Satsang Network
+            </h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700">BAPS ID</label>
+                <label className="block text-xs font-semibold text-slate-700">
+                  BAPS ID
+                </label>
                 <input
                   type="text"
                   value={form.satsang.bapsId}
-                  onChange={(e) => setForm({ ...form, satsang: { ...form.satsang, bapsId: e.target.value } })}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      satsang: { ...form.satsang, bapsId: e.target.value },
+                    })
+                  }
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
               </div>
               <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700">Satsangi Since (Year)</label>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Satsangi Since (Year)
+                </label>
                 <input
                   type="number"
                   placeholder="2015"
                   value={form.satsang.satsangiSince}
-                  onChange={(e) => setForm({ ...form, satsang: { ...form.satsang, satsangiSince: e.target.value } })}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      satsang: {
+                        ...form.satsang,
+                        satsangiSince: e.target.value,
+                      },
+                    })
+                  }
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
               </div>
@@ -1476,13 +2203,24 @@ export default function SevakRegistrationPage() {
             {/* Chhatralaya Radio + Fields */}
             <div className="space-y-3 pt-3 border-t border-slate-100">
               <div className="flex items-center gap-6">
-                <span className="text-xs font-bold text-slate-700">Chhatralaya Student?</span>
+                <span className="text-xs font-bold text-slate-700">
+                  Chhatralaya Student?
+                </span>
                 {[true, false].map((val) => (
-                  <label key={String(val)} className="inline-flex items-center gap-1.5 text-xs">
+                  <label
+                    key={String(val)}
+                    className="inline-flex items-center gap-1.5 text-xs cursor-pointer"
+                  >
                     <input
                       type="radio"
                       checked={form.satsang.hasChhatralaya === val}
-                      onChange={() => setForm({ ...form, satsang: { ...form.satsang, hasChhatralaya: val } })}
+                      onChange={() =>
+                        setForm({
+                          ...form,
+                          satsang: { ...form.satsang, hasChhatralaya: val },
+                        })
+                      }
+                      className="cursor-pointer"
                     />
                     {val ? "Yes" : "No"}
                   </label>
@@ -1490,7 +2228,10 @@ export default function SevakRegistrationPage() {
               </div>
               {form.satsang.hasChhatralaya &&
                 form.satsang.chhatralayas.map((ch: any, idx: number) => (
-                  <div key={idx} className="grid grid-cols-1 md:grid-cols-2 gap-4 p-3 rounded-xl bg-slate-50">
+                  <div
+                    key={idx}
+                    className="grid grid-cols-1 md:grid-cols-2 gap-4 p-3 rounded-xl bg-slate-50"
+                  >
                     <SmartDropdown
                       label="Chhatralaya Name"
                       category="CHHATRALAYA"
@@ -1499,7 +2240,10 @@ export default function SevakRegistrationPage() {
                       onChange={(val) => {
                         const next = [...form.satsang.chhatralayas];
                         next[idx].name = val;
-                        setForm({ ...form, satsang: { ...form.satsang, chhatralayas: next } });
+                        setForm({
+                          ...form,
+                          satsang: { ...form.satsang, chhatralayas: next },
+                        });
                       }}
                       onOptionAdded={(item) => appendMaster("CHHATRALAYA", item)}
                     />
@@ -1512,7 +2256,10 @@ export default function SevakRegistrationPage() {
                         const next = [...form.satsang.chhatralayas];
                         next[idx].from = f;
                         next[idx].to = t;
-                        setForm({ ...form, satsang: { ...form.satsang, chhatralayas: next } });
+                        setForm({
+                          ...form,
+                          satsang: { ...form.satsang, chhatralayas: next },
+                        });
                       }}
                     />
                   </div>
@@ -1523,13 +2270,24 @@ export default function SevakRegistrationPage() {
             <div className="space-y-3 pt-3 border-t border-slate-100">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-6">
-                  <span className="text-xs font-bold text-slate-700">Vidyamandir Student?</span>
+                  <span className="text-xs font-bold text-slate-700">
+                    Vidyamandir Student?
+                  </span>
                   {[true, false].map((val) => (
-                    <label key={String(val)} className="inline-flex items-center gap-1.5 text-xs">
+                    <label
+                      key={String(val)}
+                      className="inline-flex items-center gap-1.5 text-xs cursor-pointer"
+                    >
                       <input
                         type="radio"
                         checked={form.satsang.hasVidyamandir === val}
-                        onChange={() => setForm({ ...form, satsang: { ...form.satsang, hasVidyamandir: val } })}
+                        onChange={() =>
+                          setForm({
+                            ...form,
+                            satsang: { ...form.satsang, hasVidyamandir: val },
+                          })
+                        }
+                        className="cursor-pointer"
                       />
                       {val ? "Yes" : "No"}
                     </label>
@@ -1543,11 +2301,14 @@ export default function SevakRegistrationPage() {
                         ...form,
                         satsang: {
                           ...form.satsang,
-                          vidyamandirs: [...form.satsang.vidyamandirs, { name: "", from: "", to: "" }],
+                          vidyamandirs: [
+                            ...form.satsang.vidyamandirs,
+                            { name: "", from: "", to: "" },
+                          ],
                         },
                       })
                     }
-                    className="text-xs font-semibold text-blue-600"
+                    className="text-xs font-semibold text-blue-600 cursor-pointer"
                   >
                     + Add New Vidyamandir
                   </button>
@@ -1555,7 +2316,10 @@ export default function SevakRegistrationPage() {
               </div>
               {form.satsang.hasVidyamandir &&
                 form.satsang.vidyamandirs.map((vm: any, idx: number) => (
-                  <div key={idx} className="grid grid-cols-1 md:grid-cols-2 gap-4 p-3 rounded-xl bg-slate-50">
+                  <div
+                    key={idx}
+                    className="grid grid-cols-1 md:grid-cols-2 gap-4 p-3 rounded-xl bg-slate-50"
+                  >
                     <SmartDropdown
                       label="Vidyamandir Name"
                       category="VIDYAMANDIR"
@@ -1564,7 +2328,10 @@ export default function SevakRegistrationPage() {
                       onChange={(val) => {
                         const next = [...form.satsang.vidyamandirs];
                         next[idx].name = val;
-                        setForm({ ...form, satsang: { ...form.satsang, vidyamandirs: next } });
+                        setForm({
+                          ...form,
+                          satsang: { ...form.satsang, vidyamandirs: next },
+                        });
                       }}
                       onOptionAdded={(item) => appendMaster("VIDYAMANDIR", item)}
                     />
@@ -1577,7 +2344,10 @@ export default function SevakRegistrationPage() {
                         const next = [...form.satsang.vidyamandirs];
                         next[idx].from = f;
                         next[idx].to = t;
-                        setForm({ ...form, satsang: { ...form.satsang, vidyamandirs: next } });
+                        setForm({
+                          ...form,
+                          satsang: { ...form.satsang, vidyamandirs: next },
+                        });
                       }}
                     />
                   </div>
@@ -1588,7 +2358,9 @@ export default function SevakRegistrationPage() {
           {/* 5.2 Registered Karyakar Seva & 5.4 Utsav Samaiya Seva */}
           <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-5">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-bold text-slate-900">5.2 Registered Karyakar Seva</h2>
+              <h2 className="text-sm font-bold text-slate-900">
+                5.2 Registered Karyakar Seva
+              </h2>
               <button
                 type="button"
                 onClick={() =>
@@ -1596,17 +2368,23 @@ export default function SevakRegistrationPage() {
                     ...form,
                     satsang: {
                       ...form.satsang,
-                      registeredKaryakar: [...form.satsang.registeredKaryakar, { activity: "", designation: "", details: "" }],
+                      registeredKaryakar: [
+                        ...form.satsang.registeredKaryakar,
+                        { activity: "", designation: "", details: "" },
+                      ],
                     },
                   })
                 }
-                className="text-xs font-semibold text-blue-600"
+                className="text-xs font-semibold text-blue-600 cursor-pointer"
               >
                 + Add New Satsang Seva
               </button>
             </div>
             {form.satsang.registeredKaryakar.map((rk: any, idx: number) => (
-              <div key={idx} className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end p-3 rounded-xl bg-slate-50">
+              <div
+                key={idx}
+                className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end p-3 rounded-xl bg-slate-50"
+              >
                 <SmartDropdown
                   label="Activity"
                   category="KARYAKAR_ACTIVITY"
@@ -1615,9 +2393,14 @@ export default function SevakRegistrationPage() {
                   onChange={(val) => {
                     const next = [...form.satsang.registeredKaryakar];
                     next[idx].activity = val;
-                    setForm({ ...form, satsang: { ...form.satsang, registeredKaryakar: next } });
+                    setForm({
+                      ...form,
+                      satsang: { ...form.satsang, registeredKaryakar: next },
+                    });
                   }}
-                  onOptionAdded={(item) => appendMaster("KARYAKAR_ACTIVITY", item)}
+                  onOptionAdded={(item) =>
+                    appendMaster("KARYAKAR_ACTIVITY", item)
+                  }
                 />
                 <SmartDropdown
                   label="Designation"
@@ -1627,19 +2410,27 @@ export default function SevakRegistrationPage() {
                   onChange={(val) => {
                     const next = [...form.satsang.registeredKaryakar];
                     next[idx].designation = val;
-                    setForm({ ...form, satsang: { ...form.satsang, registeredKaryakar: next } });
+                    setForm({
+                      ...form,
+                      satsang: { ...form.satsang, registeredKaryakar: next },
+                    });
                   }}
                   onOptionAdded={(item) => appendMaster("DESIGNATION", item)}
                 />
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-slate-700">Details</label>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Details
+                  </label>
                   <input
                     type="text"
                     value={rk.details}
                     onChange={(e) => {
                       const next = [...form.satsang.registeredKaryakar];
                       next[idx].details = e.target.value;
-                      setForm({ ...form, satsang: { ...form.satsang, registeredKaryakar: next } });
+                      setForm({
+                        ...form,
+                        satsang: { ...form.satsang, registeredKaryakar: next },
+                      });
                     }}
                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
                   />
@@ -1647,10 +2438,15 @@ export default function SevakRegistrationPage() {
                 <button
                   type="button"
                   onClick={() => {
-                    const next = form.satsang.registeredKaryakar.filter((_: any, i: number) => i !== idx);
-                    setForm({ ...form, satsang: { ...form.satsang, registeredKaryakar: next } });
+                    const next = form.satsang.registeredKaryakar.filter(
+                      (_: any, i: number) => i !== idx
+                    );
+                    setForm({
+                      ...form,
+                      satsang: { ...form.satsang, registeredKaryakar: next },
+                    });
                   }}
-                  className="p-2 text-rose-500 hover:bg-rose-50 rounded-lg w-fit"
+                  className="p-2 text-rose-500 hover:bg-rose-50 rounded-lg w-fit cursor-pointer"
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
@@ -1658,49 +2454,74 @@ export default function SevakRegistrationPage() {
             ))}
 
             {/* 5.4 Utsav - Samaiya Seva */}
-            <h2 className="text-sm font-bold text-slate-900 pt-4 border-t border-slate-100">5.4 Utsav - Samaiya Seva</h2>
+            <h2 className="text-sm font-bold text-slate-900 pt-4 border-t border-slate-100">
+              5.4 Utsav - Samaiya Seva
+            </h2>
             {form.satsang.utsavSeva.map((ut: any, idx: number) => (
-              <div key={idx} className="grid grid-cols-1 md:grid-cols-3 gap-4 p-4 rounded-xl bg-slate-50">
+              <div
+                key={idx}
+                className="grid grid-cols-1 md:grid-cols-3 gap-4 p-4 rounded-xl bg-slate-50"
+              >
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-slate-700">Utsav Name</label>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Utsav Name
+                  </label>
                   <input
                     type="text"
                     value={ut.utsavName}
                     onChange={(e) => {
                       const next = [...form.satsang.utsavSeva];
                       next[idx].utsavName = e.target.value;
-                      setForm({ ...form, satsang: { ...form.satsang, utsavSeva: next } });
+                      setForm({
+                        ...form,
+                        satsang: { ...form.satsang, utsavSeva: next },
+                      });
                     }}
                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-slate-700">Department</label>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Department
+                  </label>
                   <input
                     type="text"
                     value={ut.department}
                     onChange={(e) => {
                       const next = [...form.satsang.utsavSeva];
                       next[idx].department = e.target.value;
-                      setForm({ ...form, satsang: { ...form.satsang, utsavSeva: next } });
+                      setForm({
+                        ...form,
+                        satsang: { ...form.satsang, utsavSeva: next },
+                      });
                     }}
                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-slate-700">Seva Role</label>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Seva Role
+                  </label>
                   <div className="flex gap-4 pt-2">
                     {["Skilled", "Swayam Sevak"].map((roleOpt) => (
-                      <label key={roleOpt} className="inline-flex items-center gap-1.5 text-xs font-medium">
+                      <label
+                        key={roleOpt}
+                        className="inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer"
+                      >
                         <input
                           type="radio"
                           checked={ut.roleType === roleOpt}
                           onChange={() => {
                             const next = [...form.satsang.utsavSeva];
                             next[idx].roleType = roleOpt;
-                            if (roleOpt === "Swayam Sevak") next[idx].skillDetails = ""; // Clear skill text
-                            setForm({ ...form, satsang: { ...form.satsang, utsavSeva: next } });
+                            if (roleOpt === "Swayam Sevak")
+                              next[idx].skillDetails = "";
+                            setForm({
+                              ...form,
+                              satsang: { ...form.satsang, utsavSeva: next },
+                            });
                           }}
+                          className="cursor-pointer"
                         />
                         {roleOpt}
                       </label>
@@ -1715,7 +2536,10 @@ export default function SevakRegistrationPage() {
                       onChange={(val) => {
                         const next = [...form.satsang.utsavSeva];
                         next[idx].skillDetails = val;
-                        setForm({ ...form, satsang: { ...form.satsang, utsavSeva: next } });
+                        setForm({
+                          ...form,
+                          satsang: { ...form.satsang, utsavSeva: next },
+                        });
                       }}
                     />
                   </div>
@@ -1732,7 +2556,9 @@ export default function SevakRegistrationPage() {
           {/* 6.1 Talent & 6.2 Achievement */}
           <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-5">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-bold text-slate-900">6.1 Talent & 6.2 Achievement</h2>
+              <h2 className="text-sm font-bold text-slate-900">
+                6.1 Talent & 6.2 Achievement
+              </h2>
               <button
                 type="button"
                 onClick={() =>
@@ -1740,18 +2566,24 @@ export default function SevakRegistrationPage() {
                     ...form,
                     other: {
                       ...form.other,
-                      talents: [...form.other.talents, { talent: "", grade: "", detail: "", experience: "" }],
+                      talents: [
+                        ...form.other.talents,
+                        { talent: "", grade: "", detail: "", experience: "" },
+                      ],
                     },
                   })
                 }
-                className="text-xs font-semibold text-blue-600"
+                className="text-xs font-semibold text-blue-600 cursor-pointer"
               >
                 + Add New Talent
               </button>
             </div>
 
             {form.other.talents.map((tal: any, idx: number) => (
-              <div key={idx} className="grid grid-cols-1 md:grid-cols-4 gap-3 p-3 rounded-xl bg-slate-50">
+              <div
+                key={idx}
+                className="grid grid-cols-1 md:grid-cols-4 gap-3 p-3 rounded-xl bg-slate-50"
+              >
                 <input
                   placeholder="Talent (e.g. Tabla)"
                   value={tal.talent}
@@ -1804,32 +2636,45 @@ export default function SevakRegistrationPage() {
                 onChange={(val) => {
                   const next = [...form.other.achievements];
                   next[0].category = val;
-                  setForm({ ...form, other: { ...form.other, achievements: next } });
+                  setForm({
+                    ...form,
+                    other: { ...form.other, achievements: next },
+                  });
                 }}
                 onOptionAdded={(item) => appendMaster("ACHIEVEMENT", item)}
               />
               <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700">Other Achievement</label>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Other Achievement
+                </label>
                 <input
                   type="text"
                   value={form.other.achievements[0]?.otherAchievement || ""}
                   onChange={(e) => {
                     const next = [...form.other.achievements];
                     next[0].otherAchievement = e.target.value;
-                    setForm({ ...form, other: { ...form.other, achievements: next } });
+                    setForm({
+                      ...form,
+                      other: { ...form.other, achievements: next },
+                    });
                   }}
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
               </div>
               <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700">Remarks</label>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Remarks
+                </label>
                 <input
                   type="text"
                   value={form.other.achievements[0]?.remarks || ""}
                   onChange={(e) => {
                     const next = [...form.other.achievements];
                     next[0].remarks = e.target.value;
-                    setForm({ ...form, other: { ...form.other, achievements: next } });
+                    setForm({
+                      ...form,
+                      other: { ...form.other, achievements: next },
+                    });
                   }}
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
@@ -1839,15 +2684,24 @@ export default function SevakRegistrationPage() {
 
           {/* 6.3 Language Proficiency & 6.4 Sevak Status */}
           <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-5">
-            <h2 className="text-sm font-bold text-slate-900">6.3 Language Proficiency & 6.4 Sevak Status</h2>
+            <h2 className="text-sm font-bold text-slate-900">
+              6.3 Language Proficiency & 6.4 Sevak Status
+            </h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <SmartDropdown
                 label="Preferred Language for Communication"
                 category="PREFERRED_LANGUAGE"
                 options={masters.PREFERRED_LANGUAGE || []}
                 value={form.other.preferredLanguage}
-                onChange={(val) => setForm({ ...form, other: { ...form.other, preferredLanguage: val } })}
-                onOptionAdded={(item) => appendMaster("PREFERRED_LANGUAGE", item)}
+                onChange={(val) =>
+                  setForm({
+                    ...form,
+                    other: { ...form.other, preferredLanguage: val },
+                  })
+                }
+                onOptionAdded={(item) =>
+                  appendMaster("PREFERRED_LANGUAGE", item)
+                }
               />
               <SmartDropdown
                 label="Language Name"
@@ -1857,7 +2711,10 @@ export default function SevakRegistrationPage() {
                 onChange={(val) => {
                   const next = [...form.other.languageProficiency];
                   next[0].language = val;
-                  setForm({ ...form, other: { ...form.other, languageProficiency: next } });
+                  setForm({
+                    ...form,
+                    other: { ...form.other, languageProficiency: next },
+                  });
                 }}
                 onOptionAdded={(item) => appendMaster("LANGUAGE", item)}
               />
@@ -1865,39 +2722,60 @@ export default function SevakRegistrationPage() {
 
             {/* 4x4 Radio Matrix */}
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 p-4 rounded-xl bg-slate-50 border border-slate-200">
-              {(["listening", "reading", "speaking", "writing"] as const).map((skill) => (
-                <div key={skill} className="space-y-2">
-                  <p className="text-xs font-bold capitalize text-slate-800">{skill}</p>
-                  {["Very Good", "Good", "Poor", "Very Poor"].map((level) => (
-                    <label key={level} className="flex items-center gap-2 text-xs text-slate-700">
-                      <input
-                        type="radio"
-                        name={`lang_${skill}`}
-                        checked={form.other.languageProficiency[0]?.[skill] === level}
-                        onChange={() => {
-                          const next = [...form.other.languageProficiency];
-                          next[0][skill] = level;
-                          setForm({ ...form, other: { ...form.other, languageProficiency: next } });
-                        }}
-                      />
-                      {level}
-                    </label>
-                  ))}
-                </div>
-              ))}
+              {(["listening", "reading", "speaking", "writing"] as const).map(
+                (skill) => (
+                  <div key={skill} className="space-y-2">
+                    <p className="text-xs font-bold capitalize text-slate-800">
+                      {skill}
+                    </p>
+                    {["Very Good", "Good", "Poor", "Very Poor"].map((level) => (
+                      <label
+                        key={level}
+                        className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer"
+                      >
+                        <input
+                          type="radio"
+                          name={`lang_${skill}`}
+                          checked={
+                            form.other.languageProficiency[0]?.[skill] === level
+                          }
+                          onChange={() => {
+                            const next = [...form.other.languageProficiency];
+                            next[0][skill] = level;
+                            setForm({
+                              ...form,
+                              other: {
+                                ...form.other,
+                                languageProficiency: next,
+                              },
+                            });
+                          }}
+                          className="cursor-pointer"
+                        />
+                        {level}
+                      </label>
+                    ))}
+                  </div>
+                )
+              )}
             </div>
 
             {/* 6.4 Sevak Status */}
             <div className="pt-4 border-t border-slate-100 space-y-2">
-              <p className="text-xs font-bold text-slate-800">6.4 Sevak Status (Auto-syncs active status)</p>
+              <p className="text-xs font-bold text-slate-800">
+                6.4 Sevak Status (Auto-syncs active status)
+              </p>
               <div className="flex flex-wrap gap-6">
                 {["Not Arrived", "Arrived", "Not Complete"].map((st) => (
-                  <label key={st} className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800">
+                  <label
+                    key={st}
+                    className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer"
+                  >
                     <input
                       type="checkbox"
                       checked={form.status === st}
                       onChange={() => handleStatusChange(st)}
-                      className="rounded border-slate-300 text-blue-600"
+                      className="rounded border-slate-300 text-blue-600 cursor-pointer"
                     />
                     {st}
                   </label>
@@ -1912,9 +2790,9 @@ export default function SevakRegistrationPage() {
       <div className="flex items-center justify-between pt-2">
         <button
           type="button"
-          disabled={step === 0}
+          disabled={step === 0 || submitting}
           onClick={() => setStep(step - 1)}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
           Previous
@@ -1925,7 +2803,7 @@ export default function SevakRegistrationPage() {
             type="button"
             disabled={!isStepValid()}
             onClick={() => setStep(step + 1)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed transition"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
           >
             Next Step
             <ArrowRight className="w-4 h-4" />
@@ -1935,10 +2813,12 @@ export default function SevakRegistrationPage() {
             type="button"
             disabled={submitting}
             onClick={handleFinalSubmit}
-            className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-2.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 transition"
+            className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-2.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 transition cursor-pointer"
           >
             {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-            Complete & Save Registration
+            {submitting
+              ? submitStatus || "Saving..."
+              : "Complete & Save Registration"}
           </button>
         )}
       </div>

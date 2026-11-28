@@ -43,7 +43,7 @@ async function DashboardShell({ children }: { children: React.ReactNode }) {
         <LoginToastListener />
 
         <Sidebar role={role} />
-        <div className="flex-1 flex flex-col min-w-0">
+        <div className="flex-1 flex flex-col min-w-0 sticky top-0 ">
           <header className="h-16 bg-white border-b border-slate-200 px-6 flex items-center justify-between gap-4">
             <div className="text-xs text-slate-500 truncate">
               Jay Swaminarayan,{" "}

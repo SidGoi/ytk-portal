@@ -36,7 +36,8 @@ export function BatchSelector() {
 
   const generatedCode = `${year}${term}`;
 
-  const handleSelectChange = (val: string) => {
+  const handleSelectChange = (val: string | null) => {
+    if (!val) return;
     if (val === "__CREATE_BATCH__") {
       setIsOpen(true);
       return;
@@ -85,7 +86,6 @@ export function BatchSelector() {
           </SelectTrigger>
 
           <SelectContent
-            position="popper"
             sideOffset={6}
             align="end"
             className="z-50 min-w-[205px] rounded-xl border-slate-200 bg-white p-1 shadow-xl"
@@ -146,12 +146,11 @@ export function BatchSelector() {
           <div className="grid grid-cols-2 gap-4 py-3">
             <div className="space-y-1.5">
               <Label className="text-xs font-medium text-slate-700">Batch Year</Label>
-              <Select value={year} onValueChange={setYear}>
+              <Select value={year} onValueChange={(v) => v && setYear(v)}>
                 <SelectTrigger className="h-10 rounded-xl border-slate-300 text-sm font-medium cursor-pointer">
                   <SelectValue>{year}</SelectValue>
                 </SelectTrigger>
                 <SelectContent
-                  position="popper"
                   sideOffset={4}
                   className="z-[60] rounded-xl border-slate-200 bg-white shadow-xl"
                 >
@@ -166,14 +165,18 @@ export function BatchSelector() {
 
             <div className="space-y-1.5">
               <Label className="text-xs font-medium text-slate-700">Batch Term</Label>
-              <Select value={term} onValueChange={(v) => setTerm(v as "F" | "S")}>
+              <Select
+                value={term}
+                onValueChange={(v) => {
+                  if (v === "F" || v === "S") setTerm(v);
+                }}
+              >
                 <SelectTrigger className="h-10 rounded-xl border-slate-300 text-sm font-medium cursor-pointer">
                   <SelectValue>
                     {term === "F" ? "First Batch (F)" : "Second Batch (S)"}
                   </SelectValue>
                 </SelectTrigger>
                 <SelectContent
-                  position="popper"
                   sideOffset={4}
                   className="z-[60] rounded-xl border-slate-200 bg-white shadow-xl"
                 >

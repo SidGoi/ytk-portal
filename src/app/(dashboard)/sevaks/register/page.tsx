@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { useBatch } from "@/context/BatchContext";
@@ -24,6 +24,7 @@ import {
   ArrowLeft,
   Search,
   Loader2,
+  ChevronDown,
 } from "lucide-react";
 
 const STEPS = [
@@ -35,7 +36,249 @@ const STEPS = [
   "6. Other",
 ];
 
+const MONTHS = [
+  { val: "01", label: "January" },
+  { val: "02", label: "February" },
+  { val: "03", label: "March" },
+  { val: "04", label: "April" },
+  { val: "05", label: "May" },
+  { val: "06", label: "June" },
+  { val: "07", label: "July" },
+  { val: "08", label: "August" },
+  { val: "09", label: "September" },
+  { val: "10", label: "October" },
+  { val: "11", label: "November" },
+  { val: "12", label: "December" },
+];
+
+const CURRENT_YEAR = new Date().getFullYear();
+const DOB_YEARS = Array.from({ length: 65 }, (_, i) => String(CURRENT_YEAR - 12 - i));
+
 const sanitizeName = (val: string) => val.replace(/[0-9]/g, "");
+
+interface ApiAreaOption {
+  name: string;
+  pincode: string;
+  taluka: string;
+  district: string;
+  state: string;
+  country: string;
+}
+
+// Fast 3-dropdown Date of Birth picker (Day / Month / Year)
+function FastDobPicker({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (isoDate: string) => void;
+}) {
+  const [initY = "", initM = "", initD = ""] = (value || "").split("-");
+  const [year, setYear] = useState(initY);
+  const [month, setMonth] = useState(initM);
+  const [day, setDay] = useState(initD);
+
+  useEffect(() => {
+    if (value) {
+      const [y = "", m = "", d = ""] = value.split("-");
+      setYear(y);
+      setMonth(m);
+      setDay(d);
+    }
+  }, [value]);
+
+  const daysInMonth = useMemo(() => {
+    if (!year || !month) return 31;
+    return new Date(Number(year), Number(month), 0).getDate();
+  }, [year, month]);
+
+  const updateParts = (nextD: string, nextM: string, nextY: string) => {
+    setDay(nextD);
+    setMonth(nextM);
+    setYear(nextY);
+    if (nextY && nextM && nextD) {
+      const maxD = new Date(Number(nextY), Number(nextM), 0).getDate();
+      const clampedD = String(Math.min(Number(nextD), maxD)).padStart(2, "0");
+      onChange(`${nextY}-${nextM}-${clampedD}`);
+    } else {
+      onChange("");
+    }
+  };
+
+  const age = useMemo(() => {
+    if (!year || !month || !day) return null;
+    const dob = new Date(`${year}-${month}-${day}`);
+    if (isNaN(dob.getTime())) return null;
+    const diff = Date.now() - dob.getTime();
+    return Math.floor(diff / (365.25 * 24 * 60 * 60 * 1000));
+  }, [year, month, day]);
+
+  return (
+    <div className="space-y-1.5 md:col-span-2">
+      <div className="flex items-center justify-between">
+        <label className="block text-xs font-semibold text-slate-700">
+          Birth Date *
+        </label>
+        {age !== null && age >= 0 && (
+          <span className="text-[11px] font-medium text-blue-600">
+            Age: {age} yrs
+          </span>
+        )}
+      </div>
+      <div className="grid grid-cols-3 gap-2">
+        <select
+          value={day}
+          onChange={(e) => updateParts(e.target.value, month, year)}
+          className="h-10 rounded-lg border border-slate-300 bg-white px-2.5 text-sm text-slate-800 cursor-pointer"
+        >
+          <option value="">Day</option>
+          {Array.from({ length: daysInMonth }, (_, i) => {
+            const dStr = String(i + 1).padStart(2, "0");
+            return (
+              <option key={dStr} value={dStr}>
+                {i + 1}
+              </option>
+            );
+          })}
+        </select>
+
+        <select
+          value={month}
+          onChange={(e) => updateParts(day, e.target.value, year)}
+          className="h-10 rounded-lg border border-slate-300 bg-white px-2.5 text-sm text-slate-800 cursor-pointer"
+        >
+          <option value="">Month</option>
+          {MONTHS.map((m) => (
+            <option key={m.val} value={m.val}>
+              {m.label}
+            </option>
+          ))}
+        </select>
+
+        <select
+          value={year}
+          onChange={(e) => updateParts(day, month, e.target.value)}
+          className="h-10 rounded-lg border border-slate-300 bg-white px-2.5 text-sm text-slate-800 cursor-pointer"
+        >
+          <option value="">Year</option>
+          {DOB_YEARS.map((y) => (
+            <option key={y} value={y}>
+              {y}
+            </option>
+          ))}
+        </select>
+      </div>
+    </div>
+  );
+}
+
+// Searchable Dropdown powered directly by 3rd-party API responses
+function SearchableLocationSelect({
+  label,
+  placeholder,
+  options,
+  value,
+  loading = false,
+  disabled = false,
+  onChange,
+}: {
+  label: string;
+  placeholder: string;
+  options: string[];
+  value: string;
+  loading?: boolean;
+  disabled?: boolean;
+  onChange: (val: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return options.slice(0, 100);
+    return options.filter((o) => o.toLowerCase().includes(q)).slice(0, 100);
+  }, [options, query]);
+
+  return (
+    <div className="space-y-1.5 relative">
+      <label className="flex items-center justify-between text-xs font-semibold text-slate-700">
+        <span>{label}</span>
+        {loading && (
+          <span className="text-[10px] text-blue-600 font-medium">Loading...</span>
+        )}
+      </label>
+
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => setOpen((prev) => !prev)}
+        className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-left text-sm flex items-center justify-between gap-2 cursor-pointer disabled:bg-slate-100 disabled:cursor-not-allowed"
+      >
+        <span className={value ? "text-slate-900 truncate" : "text-slate-400 truncate"}>
+          {value || placeholder}
+        </span>
+        <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+      </button>
+
+      {open && !disabled && (
+        <div className="absolute z-50 mt-1 w-full rounded-xl border border-slate-200 bg-white shadow-xl p-2 space-y-1.5">
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+            <input
+              type="text"
+              autoFocus
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={`Search ${label}...`}
+              className="w-full rounded-lg border border-slate-200 bg-slate-50 pl-8 pr-2.5 py-1.5 text-xs focus:bg-white focus:border-blue-500 outline-none"
+            />
+          </div>
+
+          <div className="max-h-48 overflow-y-auto divide-y divide-slate-50">
+            {filtered.length === 0 ? (
+              <div className="p-2 text-xs text-slate-500 space-y-1.5">
+                <p>No match found.</p>
+                {query.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onChange(query.trim());
+                      setOpen(false);
+                      setQuery("");
+                    }}
+                    className="w-full text-left font-semibold text-blue-600 hover:underline cursor-pointer"
+                  >
+                    + Use “{query.trim()}”
+                  </button>
+                )}
+              </div>
+            ) : (
+              filtered.map((opt) => (
+                <button
+                  key={opt}
+                  type="button"
+                  onClick={() => {
+                    onChange(opt);
+                    setOpen(false);
+                    setQuery("");
+                  }}
+                  className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs hover:bg-blue-50 cursor-pointer flex items-center justify-between ${
+                    value === opt
+                      ? "bg-blue-50/70 font-semibold text-blue-700"
+                      : "text-slate-700"
+                  }`}
+                >
+                  <span className="truncate">{opt}</span>
+                  {value === opt && <Check className="w-3.5 h-3.5 text-blue-600 shrink-0" />}
+                </button>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function SevakRegistrationPage() {
   const router = useRouter();
@@ -48,12 +291,16 @@ export default function SevakRegistrationPage() {
   const [submitting, setSubmitting] = useState(false);
   const [submitStatus, setSubmitStatus] = useState<string>("");
   const [savedSevakId, setSavedSevakId] = useState<string | null>(null);
+
+  // 3rd-Party API Location State (CountriesNow Cities -> India Post Areas & Pincodes)
+  const [apiCities, setApiCities] = useState<string[]>([]);
+  const [citiesLoading, setCitiesLoading] = useState(false);
+  const [apiAreas, setApiAreas] = useState<ApiAreaOption[]>([]);
+  const [areasLoading, setAreasLoading] = useState(false);
   const [pincodeLoading, setPincodeLoading] = useState(false);
 
   // Master data cache
   const [masters, setMasters] = useState<Record<string, any[]>>({});
-  const [cityAreas, setCityAreas] = useState<any[]>([]);
-  const [filteredKshetras, setFilteredKshetras] = useState<any[]>([]);
   const [specializations, setSpecializations] = useState<Record<number, any[]>>({});
   const [lookupQuery, setLookupQuery] = useState("");
 
@@ -216,13 +463,31 @@ export default function SevakRegistrationPage() {
     }
   }, [batches, selectedBatch]);
 
+  // Fetch all Indian Cities directly from 3rd-party CountriesNow API
+  useEffect(() => {
+    setCitiesLoading(true);
+    fetch("https://countriesnow.space/api/v0.1/countries/cities", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ country: "India" }),
+    })
+      .then((r) => r.json())
+      .then((json) => {
+        if (!json?.error && Array.isArray(json?.data)) {
+          const uniqueSorted = Array.from(new Set<string>(json.data)).sort();
+          setApiCities(uniqueSorted);
+        }
+      })
+      .catch(() => toast.error("Could not load cities list from external API."))
+      .finally(() => setCitiesLoading(false));
+  }, []);
+
   // Load initial master lists
   useEffect(() => {
     const categories = [
       "CASTE",
       "CATEGORY",
       "BLOOD_GROUP",
-      "CITY_VILLAGE",
       "KSHETRA",
       "DEGREE",
       "EMPLOYMENT_SPECIALIZATION",
@@ -248,7 +513,98 @@ export default function SevakRegistrationPage() {
     setMasters((prev) => ({ ...prev, [cat]: [...(prev[cat] || []), item] }));
   };
 
-  // Auto-populate Taluka, District, State from 6-digit Indian Pincode
+  // Dependency Step 1: Select City -> Fetch Areas, Pincodes, Taluka, District, State from India Post API
+  const handleApiCitySelect = async (cityName: string) => {
+    setForm((prev: any) => ({
+      ...prev,
+      addresses: {
+        ...prev.addresses,
+        current: {
+          ...prev.addresses.current,
+          cityVillage: cityName,
+          cityArea: "",
+          pincode: "",
+          taluka: cityName,
+          district: "",
+          state: "",
+        },
+      },
+    }));
+
+    if (!cityName) {
+      setApiAreas([]);
+      return;
+    }
+
+    setAreasLoading(true);
+    try {
+      const res = await fetch(
+        `https://api.postalpincode.in/postoffice/${encodeURIComponent(cityName)}`
+      );
+      const json = await res.json();
+      const postOffices = json?.[0]?.PostOffice;
+
+      if (json?.[0]?.Status === "Success" && Array.isArray(postOffices) && postOffices.length > 0) {
+        const areas: ApiAreaOption[] = postOffices.map((po: any) => ({
+          name: po.Name,
+          pincode: po.Pincode,
+          taluka:
+            po.Block && po.Block !== "NA" ? po.Block : po.Division || cityName,
+          district: po.District || cityName,
+          state: po.State || "",
+          country: po.Country || "India",
+        }));
+        setApiAreas(areas);
+
+        const first = areas[0];
+        setForm((prev: any) => ({
+          ...prev,
+          addresses: {
+            ...prev.addresses,
+            current: {
+              ...prev.addresses.current,
+              cityVillage: cityName,
+              taluka: first.taluka,
+              district: first.district,
+              state: first.state,
+              country: first.country,
+              pincode: first.pincode,
+            },
+          },
+        }));
+      } else {
+        setApiAreas([]);
+      }
+    } catch {
+      setApiAreas([]);
+    } finally {
+      setAreasLoading(false);
+    }
+  };
+
+  // Dependency Step 2: Select City Area -> Auto-fill exact Pincode, Taluka, District, State
+  const handleApiAreaSelect = (areaName: string) => {
+    const matched = apiAreas.find(
+      (a) => a.name.toLowerCase() === areaName.toLowerCase()
+    );
+    setForm((prev: any) => ({
+      ...prev,
+      addresses: {
+        ...prev.addresses,
+        current: {
+          ...prev.addresses.current,
+          cityArea: areaName,
+          pincode: matched?.pincode || prev.addresses.current.pincode,
+          taluka: matched?.taluka || prev.addresses.current.taluka,
+          district: matched?.district || prev.addresses.current.district,
+          state: matched?.state || prev.addresses.current.state,
+          country: matched?.country || prev.addresses.current.country,
+        },
+      },
+    }));
+  };
+
+  // Reverse Dependency: Typing a 6-digit Pincode calls India Post API directly
   const handlePincodeChange = async (rawVal: string) => {
     const pin = rawVal.replace(/\D/g, "").slice(0, 6);
     setForm((prev: any) => ({
@@ -264,8 +620,22 @@ export default function SevakRegistrationPage() {
       try {
         const res = await fetch(`https://api.postalpincode.in/pincode/${pin}`);
         const data = await res.json();
-        const postOffice = data?.[0]?.PostOffice?.[0];
-        if (data?.[0]?.Status === "Success" && postOffice) {
+        const postOffices = data?.[0]?.PostOffice;
+        if (data?.[0]?.Status === "Success" && Array.isArray(postOffices) && postOffices.length > 0) {
+          const po = postOffices[0];
+          const mappedAreas: ApiAreaOption[] = postOffices.map((item: any) => ({
+            name: item.Name,
+            pincode: item.Pincode,
+            taluka:
+              item.Block && item.Block !== "NA"
+                ? item.Block
+                : item.Division || item.District,
+            district: item.District || "",
+            state: item.State || "",
+            country: item.Country || "India",
+          }));
+          setApiAreas(mappedAreas);
+
           setForm((prev: any) => ({
             ...prev,
             addresses: {
@@ -273,53 +643,24 @@ export default function SevakRegistrationPage() {
               current: {
                 ...prev.addresses.current,
                 pincode: pin,
-                taluka: postOffice.Block && postOffice.Block !== "NA" ? postOffice.Block : postOffice.Division || prev.addresses.current.taluka,
-                district: postOffice.District || prev.addresses.current.district,
-                state: postOffice.State || prev.addresses.current.state,
-                country: postOffice.Country || "India",
+                cityVillage: prev.addresses.current.cityVillage || po.District || "",
+                cityArea: prev.addresses.current.cityArea || po.Name || "",
+                taluka:
+                  po.Block && po.Block !== "NA"
+                    ? po.Block
+                    : po.Division || prev.addresses.current.taluka,
+                district: po.District || prev.addresses.current.district,
+                state: po.State || prev.addresses.current.state,
+                country: po.Country || "India",
               },
             },
           }));
         }
       } catch {
-        // Silently allow manual entry if offline
+        // Allow manual entry if offline
       } finally {
         setPincodeLoading(false);
       }
-    }
-  };
-
-  // Dynamic City -> Taluka/District/State + City Area + Kshetra filtering
-  const handleCityChange = async (cityId: string) => {
-    const cityObj = (masters.CITY_VILLAGE || []).find((c) => c._id === cityId);
-    setForm((prev: any) => ({
-      ...prev,
-      addresses: {
-        ...prev.addresses,
-        current: {
-          ...prev.addresses.current,
-          cityVillage: cityId,
-          cityArea: "",
-          kshetra: "",
-          taluka: cityObj?.metadata?.talukaName || prev.addresses.current.taluka,
-          district: cityObj?.metadata?.districtName || prev.addresses.current.district,
-          state: cityObj?.metadata?.stateName || prev.addresses.current.state,
-          country: cityObj?.metadata?.countryName || "India",
-        },
-      },
-    }));
-
-    if (cityId) {
-      const [areasRes, kshetraRes] = await Promise.all([
-        fetch(`/api/masters/CITY_AREA?parentId=${cityId}`).then((r) => r.json()),
-        fetch(`/api/masters/KSHETRA?parentId=${cityId}`).then((r) => r.json()),
-      ]);
-      setCityAreas(Array.isArray(areasRes) ? areasRes : []);
-      setFilteredKshetras(
-        Array.isArray(kshetraRes) && kshetraRes.length > 0
-          ? kshetraRes
-          : masters.KSHETRA || []
-      );
     }
   };
 
@@ -328,8 +669,7 @@ export default function SevakRegistrationPage() {
     kshetraId: string,
     target: "current" | "talim" | "submitted"
   ) => {
-    const allKshetras = [...filteredKshetras, ...(masters.KSHETRA || [])];
-    const kObj = allKshetras.find((k) => k._id === kshetraId);
+    const kObj = (masters.KSHETRA || []).find((k) => k._id === kshetraId);
     const meta = kObj?.metadata || {};
 
     setForm((prev: any) => {
@@ -505,7 +845,6 @@ export default function SevakRegistrationPage() {
         setSubmitStatus("Uploading photos & documents...");
       }
 
-      // 1. Upload queued files to Cloudinary first in parallel
       const [sevakPhotoUrl, latestPhotoUrl, uploadedInteractions] =
         await Promise.all([
           uploadSingleFile(form.personal.sevakPhotoUrl, "ytk/sevak_photos"),
@@ -523,7 +862,6 @@ export default function SevakRegistrationPage() {
 
       setSubmitStatus("Saving Sevak record...");
 
-      // 2. Build clean DB payload with Cloudinary URLs
       const payload = {
         ...form,
         rollNumber: Number(form.rollNumber),
@@ -545,7 +883,6 @@ export default function SevakRegistrationPage() {
         },
       };
 
-      // 3. Store complete Sevak record in MongoDB
       const res = await fetch("/api/sevaks", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -679,7 +1016,7 @@ export default function SevakRegistrationPage() {
                 </Select>
               </div>
 
-              {/* Roll Number (Number Input replacing Sevak System ID) */}
+              {/* Roll Number */}
               <div className="space-y-1.5">
                 <label className="block text-xs font-semibold text-slate-700">
                   Roll Number *
@@ -693,7 +1030,7 @@ export default function SevakRegistrationPage() {
                   onChange={(e) =>
                     setForm({ ...form, rollNumber: e.target.value })
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
                 />
               </div>
 
@@ -714,7 +1051,7 @@ export default function SevakRegistrationPage() {
                       },
                     })
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
                 />
               </div>
               <div className="space-y-1.5">
@@ -734,7 +1071,7 @@ export default function SevakRegistrationPage() {
                       },
                     })
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
                 />
               </div>
               <div className="space-y-1.5">
@@ -754,20 +1091,21 @@ export default function SevakRegistrationPage() {
                       },
                     })
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
                 />
               </div>
-              <CalendarPicker
-                label="Birth Date"
-                required
+
+              {/* Simplified 3-Dropdown DOB Picker (Day / Month / Year) */}
+              <FastDobPicker
                 value={form.personal.birthDate}
-                onChangeSingle={(iso) =>
+                onChange={(iso) =>
                   setForm({
                     ...form,
                     personal: { ...form.personal, birthDate: iso },
                   })
                 }
               />
+
               <SmartDropdown
                 label="Caste"
                 category="CASTE"
@@ -810,7 +1148,7 @@ export default function SevakRegistrationPage() {
                       personal: { ...form.personal, gender: e.target.value },
                     })
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm cursor-pointer"
+                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm cursor-pointer"
                 >
                   <option value="Male">Male</option>
                   <option value="Female">Female</option>
@@ -828,7 +1166,7 @@ export default function SevakRegistrationPage() {
                       personal: { ...form.personal, maritalStatus: e.target.value },
                     })
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm cursor-pointer"
+                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm cursor-pointer"
                 >
                   <option value="SINGLE">SINGLE</option>
                   <option value="MARRIED">MARRIED</option>
@@ -849,7 +1187,7 @@ export default function SevakRegistrationPage() {
                     })
                   }
                   placeholder="5.8"
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
                 />
               </div>
 
@@ -875,7 +1213,7 @@ export default function SevakRegistrationPage() {
               </div>
             </div>
 
-            {/* Dual Photo Uploads (Deferred until final form submit) */}
+            {/* Dual Photo Uploads */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
               <FileUploader
                 label="Sevak Photo"
@@ -904,14 +1242,14 @@ export default function SevakRegistrationPage() {
             </div>
           </div>
 
-          {/* Current Address & Kshetra Mapping */}
+          {/* Current Address & 3rd-Party API City -> Area -> Pincode Dependency Cycle */}
           <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-5">
             <h2 className="text-sm font-bold text-slate-900 border-b border-slate-100 pb-3">
               Address & Kshetra Mapping
             </h2>
 
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-              {/* English Current Address Input */}
+              {/* English Current Address */}
               <div className="md:col-span-2 space-y-1.5">
                 <label className="block text-xs font-semibold text-slate-700">
                   Current Address
@@ -932,37 +1270,36 @@ export default function SevakRegistrationPage() {
                       },
                     })
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
                 />
               </div>
 
-              <SmartDropdown
+              {/* 1. City / Village from 3rd-party CountriesNow API */}
+              <SearchableLocationSelect
                 label="City / Village"
-                category="CITY_VILLAGE"
-                options={masters.CITY_VILLAGE || []}
+                placeholder="Select City"
+                options={apiCities}
                 value={form.addresses.current.cityVillage}
-                onChange={handleCityChange}
-                onOptionAdded={(item) => appendMaster("CITY_VILLAGE", item)}
-              />
-              <SmartDropdown
-                label="City Area"
-                category="CITY_AREA"
-                parentId={form.addresses.current.cityVillage}
-                options={cityAreas}
-                value={form.addresses.current.cityArea}
-                onChange={(val) =>
-                  setForm({
-                    ...form,
-                    addresses: {
-                      ...form.addresses,
-                      current: { ...form.addresses.current, cityArea: val },
-                    },
-                  })
-                }
-                onOptionAdded={(item) => setCityAreas((prev) => [...prev, item])}
+                loading={citiesLoading}
+                onChange={handleApiCitySelect}
               />
 
-              {/* Pincode triggers auto Taluka, District, State */}
+              {/* 2. City Area dependent on City via India Post API */}
+              <SearchableLocationSelect
+                label="City Area"
+                placeholder={
+                  form.addresses.current.cityVillage
+                    ? "Select Area / Post Office"
+                    : "Select City first"
+                }
+                options={Array.from(new Set(apiAreas.map((a) => a.name)))}
+                value={form.addresses.current.cityArea}
+                loading={areasLoading}
+                disabled={!form.addresses.current.cityVillage}
+                onChange={handleApiAreaSelect}
+              />
+
+              {/* 3. Pincode auto-filled by Area (or type 6 digits for reverse lookup) */}
               <div className="space-y-1.5">
                 <label className="flex items-center justify-between text-xs font-semibold text-slate-700">
                   <span>Pincode</span>
@@ -976,10 +1313,10 @@ export default function SevakRegistrationPage() {
                   type="text"
                   inputMode="numeric"
                   maxLength={6}
-                  placeholder="e.g. 380001"
+                  placeholder="Auto or enter 6-digit PIN"
                   value={form.addresses.current.pincode}
                   onChange={(e) => handlePincodeChange(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
                 />
               </div>
 
@@ -1002,7 +1339,7 @@ export default function SevakRegistrationPage() {
                       },
                     })
                   }
-                  className="w-full rounded-lg border border-slate-300 bg-slate-50/70 px-3 py-2 text-sm"
+                  className="w-full h-10 rounded-lg border border-slate-300 bg-slate-50/70 px-3 text-sm"
                 />
               </div>
               <div className="space-y-1.5">
@@ -1024,7 +1361,7 @@ export default function SevakRegistrationPage() {
                       },
                     })
                   }
-                  className="w-full rounded-lg border border-slate-300 bg-slate-50/70 px-3 py-2 text-sm"
+                  className="w-full h-10 rounded-lg border border-slate-300 bg-slate-50/70 px-3 text-sm"
                 />
               </div>
               <div className="space-y-1.5">
@@ -1046,7 +1383,7 @@ export default function SevakRegistrationPage() {
                       },
                     })
                   }
-                  className="w-full rounded-lg border border-slate-300 bg-slate-50/70 px-3 py-2 text-sm"
+                  className="w-full h-10 rounded-lg border border-slate-300 bg-slate-50/70 px-3 text-sm"
                 />
               </div>
             </div>
@@ -1056,12 +1393,7 @@ export default function SevakRegistrationPage() {
               <SmartDropdown
                 label="Current Kshetra"
                 category="KSHETRA"
-                parentId={form.addresses.current.cityVillage}
-                options={
-                  filteredKshetras.length > 0
-                    ? filteredKshetras
-                    : masters.KSHETRA || []
-                }
+                options={masters.KSHETRA || []}
                 value={form.addresses.current.kshetra}
                 onChange={(val) => handleKshetraSelect(val, "current")}
                 onOptionAdded={(item) => appendMaster("KSHETRA", item)}
@@ -1085,7 +1417,7 @@ export default function SevakRegistrationPage() {
                       },
                     })
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
                 />
               </div>
               <div className="space-y-1.5">
@@ -1107,7 +1439,7 @@ export default function SevakRegistrationPage() {
                       },
                     })
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
                 />
               </div>
               <div className="space-y-1.5">
@@ -1129,7 +1461,7 @@ export default function SevakRegistrationPage() {
                       },
                     })
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
                 />
               </div>
             </div>
@@ -1172,7 +1504,7 @@ export default function SevakRegistrationPage() {
               </label>
             </div>
 
-            {/* Talim Kshetra & Submitted From Kshetra (Editable Sant Nirdeshak, Nirdeshak, Mandir) */}
+            {/* Talim Kshetra & Submitted From Kshetra */}
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4 pt-2 border-t border-slate-100">
               <SmartDropdown
                 label="Talim Kshetra"
@@ -1199,7 +1531,7 @@ export default function SevakRegistrationPage() {
                       },
                     })
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
                 />
               </div>
               <div className="space-y-1.5">
@@ -1218,7 +1550,7 @@ export default function SevakRegistrationPage() {
                       },
                     })
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
                 />
               </div>
               <div className="space-y-1.5">
@@ -1237,7 +1569,7 @@ export default function SevakRegistrationPage() {
                       },
                     })
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
                 />
               </div>
 
@@ -1266,7 +1598,7 @@ export default function SevakRegistrationPage() {
                       },
                     })
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
                 />
               </div>
               <div className="space-y-1.5">
@@ -1285,7 +1617,7 @@ export default function SevakRegistrationPage() {
                       },
                     })
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
                 />
               </div>
               <div className="space-y-1.5">
@@ -1304,7 +1636,7 @@ export default function SevakRegistrationPage() {
                       },
                     })
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
                 />
               </div>
             </div>
@@ -1332,22 +1664,24 @@ export default function SevakRegistrationPage() {
                       },
                     })
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
                 />
               </div>
-              <SmartDropdown
+
+              <SearchableLocationSelect
                 label="Referee City / Village"
-                category="CITY_VILLAGE"
-                options={masters.CITY_VILLAGE || []}
+                placeholder="Select City"
+                options={apiCities}
                 value={form.referee.cityVillage}
+                loading={citiesLoading}
                 onChange={(val) =>
                   setForm({
                     ...form,
                     referee: { ...form.referee, cityVillage: val },
                   })
                 }
-                onOptionAdded={(item) => appendMaster("CITY_VILLAGE", item)}
               />
+
               <PhoneInput
                 label="Referee Mobile No."
                 countryCode={form.referee.countryCode}

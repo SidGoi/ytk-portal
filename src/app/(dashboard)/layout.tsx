@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { auth, signOut } from "@/lib/auth";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { LogOut } from "lucide-react";
+import { LoginToastListener } from "@/components/layout/LoginToastListener";
 
 async function DashboardShell({ children }: { children: React.ReactNode }) {
   const session = await auth();
@@ -9,11 +10,15 @@ async function DashboardShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen flex bg-slate-50 text-slate-900">
+      <LoginToastListener />
       <Sidebar role={role} />
       <div className="flex-1 flex flex-col min-w-0">
         <header className="h-16 bg-white border-b border-slate-200 px-6 flex items-center justify-between">
           <div className="text-xs text-slate-500">
-            Welcome back, <span className="font-semibold text-slate-800">{session?.user?.name}</span>
+            Welcome back,{" "}
+            <span className="font-semibold text-slate-800">
+              {session?.user?.name}
+            </span>
           </div>
           <form
             action={async () => {
@@ -36,7 +41,11 @@ async function DashboardShell({ children }: { children: React.ReactNode }) {
   );
 }
 
-export default function DashboardLayout({ children }: { children: React.ReactNode }) {
+export default function DashboardLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
   return (
     <Suspense fallback={<div className="min-h-screen bg-slate-50" />}>
       <DashboardShell>{children}</DashboardShell>

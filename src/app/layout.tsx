@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Fredoka, Noto_Sans_Gujarati } from "next/font/google";
+import { Toaster } from "@/components/ui/sonner";
 import "./globals.css";
 
 const fredoka = Fredoka({
@@ -18,7 +19,8 @@ const notoGujarati = Noto_Sans_Gujarati({
 
 export const metadata: Metadata = {
   title: "Yuva Talim Kendra — Satra Management Portal",
-  description: "Sevak Registration, Room Allocation, Seating Arrangement, Exams, and Group Management System",
+  description:
+    "Sevak Registration, Room Allocation, Seating Arrangement, Exams, and Group Management System",
 };
 
 export default function RootLayout({
@@ -27,9 +29,26 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning className={`${fredoka.variable} ${notoGujarati.variable}`}>
-      <body className={`${fredoka.className} antialiased bg-slate-50 text-slate-900`}>
+    <html
+      lang="en"
+      suppressHydrationWarning
+      className={`${fredoka.variable} ${notoGujarati.variable}`}
+    >
+      <body
+        className={`${fredoka.className} antialiased bg-slate-50 text-slate-900`}
+      >
         {children}
+        <Toaster
+          theme="light"
+          position="bottom-right"
+          duration={2500}
+          richColors
+          toastOptions={{
+            style: {
+              fontFamily: "var(--font-fredoka), sans-serif",
+            },
+          }}
+        />
       </body>
     </html>
   );

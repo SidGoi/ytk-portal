@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { UserCheck, Loader2, Eye, EyeOff, AlertCircle, ArrowRight } from "lucide-react";
@@ -17,6 +17,12 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+
+  // Always reset loading & error state when /login mounts after logout
+  useEffect(() => {
+    setLoading(false);
+    setError("");
+  }, []);
 
   const handleLogin = async () => {
     if (loading) return;
@@ -43,8 +49,9 @@ export default function LoginPage() {
         return;
       }
 
-      router.push("/");
-      router.refresh();
+      // Hard navigation clears stale client router state so /login never stays stuck in loading
+      sessionStorage.setItem("ytk_login_welcome", "1");
+      window.location.href = "/";
     } catch {
       setError("Unable to reach the server. Please check your internet connection.");
       setLoading(false);

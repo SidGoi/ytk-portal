@@ -1,11 +1,13 @@
+import { Suspense } from "react";
 import { connection } from "next/server";
 import { connectDB } from "@/lib/db";
 import Sevak from "@/models/Sevak";
 import Room from "@/models/Room";
 import MasterItem from "@/models/MasterItem";
+import { DashboardSkeleton } from "@/components/ui/PageSkeletons";
 import { Users, UserCheck, Clock, BedDouble } from "lucide-react";
 
-export default async function DashboardHome() {
+async function DashboardMetrics() {
   await connection();
   await connectDB();
 
@@ -27,7 +29,7 @@ export default async function DashboardHome() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-xl font-bold text-slate-900">Satra Executive Overview</h1>
+        <h1 className="text-xl font-semibold text-slate-900">Satra Executive Overview</h1>
         <p className="text-xs text-slate-500 mt-0.5">
           Real-time Sevak arrival status, room capacity, and system configuration ({totalMasters} active master records).
         </p>
@@ -37,7 +39,10 @@ export default async function DashboardHome() {
         {cards.map((card) => {
           const Icon = card.icon;
           return (
-            <div key={card.label} className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center gap-4">
+            <div
+              key={card.label}
+              className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center gap-4"
+            >
               <div className={`w-11 h-11 rounded-xl flex items-center justify-center ${card.color}`}>
                 <Icon className="w-5 h-5" />
               </div>
@@ -50,5 +55,13 @@ export default async function DashboardHome() {
         })}
       </div>
     </div>
+  );
+}
+
+export default function DashboardHome() {
+  return (
+    <Suspense fallback={<DashboardSkeleton />}>
+      <DashboardMetrics />
+    </Suspense>
   );
 }

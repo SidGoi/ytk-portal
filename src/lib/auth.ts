@@ -14,14 +14,30 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         password: { label: "Password", type: "password" },
       },
       async authorize(credentials) {
-        await connectDB();
-        const user = await User.findOne({ email: credentials?.email, isActive: true });
-        if (!user) return null;
+        const email = String(credentials?.email || "").trim().toLowerCase();
+        const password = String(credentials?.password || "");
 
-        const isValid = await bcrypt.compare(credentials?.password as string, user.passwordHash);
+        if (!email || !password) return null;
+
+        await connectDB();
+
+        const escapedEmail = email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const user = await User.findOne({
+          email: { $regex: new RegExp(`^${escapedEmail}$`, "i") },
+          isActive: { $ne: false },
+        });
+
+        if (!user || !user.passwordHash) return null;
+
+        const isValid = await bcrypt.compare(password, user.passwordHash);
         if (!isValid) return null;
 
-        return { id: user._id.toString(), name: user.name, email: user.email, role: user.role };
+        return {
+          id: user._id.toString(),
+          name: user.name,
+          email: user.email,
+          role: user.role,
+        };
       },
     }),
   ],

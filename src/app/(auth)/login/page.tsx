@@ -18,22 +18,27 @@ export default function LoginPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleLogin = async () => {
     if (loading) return;
+
+    const cleanEmail = email.trim();
+    if (!cleanEmail || !password) {
+      setError("Please enter both your email address and password.");
+      return;
+    }
 
     setLoading(true);
     setError("");
 
     try {
       const res = await signIn("credentials", {
-        email: email.trim().toLowerCase(),
+        email: cleanEmail,
         password,
         redirect: false,
       });
 
-      if (res?.error) {
-        setError("Invalid email address or password. Please try again.");
+      if (!res || res.error) {
+        setError("Wrong email or password. Check Caps Lock or run /api/seed if this is a fresh database.");
         setLoading(false);
         return;
       }
@@ -41,8 +46,20 @@ export default function LoginPage() {
       router.push("/");
       router.refresh();
     } catch {
-      setError("Unable to connect to authentication service. Please check your connection.");
+      setError("Unable to reach the server. Please check your internet connection.");
       setLoading(false);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await handleLogin();
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      handleLogin();
     }
   };
 
@@ -91,6 +108,7 @@ export default function LoginPage() {
                 disabled={loading}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
+                onKeyDown={handleKeyDown}
                 placeholder="admin@ytk.org"
                 className="h-11 px-3.5 text-sm font-normal border-slate-300 rounded-xl focus-visible:ring-blue-600 transition"
               />
@@ -113,6 +131,7 @@ export default function LoginPage() {
                   disabled={loading}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
+                  onKeyDown={handleKeyDown}
                   placeholder="••••••••"
                   className="h-11 pl-3.5 pr-11 text-sm font-normal border-slate-300 rounded-xl focus-visible:ring-blue-600 transition"
                 />
@@ -154,4 +173,4 @@ export default function LoginPage() {
       </Card>
     </div>
   );
-}   
+}

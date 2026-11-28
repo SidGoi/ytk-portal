@@ -1,21 +1,11 @@
-import mongoose, { Schema, Document } from "mongoose";
+import mongoose, { Schema } from "mongoose";
 
-export interface IMasterItem extends Document {
-  category: string; // e.g., "TALIM_BATCH", "CITY_VILLAGE", "KSHETRA", "DEGREE", "SPECIALIZATION"
-  name: string;
-  nameGujarati?: string;
-  parentId?: mongoose.Types.ObjectId | null; // For dependent dropdowns (Degree -> Specialization, City -> Area)
-  metadata?: Record<string, any>; // Stores Kshetra mapping (Mandir, Nirdeshak, Sant Nirdeshak) or Pincode details
-  isActive: boolean;
-}
-
-const MasterItemSchema = new Schema<IMasterItem>(
+const MasterItemSchema = new Schema(
   {
-    category: { type: String, required: true, index: true },
-    name: { type: String, required: true, trim: true },
-    nameGujarati: { type: String, trim: true },
-    parentId: { type: Schema.Types.ObjectId, ref: "MasterItem", default: null, index: true },
-    metadata: { type: Schema.Types.Mixed, default: {} },
+    category: { type: String, required: true, index: true }, // e.g. "TALIM_BATCH"
+    name: { type: String, required: true, trim: true },      // e.g. "2026F", "2026S"
+    parentId: { type: Schema.Types.ObjectId, ref: "MasterItem", default: null },
+    metadata: { type: Schema.Types.Mixed, default: {} },     // { year: 2026, batchOrder: "First" }
     isActive: { type: Boolean, default: true },
   },
   { timestamps: true }
@@ -23,4 +13,4 @@ const MasterItemSchema = new Schema<IMasterItem>(
 
 MasterItemSchema.index({ category: 1, name: 1 }, { unique: true });
 
-export default mongoose.models.MasterItem || mongoose.model<IMasterItem>("MasterItem", MasterItemSchema);
+export default mongoose.models.MasterItem || mongoose.model("MasterItem", MasterItemSchema);

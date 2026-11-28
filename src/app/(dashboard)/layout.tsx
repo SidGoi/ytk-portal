@@ -1,43 +1,68 @@
 import { Suspense } from "react";
-import { auth, signOut } from "@/lib/auth";
+import { cookies } from "next/headers";
+import { auth } from "@/lib/auth";
+import { connectDB } from "@/lib/db";
+import BatchStore from "@/models/BatchStore";
 import { Sidebar } from "@/components/layout/Sidebar";
-import { LogOut } from "lucide-react";
 import { LoginToastListener } from "@/components/layout/LoginToastListener";
+import { SignOutButton } from "@/components/layout/SignOutButton";
+import { BatchProvider } from "@/context/BatchContext";
+import { BatchSelector } from "@/components/layout/BatchSelector";
 
 async function DashboardShell({ children }: { children: React.ReactNode }) {
-  const session = await auth();
+  const [session, cookieStore] = await Promise.all([auth(), cookies()]);
   const role = (session?.user as any)?.role;
+  const savedBatchCode = cookieStore.get("ytk_active_batch")?.value || "";
+
+  await connectDB();
+  const store = await BatchStore.findOne({ key: "YTK_BATCHES" }).lean();
+
+  const initialBatches = [...((store as any)?.items || [])]
+    .sort(
+      (a: any, b: any) =>
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    )
+    .map((b: any) => ({
+      code: String(b.code),
+      year: Number(b.year),
+      term: b.term as "F" | "S",
+    }));
+
+  // Default to the latest batch (index 0) unless a valid saved cookie exists
+  const activeBatchCode =
+    savedBatchCode && initialBatches.some((b) => b.code === savedBatchCode)
+      ? savedBatchCode
+      : initialBatches[0]?.code || "";
 
   return (
-    <div className="min-h-screen flex bg-slate-50 text-slate-900">
-      <LoginToastListener />
-      <Sidebar role={role} />
-      <div className="flex-1 flex flex-col min-w-0">
-        <header className="h-16 bg-white border-b border-slate-200 px-6 flex items-center justify-between">
-          <div className="text-xs text-slate-500">
-            Welcome back,{" "}
-            <span className="font-semibold text-slate-800">
-              {session?.user?.name}
-            </span>
-          </div>
-          <form
-            action={async () => {
-              "use server";
-              await signOut({ redirectTo: "/login" });
-            }}
-          >
-            <button
-              type="submit"
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-rose-600 px-3 py-1.5 rounded-lg hover:bg-rose-50 transition"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              Sign Out
-            </button>
-          </form>
-        </header>
-        <main className="flex-1 p-6 max-w-7xl w-full mx-auto">{children}</main>
+    <BatchProvider
+      initialBatches={initialBatches}
+      initialSelected={activeBatchCode}
+    >
+      <div className="min-h-screen flex bg-slate-50 text-slate-900">
+        <LoginToastListener />
+
+        <Sidebar role={role} />
+        <div className="flex-1 flex flex-col min-w-0">
+          <header className="h-16 bg-white border-b border-slate-200 px-6 flex items-center justify-between gap-4">
+            <div className="text-xs text-slate-500 truncate">
+              Welcome back,{" "}
+              <span className="font-semibold text-slate-800">
+                {session?.user?.name}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-3">
+              <BatchSelector />
+              <div className="h-5 w-px bg-slate-200 hidden sm:block" />
+              <SignOutButton />
+            </div>
+          </header>
+
+          <main className="flex-1 p-6 max-w-7xl w-full mx-auto">{children}</main>
+        </div>
       </div>
-    </div>
+    </BatchProvider>
   );
 }
 

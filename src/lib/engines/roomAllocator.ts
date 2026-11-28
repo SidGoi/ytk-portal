@@ -1,0 +1,142 @@
+export const ROOM_ALLOCATION_CRITERIA = [
+  "Different from Previous Roommates",
+  "Different from Previous Floor",
+  "Different from Previous Side",
+  "Kshetra",
+  "City/Village",
+  "Education",
+  "Exam Marks / Average Ranking",
+  "Satsangi Status (Since)",
+  "Preferred Language",
+  "Chhatralaya Student / Vidyamandir Student",
+  "Ravi Sabha",
+  "Seva Department",
+  "Seating Arrangement",
+  "Exam Marks",
+  "Room Vyavastha (Bed / Bedding)",
+  "Satsangi Seva (e.g., Ex-Bal Karyakar, etc.)",
+] as const;
+
+interface RoomSlotState {
+  room: any;
+  availableBeds: number;
+  availableBedding: number;
+  assignedSevaks: any[];
+}
+
+export function runAutoRoomAllocation({
+  sevaks,
+  rooms,
+  existingAllocations,
+  previousHistoryMap,
+  selectedCriteria,
+}: {
+  sevaks: any[];
+  rooms: any[];
+  existingAllocations: any[];
+  previousHistoryMap: Record<string, { lastRoom?: string; lastFloor?: string; lastSide?: string; lastSleepingType?: "Bed" | "Bedding"; pastRoommates: Set<string> }>;
+  selectedCriteria: string[];
+}) {
+  const criteriaSet = new Set(selectedCriteria);
+
+  // Build live capacity state per active room
+  const roomStates: RoomSlotState[] = rooms
+    .filter((r) => r.isActive)
+    .map((room) => {
+      const occupants = existingAllocations.filter((a) => a.roomId.toString() === room._id.toString());
+      const usedBeds = occupants.filter((o) => o.sleepingType === "Bed").length;
+      const usedBedding = occupants.filter((o) => o.sleepingType === "Bedding").length;
+      return {
+        room,
+        availableBeds: Math.max(0, room.bedCount - usedBeds),
+        availableBedding: Math.max(0, room.beddingCount - usedBedding),
+        assignedSevaks: occupants.map((o) => o.sevak),
+      };
+    });
+
+  const plannedAllocations: {
+    sevak: any;
+    room: any;
+    sleepingType: "Bed" | "Bedding";
+  }[] = [];
+
+  for (const sevak of sevaks) {
+    const history = previousHistoryMap[sevak._id.toString()] || { pastRoommates: new Set() };
+
+    // Filter rooms that have at least 1 total sleeping spot + occupancy left
+    const candidateRooms = roomStates.filter(
+      (rs) =>
+        rs.availableBeds + rs.availableBedding > 0 &&
+        rs.assignedSevaks.length < rs.room.roomOccupancy
+    );
+
+    if (candidateRooms.length === 0) continue;
+
+    // Score each candidate room strictly based on selectedCriteria
+    let bestState = candidateRooms[0];
+    let bestScore = -Infinity;
+
+    for (const candidate of candidateRooms) {
+      let score = 0;
+
+      if (criteriaSet.has("Different from Previous Floor") && history.lastFloor !== candidate.room.floor) {
+        score += 15;
+      }
+      if (criteriaSet.has("Different from Previous Side") && history.lastSide !== candidate.room.side) {
+        score += 15;
+      }
+      if (criteriaSet.has("Different from Previous Roommates")) {
+        const hasOldRoommate = candidate.assignedSevaks.some((occ) =>
+          occ?._id && history.pastRoommates.has(occ._id.toString())
+        );
+        if (!hasOldRoommate) score += 25;
+      }
+      if (criteriaSet.has("Kshetra")) {
+        const sameKshetra = candidate.assignedSevaks.some(
+          (occ) => occ?.addresses?.talimKshetra?.toString() === sevak.addresses?.talimKshetra?.toString()
+        );
+        if (!sameKshetra) score += 10; // Disperse same Kshetra
+      }
+      if (criteriaSet.has("City/Village")) {
+        const sameCity = candidate.assignedSevaks.some(
+          (occ) => occ?.addresses?.current?.cityVillage?.toString() === sevak.addresses?.current?.cityVillage?.toString()
+        );
+        if (!sameCity) score += 10;
+      }
+      if (criteriaSet.has("Preferred Language")) {
+        const sameLang = candidate.assignedSevaks.some(
+          (occ) => occ?.other?.preferredLanguage?.toString() === sevak.other?.preferredLanguage?.toString()
+        );
+        if (!sameLang) score += 10;
+      }
+      if (criteriaSet.has("Room Vyavastha (Bed / Bedding)") && history.lastSleepingType) {
+        if (history.lastSleepingType === "Bed" && candidate.availableBeds > 0) score += 30;
+        if (history.lastSleepingType === "Bedding" && candidate.availableBedding > 0) score += 30;
+      }
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestState = candidate;
+      }
+    }
+
+    // Determine Sleeping Type (Bed vs Bedding)
+    let chosenSleeping: "Bed" | "Bedding" = bestState.availableBeds > 0 ? "Bed" : "Bedding";
+    if (criteriaSet.has("Room Vyavastha (Bed / Bedding)") && history.lastSleepingType) {
+      if (history.lastSleepingType === "Bed" && bestState.availableBeds > 0) chosenSleeping = "Bed";
+      else if (history.lastSleepingType === "Bedding" && bestState.availableBedding > 0) chosenSleeping = "Bedding";
+    }
+
+    if (chosenSleeping === "Bed") bestState.availableBeds -= 1;
+    else bestState.availableBedding -= 1;
+
+    bestState.assignedSevaks.push(sevak);
+    plannedAllocations.push({
+      sevak,
+      room: bestState.room,
+      sleepingType: chosenSleeping,
+    });
+  }
+
+  return plannedAllocations;
+}   

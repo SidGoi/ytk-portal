@@ -7,8 +7,7 @@ export function LoginToastListener() {
   useEffect(() => {
     if (sessionStorage.getItem("ytk_login_welcome") === "1") {
       sessionStorage.removeItem("ytk_login_welcome");
-      toast.success("Welcome to Admin, you are logged in!", {
-        description: "Yuva Talim Kendra Satra Portal is ready.",
+      toast.success("Jay Swaminarayan, you are logged in!", {
         duration: 2500,
       });
     }

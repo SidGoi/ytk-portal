@@ -46,7 +46,7 @@ async function DashboardShell({ children }: { children: React.ReactNode }) {
         <div className="flex-1 flex flex-col min-w-0">
           <header className="h-16 bg-white border-b border-slate-200 px-6 flex items-center justify-between gap-4">
             <div className="text-xs text-slate-500 truncate">
-              Welcome back,{" "}
+              Jay Swaminarayan,{" "}
               <span className="font-semibold text-slate-800">
                 {session?.user?.name}
               </span>

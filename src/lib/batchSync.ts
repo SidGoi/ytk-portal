@@ -4,6 +4,7 @@ import MasterItem from "@/models/MasterItem";
 import { categoryFilter } from "@/lib/masterRegistry";
 
 let consolidationDone = false;
+let batchesSyncedOnce = false;
 
 export interface ParsedBatchInfo {
   batchCode: string;
@@ -158,9 +159,12 @@ export async function ensureMasterCollectionConsolidated() {
 
 /**
  * Ensures batches present in BatchStore (e.g. 2027F) exist in MasterItem(TALIM_BATCH).items.
+ * Cached in-process after initial run so repeated SSR/API reads do zero extra queries.
  */
-export async function ensureBatchesSyncedToMasters() {
+export async function ensureBatchesSyncedToMasters(options?: { force?: boolean }) {
   await ensureMasterCollectionConsolidated();
+  if (batchesSyncedOnce && !options?.force) return;
+  batchesSyncedOnce = true;
 
   const [store, batchCategoryDoc] = await Promise.all([
     BatchStore.findOne({ key: "YTK_BATCHES" }).lean(),

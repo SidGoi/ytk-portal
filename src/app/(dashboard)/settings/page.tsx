@@ -151,23 +151,23 @@ export default function SettingsPage() {
                   {option.id === "dark" && (
                     <div
                       className="w-full h-full p-2.5 flex gap-2"
-                      style={{ backgroundColor: "#020617" }}
+                      style={{ backgroundColor: "#000000" }}
                     >
                       <div
                         className="w-7 rounded-md p-1 space-y-1"
-                        style={{ backgroundColor: "#0f172a", border: "1px solid #1e293b" }}
+                        style={{ backgroundColor: "#111111", border: "1px solid #262626" }}
                       >
-                        <div className="h-1.5 w-full rounded" style={{ backgroundColor: "#3b82f6" }} />
-                        <div className="h-1 w-4 rounded" style={{ backgroundColor: "#334155" }} />
-                        <div className="h-1 w-4 rounded" style={{ backgroundColor: "#334155" }} />
+                        <div className="h-1.5 w-full rounded" style={{ backgroundColor: "#e5e5e5" }} />
+                        <div className="h-1 w-4 rounded" style={{ backgroundColor: "#333333" }} />
+                        <div className="h-1 w-4 rounded" style={{ backgroundColor: "#333333" }} />
                       </div>
                       <div
                         className="flex-1 rounded-md p-2 space-y-1.5"
-                        style={{ backgroundColor: "#0f172a", border: "1px solid #1e293b" }}
+                        style={{ backgroundColor: "#111111", border: "1px solid #262626" }}
                       >
-                        <div className="h-2 w-1/2 rounded" style={{ backgroundColor: "#e2e8f0" }} />
-                        <div className="h-1.5 w-3/4 rounded" style={{ backgroundColor: "#334155" }} />
-                        <div className="h-5 w-full rounded mt-2" style={{ backgroundColor: "#1e293b" }} />
+                        <div className="h-2 w-1/2 rounded" style={{ backgroundColor: "#e5e5e5" }} />
+                        <div className="h-1.5 w-3/4 rounded" style={{ backgroundColor: "#333333" }} />
+                        <div className="h-5 w-full rounded mt-2" style={{ backgroundColor: "#222222" }} />
                       </div>
                     </div>
                   )}
@@ -189,15 +189,15 @@ export default function SettingsPage() {
                       </div>
                       <div
                         className="w-1/2 h-full p-2 flex flex-col gap-1.5"
-                        style={{ backgroundColor: "#020617" }}
+                        style={{ backgroundColor: "#000000" }}
                       >
-                        <div className="h-2 w-3/4 rounded" style={{ backgroundColor: "#e2e8f0" }} />
+                        <div className="h-2 w-3/4 rounded" style={{ backgroundColor: "#e5e5e5" }} />
                         <div
                           className="flex-1 rounded p-1.5 space-y-1"
-                          style={{ backgroundColor: "#0f172a", border: "1px solid #1e293b" }}
+                          style={{ backgroundColor: "#111111", border: "1px solid #262626" }}
                         >
-                          <div className="h-1.5 w-full rounded" style={{ backgroundColor: "#3b82f6" }} />
-                          <div className="h-1.5 w-2/3 rounded" style={{ backgroundColor: "#334155" }} />
+                          <div className="h-1.5 w-full rounded" style={{ backgroundColor: "#e5e5e5" }} />
+                          <div className="h-1.5 w-2/3 rounded" style={{ backgroundColor: "#222222" }} />
                         </div>
                       </div>
                     </div>

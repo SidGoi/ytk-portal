@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { auth } from "@/lib/auth";
 import { ExamMaster, ExamSchedule, ExamMark } from "@/models/Exam";
+import MasterItem from "@/models/MasterItem";
 import Sevak from "@/models/Sevak";
 import {
   computeExamSummary,
@@ -158,17 +159,26 @@ export async function GET(req: Request) {
   }
 
   const filter = batch ? { talimBatch: batch } : {};
-  const [examMasters, rawSchedules] = await Promise.all([
+  const [examMasters, rawSchedules, examTypeCatDoc] = await Promise.all([
     ExamMaster.find({ isActive: true })
       .populate("examType", "name")
       .sort({ createdAt: -1 })
       .lean(),
     ExamSchedule.find(filter)
-      .populate("examType", "name")
       .populate("examMaster", "examName")
       .sort({ examDate: -1, createdAt: -1 })
       .lean(),
+    MasterItem.findOne({ $or: [{ categoryKey: "EXAM_TYPE" }, { category: "EXAM_TYPE" }] })
+      .select("items")
+      .lean(),
   ]);
+
+  const examTypeMap = new Map<string, string>();
+  const examTypeItems =
+    (examTypeCatDoc as { items?: Array<{ _id: unknown; name: string }> } | null)?.items || [];
+  for (const it of examTypeItems) {
+    examTypeMap.set(String(it._id), it.name);
+  }
 
   const todayStr = getTodayDateInput();
   const schedules = (rawSchedules as Array<Record<string, unknown>>).map((s) => {
@@ -186,12 +196,18 @@ export async function GET(req: Request) {
       passingMarks,
       Boolean(s.marksSavedAt)
     );
+    const rawTypeId = s.examType ? String(s.examType) : "";
+    const resolvedType =
+      rawTypeId && examTypeMap.has(rawTypeId)
+        ? { _id: rawTypeId, name: examTypeMap.get(rawTypeId)! }
+        : null;
 
     return {
       ...s,
       examName: resolveExamDisplayName(
         s as { examName?: string; examMaster?: { examName?: string } | null }
       ),
+      examType: resolvedType,
       passingMarks,
       status: effectiveStatus,
       summary,

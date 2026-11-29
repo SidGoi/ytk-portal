@@ -36,6 +36,12 @@ interface NamedValue {
   name?: string;
 }
 
+interface RoomOption {
+  _id: string;
+  roomNumber: string;
+  floor: string;
+}
+
 interface SevakRow {
   _id: string;
   ytkId?: string;
@@ -61,6 +67,11 @@ interface SevakRow {
       mobileNo?: string;
     };
   };
+  roomAllocation?: {
+    roomId?: string;
+    roomNumber: string;
+    sleepingType: string;
+  } | null;
 }
 
 interface FilterMeta {
@@ -88,6 +99,7 @@ interface FilterState {
   district: string;
   taluka: string;
   kshetra: string;
+  room: string;
   bloodGroup: string;
   caste: string;
   category: string;
@@ -106,6 +118,7 @@ const INITIAL_FILTERS: FilterState = {
   district: "",
   taluka: "",
   kshetra: "",
+  room: "",
   bloodGroup: "",
   caste: "",
   category: "",
@@ -119,6 +132,7 @@ export default function SevakDirectoryPage() {
   const { selectedBatch } = useBatch();
   const [sevaks, setSevaks] = useState<SevakRow[]>([]);
   const [kshetraMap, setKshetraMap] = useState<Record<string, string>>({});
+  const [rooms, setRooms] = useState<RoomOption[]>([]);
   const [pageState, setPageState] = useState<{ batch: string; page: number }>({
     batch: selectedBatch,
     page: 1,
@@ -164,6 +178,7 @@ export default function SevakDirectoryPage() {
     if (filters.district) params.set("district", filters.district);
     if (filters.taluka) params.set("taluka", filters.taluka);
     if (filters.kshetra) params.set("kshetra", filters.kshetra);
+    if (filters.room) params.set("room", filters.room);
     if (filters.bloodGroup) params.set("bloodGroup", filters.bloodGroup);
     if (filters.caste) params.set("caste", filters.caste);
     if (filters.category) params.set("category", filters.category);
@@ -171,6 +186,7 @@ export default function SevakDirectoryPage() {
     if (filters.hasGoggles) params.set("hasGoggles", filters.hasGoggles);
     if (filters.status) params.set("status", filters.status);
     if (filters.sort && filters.sort !== "roll_asc") params.set("sort", filters.sort);
+    params.set("view", "directory");
     return params.toString();
   }, [
     page,
@@ -183,6 +199,7 @@ export default function SevakDirectoryPage() {
     filters.district,
     filters.taluka,
     filters.kshetra,
+    filters.room,
     filters.bloodGroup,
     filters.caste,
     filters.category,
@@ -235,18 +252,35 @@ export default function SevakDirectoryPage() {
   }, [queryString, requestKey, selectedBatch, refreshTick]);
 
   useEffect(() => {
-    fetch("/api/masters/KSHETRA")
-      .then((r) => r.json())
-      .then((items) => {
-        if (Array.isArray(items)) {
-          const map: Record<string, string> = {};
-          for (const item of items) {
-            if (item?._id && item?.name) map[String(item._id)] = item.name;
-          }
-          setKshetraMap(map);
+    let active = true;
+    Promise.all([
+      fetch("/api/masters?categoryKey=KSHETRA&includeUsage=0").then((r) =>
+        r.ok ? r.json() : []
+      ),
+      fetch("/api/room").then((r) => (r.ok ? r.json() : [])),
+    ])
+      .then(([kshetraRes, roomItems]) => {
+        if (!active) return;
+        const items = Array.isArray(kshetraRes?.items)
+          ? kshetraRes.items
+          : Array.isArray(kshetraRes)
+          ? kshetraRes
+          : [];
+        const map: Record<string, string> = {};
+        for (const item of items) {
+          if (item?._id && item?.name) map[String(item._id)] = item.name;
+        }
+        setKshetraMap(map);
+
+        if (Array.isArray(roomItems)) {
+          setRooms(roomItems as RoomOption[]);
         }
       })
       .catch(() => {});
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   const filteredCityAreas = useMemo(() => {
@@ -261,6 +295,7 @@ export default function SevakDirectoryPage() {
   const advancedActiveCount = useMemo(() => {
     return [
       filters.kshetra,
+      filters.room,
       filters.district,
       filters.taluka,
       filters.bloodGroup,
@@ -279,6 +314,15 @@ export default function SevakDirectoryPage() {
     if (filters.city) chips.push({ key: "city", label: "City", value: filters.city });
     if (filters.cityArea) chips.push({ key: "cityArea", label: "City Area", value: filters.cityArea });
     if (filters.status) chips.push({ key: "status", label: "Status", value: filters.status });
+    if (filters.room) {
+      const roomLbl =
+        filters.room === "UNALLOCATED"
+          ? "Unallocated"
+          : rooms.find((r) => r._id === filters.room)?.roomNumber
+          ? `Room ${rooms.find((r) => r._id === filters.room)?.roomNumber}`
+          : filters.room;
+      chips.push({ key: "room", label: "Room", value: roomLbl });
+    }
     if (filters.kshetra) {
       const lbl =
         meta?.kshetras.find((k) => k.value === filters.kshetra)?.label ||
@@ -316,7 +360,7 @@ export default function SevakDirectoryPage() {
       });
     }
     return chips;
-  }, [filters, meta, kshetraMap]);
+  }, [filters, meta, kshetraMap, rooms]);
 
   const hasAnyFilter = activeChips.length > 0 || filters.sort !== "roll_asc";
 
@@ -329,7 +373,7 @@ export default function SevakDirectoryPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status }),
       });
-      const data = await res.json();
+      const data = (await res.json()) as { error?: string };
       if (!res.ok) {
         throw new Error(data?.error || "Failed to update status.");
       }
@@ -357,7 +401,7 @@ export default function SevakDirectoryPage() {
       const res = await fetch(`/api/sevaks/${deleteTarget.id}`, {
         method: "DELETE",
       });
-      const data = await res.json();
+      const data = (await res.json()) as { error?: string };
       if (!res.ok) {
         toast.error(data?.error || "Failed to delete Sevak.");
         return;
@@ -388,7 +432,7 @@ export default function SevakDirectoryPage() {
             )}
           </div>
           <p className="text-xs text-slate-500 mt-0.5">
-            Filter and manage registered Sevaks by roll number, name alphabet, city area, kshetra, and profile attributes.
+            Filter and manage registered Sevaks by roll number, name alphabet, city area, kshetra, room, and profile attributes.
           </p>
         </div>
         <Link href="/sevaks/register">
@@ -592,6 +636,25 @@ export default function SevakDirectoryPage() {
                 onChange={(val) => updateFilter("kshetra", val)}
               />
 
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  Room Allocation
+                </label>
+                <select
+                  value={filters.room}
+                  onChange={(e) => updateFilter("room", e.target.value)}
+                  className="w-full h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-700 cursor-pointer"
+                >
+                  <option value="">All Rooms</option>
+                  <option value="UNALLOCATED">Unallocated (No Room)</option>
+                  {rooms.map((r) => (
+                    <option key={r._id} value={r._id}>
+                      Room {r.roomNumber} ({r.floor})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               <FilterSelect
                 label="District"
                 placeholder="All Districts"
@@ -746,6 +809,7 @@ export default function SevakDirectoryPage() {
                 <th className="py-3 px-4">YTK ID</th>
                 <th className="py-3 px-4">Full Name</th>
                 <th className="py-3 px-4">City / Area / Kshetra</th>
+                <th className="py-3 px-4">Room</th>
                 <th className="py-3 px-4">Mobile</th>
                 <th className="py-3 px-4">Sevak Status</th>
                 <th className="py-3 px-4 text-right">Actions</th>
@@ -753,10 +817,10 @@ export default function SevakDirectoryPage() {
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
               {loading ? (
-                <TableRowsSkeleton rows={5} cols={8} />
+                <TableRowsSkeleton rows={5} cols={9} />
               ) : sevaks.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-10 text-center text-slate-400">
+                  <td colSpan={9} className="py-10 text-center text-slate-400">
                     {activeChips.length > 0 ? (
                       <div className="space-y-2">
                         <p>No Sevaks match the selected filters.</p>
@@ -824,6 +888,15 @@ export default function SevakDirectoryPage() {
                         <div className="text-[11px] text-slate-500">
                           {kshetraDisplay || "—"}
                         </div>
+                      </td>
+                      <td className="py-3 px-4">
+                        {s.roomAllocation ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700">
+                            Rm {s.roomAllocation.roomNumber} · {s.roomAllocation.sleepingType}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
                       </td>
                       <td className="py-3 px-4 text-slate-600">
                         {s.contact?.primary?.mobileNo || "—"}

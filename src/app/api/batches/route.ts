@@ -6,19 +6,32 @@ import { auth } from "@/lib/auth";
 import BatchStore from "@/models/BatchStore";
 import MasterItem, { type IMasterValue } from "@/models/MasterItem";
 import { categoryFilter } from "@/lib/masterRegistry";
+import { sortBatchesLatestFirst } from "@/lib/batchUtils";
 import {
   ensureBatchesSyncedToMasters,
   parseBatchInfo,
   syncMastersToBatchStore,
 } from "@/lib/batchSync";
-import { sortBatchesLatestFirst } from "@/lib/batchUtils";
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
     await connectDB();
-    await ensureBatchesSyncedToMasters();
-    const synced = await syncMastersToBatchStore();
-    const items = sortBatchesLatestFirst(synced);
+    const { searchParams } = new URL(req.url);
+    const forceSync = searchParams.get("sync") === "1";
+
+    await ensureBatchesSyncedToMasters({ force: forceSync });
+    let items: Array<{ code: string; year: number; term: "F" | "S" }> = [];
+    if (!forceSync) {
+      const store = await BatchStore.findOne({ key: "YTK_BATCHES" })
+        .select("items")
+        .lean<{ items?: Array<{ code: string; year: number; term: "F" | "S" }> } | null>();
+      if (store?.items?.length) {
+        items = sortBatchesLatestFirst(store.items);
+      }
+    }
+    if (items.length === 0) {
+      items = sortBatchesLatestFirst((await syncMastersToBatchStore()) || []);
+    }
 
     return NextResponse.json({
       key: "YTK_BATCHES",
@@ -100,7 +113,7 @@ export async function POST(req: Request) {
     await batchDoc.save();
 
     const synced = await syncMastersToBatchStore();
-    const items = sortBatchesLatestFirst(synced);
+    const items = sortBatchesLatestFirst(synced || []);
 
     await BatchStore.findOneAndUpdate(
       { key: "YTK_BATCHES" },
@@ -119,9 +132,7 @@ export async function POST(req: Request) {
       items,
     });
   } catch (error: unknown) {
-    console.error("POST /api/batches error:", error);
-    const message =
-      error instanceof Error ? error.message : "Server error while creating batch";
+    const message = error instanceof Error ? error.message : "Failed to create batch";
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }

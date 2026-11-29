@@ -36,7 +36,7 @@ export default function RootLayout({
       className={`${poppins.variable} ${notoGujarati.variable}`}
     >
       <body
-        className={`${poppins.className} font-sans antialiased bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100`}
+        className={`${poppins.className} font-sans antialiased bg-slate-50 text-slate-900 dark:bg-black dark:text-neutral-100`}
         style={{ fontFamily: "var(--font-poppins), var(--font-gujarati), sans-serif" }}
       >
         <ThemeProvider>

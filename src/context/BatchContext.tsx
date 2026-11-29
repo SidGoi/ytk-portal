@@ -50,8 +50,8 @@ export function BatchProvider({
     try {
       const r = await fetch("/api/batches", { cache: "no-store" });
       const data = await r.json();
-      const list: BatchItemOption[] = sortBatchesLatestFirst(
-        Array.isArray(data?.items) ? data.items : []
+      const list = sortBatchesLatestFirst(
+        Array.isArray(data?.items) ? (data.items as BatchItemOption[]) : []
       );
       setBatches(list);
       setSelectedBatch((curr) => {
@@ -72,13 +72,15 @@ export function BatchProvider({
   }, []);
 
   useEffect(() => {
+    // Server layout already hydrates initialBatches; only fetch on mount if empty
+    if (initialBatches.length > 0) return;
     let active = true;
     fetch("/api/batches", { cache: "no-store" })
       .then((r) => r.json())
       .then((data) => {
         if (!active) return;
-        const list: BatchItemOption[] = sortBatchesLatestFirst(
-          Array.isArray(data?.items) ? data.items : []
+        const list = sortBatchesLatestFirst(
+          Array.isArray(data?.items) ? (data.items as BatchItemOption[]) : []
         );
         setBatches(list);
         setSelectedBatch((curr) => {
@@ -99,7 +101,7 @@ export function BatchProvider({
     return () => {
       active = false;
     };
-  }, []);
+  }, [initialBatches.length]);
 
   const setBatch = (code: string) => {
     setSelectedBatch(code);

@@ -22,7 +22,8 @@ async function DashboardMetrics() {
   const savedBatchCode = cookieStore.get("ytk_active_batch")?.value || "";
   const store = await BatchStore.findOne({ key: "YTK_BATCHES" }).select("items").lean();
   const sortedBatches = sortBatchesLatestFirst(
-    (store as { items?: Array<{ code: string; year: number; term: "F" | "S" }> } | null)?.items || []
+    (store as { items?: Array<{ code: string; year: number; term: "F" | "S" }> } | null)?.items ||
+      []
   );
 
   const activeBatch =
@@ -31,34 +32,47 @@ async function DashboardMetrics() {
       : savedBatchCode && sortedBatches.some((b) => b.code === savedBatchCode)
       ? savedBatchCode
       : sortedBatches[0]?.code || "";
-
-  const sevakFilter = activeBatch ? { talimBatch: activeBatch } : {};
-
   const [
-    totalSevaks,
-    arrivedSevaks,
-    notArrivedSevaks,
-    incompleteSevaks,
+    sevakBreakdown,
     totalRooms,
     masterAgg,
-    batchCounts,
   ] = await Promise.all([
-    Sevak.countDocuments(sevakFilter),
-    Sevak.countDocuments({ ...sevakFilter, status: "Arrived" }),
-    Sevak.countDocuments({ ...sevakFilter, status: "Not Arrived" }),
-    Sevak.countDocuments({ ...sevakFilter, status: "Not Complete" }),
+    Sevak.aggregate<{ _id: { batch: string | null; status: string | null }; count: number }>([
+      ...(activeBatch ? [{ $match: { talimBatch: activeBatch } }] : []),
+      {
+        $group: {
+          _id: { batch: "$talimBatch", status: "$status" },
+          count: { $sum: 1 },
+        },
+      },
+    ]),
     Room.countDocuments({ isActive: true }),
     MasterItem.aggregate<{ total: number }>([
       { $unwind: "$items" },
       { $match: { "items.isActive": { $ne: false } } },
       { $count: "total" },
     ]),
-    Sevak.aggregate<{ _id: string | null; count: number }>([
-      ...(activeBatch ? [{ $match: { talimBatch: activeBatch } }] : []),
-      { $group: { _id: "$talimBatch", count: { $sum: 1 } } },
-      { $sort: { count: -1 } },
-    ]),
   ]);
+
+  let totalSevaks = 0;
+  let arrivedSevaks = 0;
+  let notArrivedSevaks = 0;
+  let incompleteSevaks = 0;
+  const batchCountMap = new Map<string, number>();
+
+  for (const row of sevakBreakdown) {
+    totalSevaks += row.count;
+    if (row._id.status === "Arrived") arrivedSevaks += row.count;
+    else if (row._id.status === "Not Arrived") notArrivedSevaks += row.count;
+    else if (row._id.status === "Not Complete") incompleteSevaks += row.count;
+
+    const batchKey = row._id.batch || "";
+    batchCountMap.set(batchKey, (batchCountMap.get(batchKey) || 0) + row.count);
+  }
+
+  const batchCounts = Array.from(batchCountMap.entries())
+    .map(([_id, count]) => ({ _id: _id || null, count }))
+    .sort((a, b) => b.count - a.count);
 
   const totalMasters = masterAgg[0]?.total ?? 0;
 

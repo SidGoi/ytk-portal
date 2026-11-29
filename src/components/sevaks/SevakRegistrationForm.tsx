@@ -18,13 +18,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
   Plus,
   Trash2,
   Check,
@@ -202,7 +195,189 @@ interface ApiAreaOption {
   country?: string;
 }
 
-// Fast 3-dropdown Date of Birth picker (Day / Month / Year)
+// Typeable Combobox Select (supports typing to filter/select + keyboard Enter/Arrows + click)
+function TypeableSelect({
+  options,
+  value,
+  placeholder,
+  onChange,
+  error,
+  disabled = false,
+  className = "",
+}: {
+  options: { value: string; label: string; searchTerms?: string }[];
+  value: string;
+  placeholder: string;
+  onChange: (val: string) => void;
+  error?: string;
+  disabled?: boolean;
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [highlightIdx, setHighlightIdx] = useState(0);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  const selectedOption = useMemo(
+    () => options.find((o) => o.value === value),
+    [options, value]
+  );
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return options;
+    const starts: typeof options = [];
+    const contains: typeof options = [];
+    for (const o of options) {
+      const lbl = o.label.toLowerCase();
+      const val = o.value.toLowerCase();
+      const extra = (o.searchTerms || "").toLowerCase();
+      if (
+        lbl.startsWith(q) ||
+        val.startsWith(q) ||
+        extra.split(" ").some((w) => w.startsWith(q))
+      ) {
+        starts.push(o);
+      } else if (lbl.includes(q) || val.includes(q) || extra.includes(q)) {
+        contains.push(o);
+      }
+    }
+    return [...starts, ...contains];
+  }, [options, query]);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+        setQuery("");
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, [open]);
+
+  const selectOption = (val: string) => {
+    onChange(val);
+    setOpen(false);
+    setQuery("");
+    setHighlightIdx(0);
+  };
+
+  const tryCommitExactMatch = () => {
+    const q = query.trim().toLowerCase();
+    if (!q) return;
+    const exact = options.find(
+      (o) =>
+        o.label.toLowerCase() === q ||
+        o.value.toLowerCase() === q ||
+        (o.searchTerms || "")
+          .toLowerCase()
+          .split(" ")
+          .some((w) => w === q)
+    );
+    if (exact) {
+      selectOption(exact.value);
+    } else if (filtered.length === 1) {
+      selectOption(filtered[0].value);
+    }
+  };
+
+  const displayValue = open ? query : selectedOption?.label || value || "";
+
+  return (
+    <div ref={containerRef} className={`relative min-w-0 ${className}`}>
+      <div className="relative">
+        <input
+          type="text"
+          role="combobox"
+          aria-expanded={open}
+          disabled={disabled}
+          value={displayValue}
+          placeholder={placeholder}
+          onFocus={() => {
+            if (disabled) return;
+            setOpen(true);
+            setQuery("");
+            setHighlightIdx(0);
+          }}
+          onChange={(e) => {
+            if (!open) setOpen(true);
+            setQuery(e.target.value);
+            setHighlightIdx(0);
+          }}
+          onKeyDown={(e) => {
+            if (!open && (e.key === "ArrowDown" || e.key === "Enter")) {
+              e.preventDefault();
+              setOpen(true);
+              setQuery("");
+              return;
+            }
+            if (!open) return;
+            if (e.key === "ArrowDown") {
+              e.preventDefault();
+              setHighlightIdx((i) => Math.min(filtered.length - 1, i + 1));
+            } else if (e.key === "ArrowUp") {
+              e.preventDefault();
+              setHighlightIdx((i) => Math.max(0, i - 1));
+            } else if (e.key === "Enter") {
+              e.preventDefault();
+              const target = filtered[highlightIdx] || filtered[0];
+              if (target) selectOption(target.value);
+            } else if (e.key === "Escape") {
+              e.preventDefault();
+              setOpen(false);
+              setQuery("");
+            } else if (e.key === "Tab") {
+              tryCommitExactMatch();
+              setOpen(false);
+              setQuery("");
+            }
+          }}
+          className={`h-10 w-full rounded-lg border bg-white pl-2.5 pr-7 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 transition disabled:bg-slate-100 disabled:cursor-not-allowed ${
+            error
+              ? "border-rose-500 ring-2 ring-rose-500/20 focus:border-rose-600 focus:ring-rose-500/20"
+              : "border-slate-300 focus:border-blue-600 focus:ring-blue-600/20"
+          }`}
+        />
+        <ChevronDown className="w-3.5 h-3.5 text-slate-400 pointer-events-none absolute right-2 top-1/2 -translate-y-1/2" />
+      </div>
+
+      {open && !disabled && (
+        <div className="absolute z-50 mt-1 w-full min-w-[96px] rounded-xl border border-slate-200 bg-white shadow-xl p-1 max-h-52 overflow-y-auto">
+          {filtered.length === 0 ? (
+            <div className="px-2.5 py-2 text-xs text-slate-400">No match</div>
+          ) : (
+            filtered.slice(0, 120).map((opt, idx) => (
+              <button
+                key={opt.value}
+                type="button"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  selectOption(opt.value);
+                }}
+                className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs cursor-pointer flex items-center justify-between ${
+                  value === opt.value
+                    ? "bg-blue-50 font-semibold text-blue-700"
+                    : idx === highlightIdx
+                    ? "bg-slate-100 text-slate-900"
+                    : "text-slate-700 hover:bg-blue-50/60"
+                }`}
+              >
+                <span className="truncate">{opt.label}</span>
+                {value === opt.value && (
+                  <Check className="w-3 h-3 text-blue-600 shrink-0" />
+                )}
+              </button>
+            ))
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Fast 3-dropdown Date of Birth picker (Day / Month / Year) with typing support
 function FastDobPicker({
   label = "Birth Date",
   required = false,
@@ -248,6 +423,34 @@ function FastDobPicker({
     return new Date(Number(year), Number(month), 0).getDate();
   }, [year, month]);
 
+  const dayOptions = useMemo(
+    () =>
+      Array.from({ length: daysInMonth }, (_, i) => {
+        const dStr = String(i + 1).padStart(2, "0");
+        return {
+          value: dStr,
+          label: String(i + 1),
+          searchTerms: `${i + 1} ${dStr}`,
+        };
+      }),
+    [daysInMonth]
+  );
+
+  const monthOptions = useMemo(
+    () =>
+      MONTHS.map((m) => ({
+        value: m.val,
+        label: m.label.slice(0, 3),
+        searchTerms: `${m.val} ${Number(m.val)} ${m.label}`,
+      })),
+    []
+  );
+
+  const yearOptions = useMemo(
+    () => DOB_YEARS.map((y) => ({ value: y, label: y })),
+    []
+  );
+
   const updateParts = (nextD: string, nextM: string, nextY: string) => {
     setDay(nextD);
     setMonth(nextM);
@@ -269,10 +472,6 @@ function FastDobPicker({
     return Math.floor(diff / (365.25 * 24 * 60 * 60 * 1000));
   }, [year, month, day, nowTs]);
 
-  const selectBorder = error
-    ? "border-rose-500 ring-2 ring-rose-500/20 focus:border-rose-600"
-    : "border-slate-300 focus:border-blue-600";
-
   return (
     <div data-field={dataField} className={`space-y-1.5 ${colSpanClass}`}>
       <div className="flex items-center justify-between">
@@ -286,47 +485,29 @@ function FastDobPicker({
         )}
       </div>
       <div className="grid grid-cols-3 gap-1.5">
-        <select
+        <TypeableSelect
+          placeholder="Day"
+          options={dayOptions}
           value={day}
-          onChange={(e) => updateParts(e.target.value, month, year)}
-          className={`h-10 rounded-lg border bg-white px-2 text-xs sm:text-sm text-slate-800 cursor-pointer focus:outline-none ${selectBorder}`}
-        >
-          <option value="">Day</option>
-          {Array.from({ length: daysInMonth }, (_, i) => {
-            const dStr = String(i + 1).padStart(2, "0");
-            return (
-              <option key={dStr} value={dStr}>
-                {i + 1}
-              </option>
-            );
-          })}
-        </select>
+          error={error}
+          onChange={(val) => updateParts(val, month, year)}
+        />
 
-        <select
+        <TypeableSelect
+          placeholder="Month"
+          options={monthOptions}
           value={month}
-          onChange={(e) => updateParts(day, e.target.value, year)}
-          className={`h-10 rounded-lg border bg-white px-2 text-xs sm:text-sm text-slate-800 cursor-pointer focus:outline-none ${selectBorder}`}
-        >
-          <option value="">Month</option>
-          {MONTHS.map((m) => (
-            <option key={m.val} value={m.val}>
-              {m.label.slice(0, 3)}
-            </option>
-          ))}
-        </select>
+          error={error}
+          onChange={(val) => updateParts(day, val, year)}
+        />
 
-        <select
+        <TypeableSelect
+          placeholder="Year"
+          options={yearOptions}
           value={year}
-          onChange={(e) => updateParts(day, month, e.target.value)}
-          className={`h-10 rounded-lg border bg-white px-2 text-xs sm:text-sm text-slate-800 cursor-pointer focus:outline-none ${selectBorder}`}
-        >
-          <option value="">Year</option>
-          {DOB_YEARS.map((y) => (
-            <option key={y} value={y}>
-              {y}
-            </option>
-          ))}
-        </select>
+          error={error}
+          onChange={(val) => updateParts(day, month, val)}
+        />
       </div>
       {error && <p className="text-[11px] font-medium text-rose-600">{error}</p>}
     </div>
@@ -355,6 +536,7 @@ function SearchableOptionSelect({
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [highlightIdx, setHighlightIdx] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -382,8 +564,19 @@ function SearchableOptionSelect({
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return options.slice(0, 100);
-    return options.filter((o) => o.toLowerCase().includes(q)).slice(0, 100);
+    const starts = options.filter((o) => o.toLowerCase().startsWith(q));
+    const contains = options.filter(
+      (o) => !o.toLowerCase().startsWith(q) && o.toLowerCase().includes(q)
+    );
+    return [...starts, ...contains].slice(0, 100);
   }, [options, query]);
+
+  const pickValue = (val: string) => {
+    onChange(val);
+    setOpen(false);
+    setQuery("");
+    setHighlightIdx(0);
+  };
 
   return (
     <div ref={containerRef} className="space-y-1.5 relative min-w-0">
@@ -399,8 +592,24 @@ function SearchableOptionSelect({
       <button
         type="button"
         disabled={disabled}
-        onClick={() => setOpen((prev) => !prev)}
-        className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-left text-sm flex items-center justify-between gap-2 cursor-pointer disabled:bg-slate-100 disabled:cursor-not-allowed"
+        onClick={() => {
+          setOpen((prev) => !prev);
+          setHighlightIdx(0);
+        }}
+        onKeyDown={(e) => {
+          if (disabled) return;
+          if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+            e.preventDefault();
+            setOpen(true);
+            setQuery(e.key);
+            setHighlightIdx(0);
+          } else if (e.key === "ArrowDown") {
+            e.preventDefault();
+            setOpen(true);
+            setHighlightIdx(0);
+          }
+        }}
+        className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-left text-sm flex items-center justify-between gap-2 cursor-pointer disabled:bg-slate-100 disabled:cursor-not-allowed focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
       >
         <span
           className={value ? "text-slate-900 truncate" : "text-slate-400 truncate"}
@@ -418,7 +627,27 @@ function SearchableOptionSelect({
               type="text"
               autoFocus
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setHighlightIdx(0);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  setHighlightIdx((i) => Math.min(filtered.length - 1, i + 1));
+                } else if (e.key === "ArrowUp") {
+                  e.preventDefault();
+                  setHighlightIdx((i) => Math.max(0, i - 1));
+                } else if (e.key === "Enter") {
+                  e.preventDefault();
+                  const target = filtered[highlightIdx] || filtered[0];
+                  if (target) {
+                    pickValue(target);
+                  } else if (allowCustom && query.trim()) {
+                    pickValue(query.trim());
+                  }
+                }
+              }}
               placeholder={`Search ${label}...`}
               className="w-full rounded-lg border border-slate-200 bg-slate-50 pl-8 pr-2.5 py-1.5 text-xs focus:bg-white focus:border-blue-500 outline-none"
             />
@@ -431,11 +660,7 @@ function SearchableOptionSelect({
                 {allowCustom && query.trim() && (
                   <button
                     type="button"
-                    onClick={() => {
-                      onChange(query.trim());
-                      setOpen(false);
-                      setQuery("");
-                    }}
+                    onClick={() => pickValue(query.trim())}
                     className="w-full text-left font-medium text-blue-600 hover:underline cursor-pointer"
                   >
                     + Use “{query.trim()}”
@@ -443,18 +668,16 @@ function SearchableOptionSelect({
                 )}
               </div>
             ) : (
-              filtered.map((opt) => (
+              filtered.map((opt, idx) => (
                 <button
                   key={opt}
                   type="button"
-                  onClick={() => {
-                    onChange(opt);
-                    setOpen(false);
-                    setQuery("");
-                  }}
+                  onClick={() => pickValue(opt)}
                   className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs hover:bg-blue-50 cursor-pointer flex items-center justify-between ${
                     value === opt
                       ? "bg-blue-50/70 font-medium text-blue-700"
+                      : idx === highlightIdx
+                      ? "bg-slate-100 text-slate-900"
                       : "text-slate-700"
                   }`}
                 >
@@ -871,11 +1094,14 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
   const [masters, setMasters] = useState<Record<string, any[]>>({});
   const [lookupQuery, setLookupQuery] = useState("");
 
+  const activeBatchCode =
+    selectedBatch || batches[0]?.code || batchOptions[0] || "";
+
   // Complete 6-Step Form State
   const [form, setForm] = useState<any>(() =>
     normalizeFormData(
       initialData,
-      initialData?.talimBatch || batches[0]?.code || selectedBatch || ""
+      initialData?.talimBatch || selectedBatch || batches[0]?.code || ""
     )
   );
   const [initialSnapshot, setInitialSnapshot] = useState<string>(() =>
@@ -883,7 +1109,7 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
       ? serializeFormForCompare(
           normalizeFormData(
             initialData,
-            initialData?.talimBatch || batches[0]?.code || selectedBatch || ""
+            initialData?.talimBatch || selectedBatch || batches[0]?.code || ""
           )
         )
       : ""
@@ -893,16 +1119,19 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
     : true;
   const hydratedEditRef = useRef(false);
 
-  // Always default to Latest Batch from BatchStore (/api/batches)
+  // Automatically sync Create-mode talimBatch with the top-right global BatchSelector
   useEffect(() => {
     if (batches.length > 0) {
       const codes = batches.map((b) => b.code);
       setBatchOptions(codes);
-      const latestCode = codes[0];
-      setForm((prev: any) => ({
-        ...prev,
-        talimBatch: prev.talimBatch || latestCode || selectedBatch || "",
-      }));
+      const targetCode = selectedBatch || codes[0] || "";
+      if (!isEditMode && targetCode) {
+        setForm((prev: any) =>
+          prev.talimBatch === targetCode
+            ? prev
+            : { ...prev, talimBatch: targetCode }
+        );
+      }
     } else {
       fetch("/api/batches")
         .then((r) => r.json())
@@ -911,17 +1140,18 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
             ? data.items.map((b: any) => String(b.code))
             : [];
           setBatchOptions(codes);
-          const latestCode = data?.latestBatch || codes[0] || "";
-          if (latestCode) {
-            setForm((prev: any) => ({
-              ...prev,
-              talimBatch: prev.talimBatch || latestCode,
-            }));
+          const targetCode = selectedBatch || data?.latestBatch || codes[0] || "";
+          if (!isEditMode && targetCode) {
+            setForm((prev: any) =>
+              prev.talimBatch === targetCode
+                ? prev
+                : { ...prev, talimBatch: targetCode }
+            );
           }
         })
         .catch(() => {});
     }
-  }, [batches, selectedBatch]);
+  }, [batches, selectedBatch, isEditMode]);
 
   // Fetch Degrees from Free Open API (Datamuse Academic/Degree Topics) merged with Indian Degrees
   useEffect(() => {
@@ -1471,8 +1701,9 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
       const rollStr = String(form.rollNumber || "").trim();
       const rollNum = Number(rollStr);
 
-      if (!form.talimBatch) {
-        stepErrors["talimBatch"] = "Talim Batch is required";
+      if (!(isEditMode ? form.talimBatch : activeBatchCode || form.talimBatch)) {
+        stepErrors["talimBatch"] =
+          "Please select or create a Talim Batch from the top-right dropdown";
       }
       if (!rollStr) {
         stepErrors["rollNumber"] = "Roll Number is required";
@@ -1785,8 +2016,18 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
 
       setSubmitStatus("Saving Sevak record...");
 
+      const effectiveBatch = isEditMode
+        ? form.talimBatch
+        : activeBatchCode || form.talimBatch;
+      if (!effectiveBatch) {
+        toast.error("Please create or select a Talim Batch from the top-right dropdown.");
+        setSubmitting(false);
+        return;
+      }
+
       const payload = {
         ...form,
+        talimBatch: effectiveBatch,
         rollNumber: Number(form.rollNumber),
         personal: {
           ...form.personal,
@@ -1848,7 +2089,7 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
 
       // Reset form back to blank fields on Stage 1 for next registration
       const defaultBatch =
-        batches[0]?.code || selectedBatch || batchOptions[0] || "";
+        selectedBatch || batches[0]?.code || batchOptions[0] || "";
       const needsLocationReset =
         selectedCountryIso !== "IN" ||
         form.addresses.current.state !== "Gujarat";
@@ -1921,6 +2162,11 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
               {isEditMode && initialData?.ytkId && (
                 <span className="rounded-lg bg-blue-50 px-2.5 py-0.5 text-xs font-mono font-bold text-blue-700">
                   {initialData.ytkId}
+                </span>
+              )}
+              {(isEditMode ? form.talimBatch : activeBatchCode) && (
+                <span className="rounded-lg bg-slate-100 border border-slate-200 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
+                  Batch {isEditMode ? form.talimBatch : activeBatchCode}
                 </span>
               )}
             </div>
@@ -2012,68 +2258,6 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
             </h2>
 
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-              {/* Talim Batch fetched from BatchStore and defaulted to Latest Batch */}
-              <div data-field="talimBatch" className="space-y-1.5">
-                <label className="block text-xs font-medium text-slate-700">
-                  Talim Batch <span className="text-rose-500">*</span>
-                </label>
-                <Select
-                  value={form.talimBatch}
-                  onValueChange={(val) => {
-                    if (!val) return;
-                    clearError("talimBatch");
-                    setForm({ ...form, talimBatch: val });
-                  }}
-                >
-                  <SelectTrigger
-                    className={`h-10 w-full rounded-lg bg-white px-3 text-sm font-medium text-slate-900 cursor-pointer ${
-                      errors["talimBatch"]
-                        ? "border-rose-500 ring-2 ring-rose-500/20"
-                        : "border-slate-300"
-                    }`}
-                  >
-                    <SelectValue placeholder="Select Talim Batch">
-                      {form.talimBatch
-                        ? `Batch ${form.talimBatch}`
-                        : "Select Talim Batch"}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent
-                    sideOffset={4}
-                    className="z-50 rounded-xl border-slate-200 bg-white shadow-xl"
-                  >
-                    {batchOptions.length === 0 && !form.talimBatch ? (
-                      <SelectItem
-                        value="NO_BATCH"
-                        disabled
-                        className="text-xs text-slate-400"
-                      >
-                        No batches found — create one in top menu
-                      </SelectItem>
-                    ) : (
-                      Array.from(
-                        new Set(
-                          [...batchOptions, form.talimBatch].filter(Boolean)
-                        )
-                      ).map((code, idx) => (
-                        <SelectItem
-                          key={code}
-                          value={code}
-                          className="text-sm font-medium cursor-pointer"
-                        >
-                          Batch {code} {idx === 0 && batchOptions[0] === code ? "(Latest)" : ""}
-                        </SelectItem>
-                      ))
-                    )}
-                  </SelectContent>
-                </Select>
-                {errors["talimBatch"] && (
-                  <p className="text-[11px] font-medium text-rose-600">
-                    {errors["talimBatch"]}
-                  </p>
-                )}
-              </div>
-
               {/* Roll Number */}
               <div data-field="rollNumber" className="space-y-1.5">
                 <label className="block text-xs font-medium text-slate-700">
@@ -2236,40 +2420,39 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
                 <label className="block text-xs font-medium text-slate-700">
                   Gender
                 </label>
-                <select
+                <TypeableSelect
+                  placeholder="Select Gender"
                   value={form.personal.gender}
-                  onChange={(e) =>
+                  options={[
+                    { value: "Male", label: "Male" },
+                    { value: "Female", label: "Female" },
+                  ]}
+                  onChange={(val) =>
                     setForm({
                       ...form,
-                      personal: { ...form.personal, gender: e.target.value },
+                      personal: { ...form.personal, gender: val },
                     })
                   }
-                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm cursor-pointer"
-                >
-                  <option value="Male">Male</option>
-                  <option value="Female">Female</option>
-                </select>
+                />
               </div>
               <div className="space-y-1.5">
                 <label className="block text-xs font-medium text-slate-700">
                   Marital Status
                 </label>
-                <select
+                <TypeableSelect
+                  placeholder="Select Marital Status"
                   value={form.personal.maritalStatus}
-                  onChange={(e) =>
+                  options={[
+                    { value: "SINGLE", label: "SINGLE" },
+                    { value: "MARRIED", label: "MARRIED" },
+                  ]}
+                  onChange={(val) =>
                     setForm({
                       ...form,
-                      personal: {
-                        ...form.personal,
-                        maritalStatus: e.target.value,
-                      },
+                      personal: { ...form.personal, maritalStatus: val },
                     })
                   }
-                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm cursor-pointer"
-                >
-                  <option value="SINGLE">SINGLE</option>
-                  <option value="MARRIED">MARRIED</option>
-                </select>
+                />
               </div>
               <div data-field="personal.height" className="space-y-1.5">
                 <label className="block text-xs font-medium text-slate-700">
@@ -3197,35 +3380,17 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
                     <label className="block text-xs font-medium text-slate-700">
                       Passout Year
                     </label>
-                    <Select
+                    <TypeableSelect
+                      placeholder="Select Year"
                       value={String(edu.passoutYear || "")}
-                      onValueChange={(val) => {
-                        if (!val) return;
-                        const next = [...form.educations];
-                        next[idx].passoutYear = val;
+                      options={EXP_YEARS.map((yr) => ({ value: yr, label: yr }))}
+                      onChange={(val) => {
+                        const next = form.educations.map((item: any, i: number) =>
+                          i === idx ? { ...item, passoutYear: val } : item
+                        );
                         setForm({ ...form, educations: next });
                       }}
-                    >
-                      <SelectTrigger className="h-10 w-full rounded-lg border-slate-300 bg-white px-3 text-sm cursor-pointer">
-                        <SelectValue placeholder="Select Year">
-                          {edu.passoutYear || "Select Year"}
-                        </SelectValue>
-                      </SelectTrigger>
-                      <SelectContent
-                        sideOffset={4}
-                        className="z-50 max-h-56 rounded-xl border-slate-200 bg-white shadow-xl"
-                      >
-                        {EXP_YEARS.map((yr) => (
-                          <SelectItem
-                            key={yr}
-                            value={yr}
-                            className="text-sm cursor-pointer"
-                          >
-                            {yr}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    />
                   </div>
 
                   <div className="space-y-1.5">
@@ -3374,74 +3539,37 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
                         )}
                       </div>
                       <div className="grid grid-cols-2 gap-2">
-                        <Select
+                        <TypeableSelect
+                          placeholder="From Year"
                           value={String(emp.fromYear || "")}
-                          onValueChange={(val) => {
-                            if (!val) return;
-                            const next = [...form.employments];
-                            next[idx].fromYear = val;
-                            if (
-                              next[idx].toYear &&
-                              Number(next[idx].toYear) < Number(val)
-                            ) {
-                              next[idx].toYear = val;
-                            }
+                          options={EXP_YEARS.map((yr) => ({ value: yr, label: yr }))}
+                          onChange={(val) => {
+                            const next = form.employments.map((item: any, i: number) => {
+                              if (i !== idx) return item;
+                              const nextTo =
+                                item.toYear && Number(item.toYear) < Number(val)
+                                  ? val
+                                  : item.toYear;
+                              return { ...item, fromYear: val, toYear: nextTo };
+                            });
                             setForm({ ...form, employments: next });
                           }}
-                        >
-                          <SelectTrigger className="h-10 w-full rounded-lg border-slate-300 bg-white px-3 text-sm cursor-pointer">
-                            <SelectValue placeholder="From Year">
-                              {emp.fromYear || "From Year"}
-                            </SelectValue>
-                          </SelectTrigger>
-                          <SelectContent
-                            sideOffset={4}
-                            className="z-50 max-h-56 rounded-xl border-slate-200 bg-white shadow-xl"
-                          >
-                            {EXP_YEARS.map((yr) => (
-                              <SelectItem
-                                key={yr}
-                                value={yr}
-                                className="text-sm cursor-pointer"
-                              >
-                                {yr}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
+                        />
 
-                        <Select
+                        <TypeableSelect
+                          placeholder="To Year"
                           value={String(emp.toYear || "")}
-                          onValueChange={(val) => {
-                            if (!val) return;
-                            const next = [...form.employments];
-                            next[idx].toYear = val;
+                          options={EXP_YEARS.filter(
+                            (yr) =>
+                              !emp.fromYear || Number(yr) >= Number(emp.fromYear)
+                          ).map((yr) => ({ value: yr, label: yr }))}
+                          onChange={(val) => {
+                            const next = form.employments.map((item: any, i: number) =>
+                              i === idx ? { ...item, toYear: val } : item
+                            );
                             setForm({ ...form, employments: next });
                           }}
-                        >
-                          <SelectTrigger className="h-10 w-full rounded-lg border-slate-300 bg-white px-3 text-sm cursor-pointer">
-                            <SelectValue placeholder="To Year">
-                              {emp.toYear || "To Year"}
-                            </SelectValue>
-                          </SelectTrigger>
-                          <SelectContent
-                            sideOffset={4}
-                            className="z-50 max-h-56 rounded-xl border-slate-200 bg-white shadow-xl"
-                          >
-                            {EXP_YEARS.filter(
-                              (yr) =>
-                                !emp.fromYear || Number(yr) >= Number(emp.fromYear)
-                            ).map((yr) => (
-                              <SelectItem
-                                key={yr}
-                                value={yr}
-                                className="text-sm cursor-pointer"
-                              >
-                                {yr}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
+                        />
                       </div>
                     </div>
 
@@ -3539,19 +3667,21 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
                   <label className="block text-xs font-medium text-slate-700">
                     Satsangi / Gunbhavi / Bin Satsangi
                   </label>
-                  <select
+                  <TypeableSelect
+                    placeholder="Select Satsang Status"
                     value={fam.satsangStatus}
-                    onChange={(e) => {
-                      const next = [...form.familyMembers];
-                      next[idx].satsangStatus = e.target.value;
+                    options={[
+                      { value: "Satsangi", label: "Satsangi" },
+                      { value: "Gunbhavi", label: "Gunbhavi" },
+                      { value: "Bin Satsangi", label: "Bin Satsangi" },
+                    ]}
+                    onChange={(val) => {
+                      const next = form.familyMembers.map((item: any, i: number) =>
+                        i === idx ? { ...item, satsangStatus: val } : item
+                      );
                       setForm({ ...form, familyMembers: next });
                     }}
-                    className="w-full h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm cursor-pointer"
-                  >
-                    <option value="Satsangi">Satsangi</option>
-                    <option value="Gunbhavi">Gunbhavi</option>
-                    <option value="Bin Satsangi">Bin Satsangi</option>
-                  </select>
+                  />
                 </div>
 
                 <SearchableOptionSelect
@@ -3646,20 +3776,22 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
                   <label className="block text-xs font-medium text-slate-700">
                     Occupation
                   </label>
-                  <select
+                  <TypeableSelect
+                    placeholder="Select Occupation"
                     value={fam.occupation}
-                    onChange={(e) => {
-                      const next = [...form.familyMembers];
-                      next[idx].occupation = e.target.value;
+                    options={[
+                      { value: "Retired", label: "Retired" },
+                      { value: "Job", label: "Job" },
+                      { value: "Business / Farming", label: "Business / Farming" },
+                      { value: "Other", label: "Other" },
+                    ]}
+                    onChange={(val) => {
+                      const next = form.familyMembers.map((item: any, i: number) =>
+                        i === idx ? { ...item, occupation: val } : item
+                      );
                       setForm({ ...form, familyMembers: next });
                     }}
-                    className="w-full h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm cursor-pointer"
-                  >
-                    <option value="Retired">Retired</option>
-                    <option value="Job">Job</option>
-                    <option value="Business / Farming">Business / Farming</option>
-                    <option value="Other">Other</option>
-                  </select>
+                  />
                 </div>
 
                 {fam.occupation === "Job" && (
@@ -3988,18 +4120,21 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
                           Duration Year Range (From – To)
                         </label>
                         <div className="grid grid-cols-2 gap-2">
-                          <Select
+                          <TypeableSelect
+                            placeholder="From Year"
                             value={String(ch.from || "")}
-                            onValueChange={(val) => {
-                              if (!val) return;
-                              const next = [...form.satsang.chhatralayas];
-                              next[idx].from = val;
-                              if (
-                                next[idx].to &&
-                                Number(next[idx].to) < Number(val)
-                              ) {
-                                next[idx].to = val;
-                              }
+                            options={EXP_YEARS.map((yr) => ({ value: yr, label: yr }))}
+                            onChange={(val) => {
+                              const next = form.satsang.chhatralayas.map(
+                                (item: any, i: number) => {
+                                  if (i !== idx) return item;
+                                  const nextTo =
+                                    item.to && Number(item.to) < Number(val)
+                                      ? val
+                                      : item.to;
+                                  return { ...item, from: val, to: nextTo };
+                                }
+                              );
                               setForm({
                                 ...form,
                                 satsang: {
@@ -4008,34 +4143,20 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
                                 },
                               });
                             }}
-                          >
-                            <SelectTrigger className="h-10 w-full rounded-lg border-slate-300 bg-white px-3 text-sm cursor-pointer">
-                              <SelectValue placeholder="From Year">
-                                {ch.from || "From Year"}
-                              </SelectValue>
-                            </SelectTrigger>
-                            <SelectContent
-                              sideOffset={4}
-                              className="z-50 max-h-56 rounded-xl border-slate-200 bg-white shadow-xl"
-                            >
-                              {EXP_YEARS.map((yr) => (
-                                <SelectItem
-                                  key={yr}
-                                  value={yr}
-                                  className="text-sm cursor-pointer"
-                                >
-                                  {yr}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
+                          />
 
-                          <Select
+                          <TypeableSelect
+                            placeholder="To Year"
                             value={String(ch.to || "")}
-                            onValueChange={(val) => {
-                              if (!val) return;
-                              const next = [...form.satsang.chhatralayas];
-                              next[idx].to = val;
+                            options={EXP_YEARS.filter(
+                              (yr) =>
+                                !ch.from || Number(yr) >= Number(ch.from)
+                            ).map((yr) => ({ value: yr, label: yr }))}
+                            onChange={(val) => {
+                              const next = form.satsang.chhatralayas.map(
+                                (item: any, i: number) =>
+                                  i === idx ? { ...item, to: val } : item
+                              );
                               setForm({
                                 ...form,
                                 satsang: {
@@ -4044,30 +4165,7 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
                                 },
                               });
                             }}
-                          >
-                            <SelectTrigger className="h-10 w-full rounded-lg border-slate-300 bg-white px-3 text-sm cursor-pointer">
-                              <SelectValue placeholder="To Year">
-                                {ch.to || "To Year"}
-                              </SelectValue>
-                            </SelectTrigger>
-                            <SelectContent
-                              sideOffset={4}
-                              className="z-50 max-h-56 rounded-xl border-slate-200 bg-white shadow-xl"
-                            >
-                              {EXP_YEARS.filter(
-                                (yr) =>
-                                  !ch.from || Number(yr) >= Number(ch.from)
-                              ).map((yr) => (
-                                <SelectItem
-                                  key={yr}
-                                  value={yr}
-                                  className="text-sm cursor-pointer"
-                                >
-                                  {yr}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
+                          />
                         </div>
                       </div>
                     </div>
@@ -4184,18 +4282,21 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
                           Duration Year Range (From – To)
                         </label>
                         <div className="grid grid-cols-2 gap-2">
-                          <Select
+                          <TypeableSelect
+                            placeholder="From Year"
                             value={String(vm.from || "")}
-                            onValueChange={(val) => {
-                              if (!val) return;
-                              const next = [...form.satsang.vidyamandirs];
-                              next[idx].from = val;
-                              if (
-                                next[idx].to &&
-                                Number(next[idx].to) < Number(val)
-                              ) {
-                                next[idx].to = val;
-                              }
+                            options={EXP_YEARS.map((yr) => ({ value: yr, label: yr }))}
+                            onChange={(val) => {
+                              const next = form.satsang.vidyamandirs.map(
+                                (item: any, i: number) => {
+                                  if (i !== idx) return item;
+                                  const nextTo =
+                                    item.to && Number(item.to) < Number(val)
+                                      ? val
+                                      : item.to;
+                                  return { ...item, from: val, to: nextTo };
+                                }
+                              );
                               setForm({
                                 ...form,
                                 satsang: {
@@ -4204,34 +4305,20 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
                                 },
                               });
                             }}
-                          >
-                            <SelectTrigger className="h-10 w-full rounded-lg border-slate-300 bg-white px-3 text-sm cursor-pointer">
-                              <SelectValue placeholder="From Year">
-                                {vm.from || "From Year"}
-                              </SelectValue>
-                            </SelectTrigger>
-                            <SelectContent
-                              sideOffset={4}
-                              className="z-50 max-h-56 rounded-xl border-slate-200 bg-white shadow-xl"
-                            >
-                              {EXP_YEARS.map((yr) => (
-                                <SelectItem
-                                  key={yr}
-                                  value={yr}
-                                  className="text-sm cursor-pointer"
-                                >
-                                  {yr}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
+                          />
 
-                          <Select
+                          <TypeableSelect
+                            placeholder="To Year"
                             value={String(vm.to || "")}
-                            onValueChange={(val) => {
-                              if (!val) return;
-                              const next = [...form.satsang.vidyamandirs];
-                              next[idx].to = val;
+                            options={EXP_YEARS.filter(
+                              (yr) =>
+                                !vm.from || Number(yr) >= Number(vm.from)
+                            ).map((yr) => ({ value: yr, label: yr }))}
+                            onChange={(val) => {
+                              const next = form.satsang.vidyamandirs.map(
+                                (item: any, i: number) =>
+                                  i === idx ? { ...item, to: val } : item
+                              );
                               setForm({
                                 ...form,
                                 satsang: {
@@ -4240,30 +4327,7 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
                                 },
                               });
                             }}
-                          >
-                            <SelectTrigger className="h-10 w-full rounded-lg border-slate-300 bg-white px-3 text-sm cursor-pointer">
-                              <SelectValue placeholder="To Year">
-                                {vm.to || "To Year"}
-                              </SelectValue>
-                            </SelectTrigger>
-                            <SelectContent
-                              sideOffset={4}
-                              className="z-50 max-h-56 rounded-xl border-slate-200 bg-white shadow-xl"
-                            >
-                              {EXP_YEARS.filter(
-                                (yr) =>
-                                  !vm.from || Number(yr) >= Number(vm.from)
-                              ).map((yr) => (
-                                <SelectItem
-                                  key={yr}
-                                  value={yr}
-                                  className="text-sm cursor-pointer"
-                                >
-                                  {yr}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
+                          />
                         </div>
                       </div>
                     </div>

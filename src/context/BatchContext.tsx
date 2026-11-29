@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
+import { sortBatchesLatestFirst } from "@/lib/batchUtils";
 
 export interface BatchItemOption {
   code: string;
@@ -37,9 +38,15 @@ export function BatchProvider({
   initialSelected?: string;
 }) {
   const router = useRouter();
-  const [batches, setBatches] = useState<BatchItemOption[]>(initialBatches);
+  const [batches, setBatches] = useState<BatchItemOption[]>(() =>
+    sortBatchesLatestFirst(initialBatches)
+  );
   const [selectedBatch, setSelectedBatch] = useState<string>(
+<<<<<<< HEAD
     initialSelected || initialBatches[0]?.code || ""
+=======
+    initialSelected || sortBatchesLatestFirst(initialBatches)[0]?.code || ""
+>>>>>>> abae1a511e0daf7aacbfc5d4a9b1fc04218cbe43
   );
   const [loading, setLoading] = useState(false);
 
@@ -71,8 +78,14 @@ export function BatchProvider({
     fetch("/api/batches", { cache: "no-store" })
       .then((r) => r.json())
       .then((data) => {
+<<<<<<< HEAD
         if (!active) return;
         const list: BatchItemOption[] = Array.isArray(data?.items) ? data.items : [];
+=======
+        const list: BatchItemOption[] = sortBatchesLatestFirst(
+          Array.isArray(data?.items) ? data.items : []
+        );
+>>>>>>> abae1a511e0daf7aacbfc5d4a9b1fc04218cbe43
         setBatches(list);
         setSelectedBatch((curr) => {
           if (curr && list.some((b) => b.code === curr)) return curr;
@@ -99,7 +112,8 @@ export function BatchProvider({
     if (code) {
       document.cookie = `ytk_active_batch=${code}; path=/; max-age=2592000`;
     } else {
-      document.cookie = "ytk_active_batch=; path=/; max-age=0";
+      // Persist explicit "ALL" choice so server components don't revert to latest batch
+      document.cookie = `ytk_active_batch=ALL; path=/; max-age=2592000`;
     }
     router.refresh();
   };
@@ -119,11 +133,21 @@ export function BatchProvider({
     const data = await res.json();
     if (!Array.isArray(data?.items)) return null;
 
+<<<<<<< HEAD
     setBatches(data.items);
     const createdCode = data.createdCode || `${year}${term}`;
     setBatch(createdCode);
     return createdCode;
   };
+=======
+  const sorted = sortBatchesLatestFirst(data.items as BatchItemOption[]);
+  setBatches(sorted);
+  const createdCode = data.createdCode || `${year}${term}`;
+  const latestCode = sorted[0]?.code || createdCode;
+  setBatch(latestCode);
+  return createdCode;
+};
+>>>>>>> abae1a511e0daf7aacbfc5d4a9b1fc04218cbe43
 
   return (
     <BatchContext.Provider

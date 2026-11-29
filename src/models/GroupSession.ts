@@ -28,7 +28,7 @@ const GeneratedGroupSchema = new Schema(
 
 const GroupSessionSchema = new Schema(
   {
-    talimBatch: { type: Schema.Types.ObjectId, ref: "MasterItem", required: true },
+    talimBatch: { type: String, required: true, index: true },
     groupNameMaster: { type: Schema.Types.ObjectId, ref: "MasterItem", required: true },
     groupBaseName: { type: String, required: true },
     maxMembersPerGroup: { type: Number, required: true, min: 1 },
@@ -63,5 +63,8 @@ const GroupSessionSchema = new Schema(
   { timestamps: true }
 );
 
-export default mongoose.models.GroupSession ||
-  mongoose.model("GroupSession", GroupSessionSchema);
+if (mongoose.models.GroupSession) {
+  delete mongoose.models.GroupSession;
+}
+
+export default mongoose.model("GroupSession", GroupSessionSchema);

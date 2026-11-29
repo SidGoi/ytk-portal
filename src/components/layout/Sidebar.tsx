@@ -12,6 +12,7 @@ import {
   Network,
   Database,
   Shield,
+  Settings,
   ChevronLeft,
 } from "lucide-react";
 import { SignOutButton } from "@/components/layout/SignOutButton";
@@ -26,6 +27,7 @@ const NAV_ITEMS = [
   { label: "Group Allocation", href: "/groups", icon: Network },
   { label: "Master Data Hub", href: "/masters", icon: Database },
   { label: "Users & Roles", href: "/users", icon: Shield, superAdminOnly: true },
+  { label: "Settings", href: "/settings", icon: Settings },
 ];
 
 export function Sidebar({ role }: { role?: string }) {
@@ -36,7 +38,7 @@ export function Sidebar({ role }: { role?: string }) {
     <aside
       className={`${
         collapsed ? "w-[72px]" : "w-64"
-      } relative shrink-0 border-r border-slate-200 bg-white flex flex-col justify-between min-h-screen max-h-screen sticky top-0 transition-[width] duration-300 ease-in-out`}
+      } relative shrink-0 border-r border-slate-200 bg-white flex flex-col justify-between min-h-screen max-h-screen sticky top-0 transition-[width] duration-300 ease-in-out print:hidden`}
     >
       {/* Smooth Collapse / Expand Toggle */}
       <button
@@ -56,11 +58,15 @@ export function Sidebar({ role }: { role?: string }) {
       <div className="overflow-hidden">
         <div
           className={`h-16 flex items-center border-b border-slate-200 transition-all duration-300 ${
-            collapsed ? "justify-center px-3" : "gap-3 px-6"
+            collapsed ? "justify-center px-3" : "gap-3 px-5"
           }`}
         >
-          <div className="w-8 h-8 shrink-0 rounded-lg bg-blue-600 text-white font-bold flex items-center justify-center text-sm">
-            YTK
+          <div className="w-9 h-9 shrink-0 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center overflow-hidden">
+            <img
+              src="/logo.png"
+              alt="Yuva Talim Kendra"
+              className="w-full h-full object-contain"
+            />
           </div>
           <div
             className={`overflow-hidden transition-all duration-300 whitespace-nowrap ${
@@ -70,7 +76,6 @@ export function Sidebar({ role }: { role?: string }) {
             <p className="text-sm font-bold text-slate-900 leading-tight">
               Yuva Talim Kendra
             </p>
-            <p className="text-[11px] text-slate-500">Satra Portal 2026</p>
           </div>
         </div>
 

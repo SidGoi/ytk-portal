@@ -87,9 +87,12 @@ export async function POST(req: Request) {
   }
 
   // MODE 2: AUTOMATIC CRITERIA-BASED ALLOCATION
-  const { selectedCriteria = [], startDate, endDate, durationLabel, reshuffleAll = false } = body;
+  const { selectedCriteria = [], startDate, endDate, durationLabel, reshuffleAll = false, talimBatch = "" } = body;
   const [allSevaks, allRooms, currentAllocations, pastHistories] = await Promise.all([
-    Sevak.find({ status: { $ne: "Not Complete" } }).lean(),
+    Sevak.find({
+      ...(talimBatch ? { talimBatch } : {}),
+      status: { $ne: "Not Complete" },
+    }).lean(),
     Room.find({ isActive: true }).lean(),
     reshuffleAll ? Promise.resolve([]) : RoomAllocation.find().populate("sevakId").lean(),
     RoomAllocationHistory.find().sort({ createdAt: -1 }).lean(),

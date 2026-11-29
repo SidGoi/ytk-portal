@@ -13,7 +13,7 @@ const ExamMasterSchema = new Schema(
 // 2. Scheduled Exam & Marks Records
 const ExamScheduleSchema = new Schema(
   {
-    talimBatch: { type: Schema.Types.ObjectId, ref: "MasterItem", required: true },
+    talimBatch: { type: String, required: true, index: true },
     examType: { type: Schema.Types.ObjectId, ref: "MasterItem", required: true },
     examMaster: { type: Schema.Types.ObjectId, ref: "ExamMaster", required: true },
     examDate: { type: Date, required: true },
@@ -36,7 +36,12 @@ const ExamScheduleSchema = new Schema(
   { timestamps: true }
 );
 
-export const ExamMaster =
-  mongoose.models.ExamMaster || mongoose.model("ExamMaster", ExamMasterSchema);
-export const ExamSchedule =
-  mongoose.models.ExamSchedule || mongoose.model("ExamSchedule", ExamScheduleSchema);
+if (mongoose.models.ExamMaster) {
+  delete mongoose.models.ExamMaster;
+}
+if (mongoose.models.ExamSchedule) {
+  delete mongoose.models.ExamSchedule;
+}
+
+export const ExamMaster = mongoose.model("ExamMaster", ExamMasterSchema);
+export const ExamSchedule = mongoose.model("ExamSchedule", ExamScheduleSchema);

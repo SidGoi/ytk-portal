@@ -2,11 +2,13 @@
 import { useState, useEffect, useCallback } from "react";
 import * as XLSX from "xlsx";
 import { addDays, addMonths } from "date-fns";
+import { useBatch } from "@/context/BatchContext";
 import { ROOM_ALLOCATION_CRITERIA } from "@/lib/engines/roomAllocator";
 import { Pagination } from "@/components/ui/Pagination";
 import { BedDouble, Upload, Wand2, UserCheck, History, Trash2, Plus } from "lucide-react";
 
 export default function RoomManagementPage() {
+  const { selectedBatch } = useBatch();
   const [tab, setTab] = useState<"master" | "allocate" | "leader" | "history">("master");
   const [rooms, setRooms] = useState<any[]>([]);
   const [sevaks, setSevaks] = useState<any[]>([]);
@@ -51,7 +53,7 @@ export default function RoomManagementPage() {
   const refreshAll = useCallback(async () => {
     const [rRes, sRes, ahRes, lhRes] = await Promise.all([
       fetch("/api/rooms").then((r) => r.json()),
-      fetch("/api/sevaks?page=1").then((r) => r.json()),
+      fetch(`/api/sevaks?page=1&limit=100&batch=${encodeURIComponent(selectedBatch)}`).then((r) => r.json()),
       fetch("/api/rooms/allocate").then((r) => r.json()),
       fetch("/api/rooms/leader").then((r) => r.json()),
     ]);
@@ -59,7 +61,7 @@ export default function RoomManagementPage() {
     setSevaks(sRes.sevaks || []);
     setAllocHistory(Array.isArray(ahRes) ? ahRes : []);
     setLeaderHistory(Array.isArray(lhRes) ? lhRes : []);
-  }, []);
+  }, [selectedBatch]);
 
   useEffect(() => {
     refreshAll();
@@ -133,6 +135,7 @@ export default function RoomManagementPage() {
         startDate,
         endDate,
         reshuffleAll,
+        talimBatch: selectedBatch,
       }),
     });
     const data = await res.json();

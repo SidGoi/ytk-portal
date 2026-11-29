@@ -2,18 +2,20 @@
 import { useState, useEffect, useCallback } from "react";
 import * as XLSX from "xlsx";
 import { format } from "date-fns";
+import { useBatch } from "@/context/BatchContext";
 import { SmartDropdown } from "@/components/ui/SmartDropdown";
 import { Network, Download, Wand2, Save, Plus, Trash2, PowerOff } from "lucide-react";
 
 export default function GroupAllocationPage() {
-  const [batches, setBatches] = useState<any[]>([]);
+  const { batches, selectedBatch } = useBatch();
+  const activeBatch = selectedBatch || batches[0]?.code || "";
+
   const [groupNames, setGroupNames] = useState<any[]>([]);
   const [sevaks, setSevaks] = useState<any[]>([]);
   const [sessions, setSessions] = useState<any[]>([]);
   const [activeSession, setActiveSession] = useState<any | null>(null);
 
   // Configuration Inputs
-  const [talimBatch, setTalimBatch] = useState("");
   const [groupNameMaster, setGroupNameMaster] = useState("");
   const [maxMembersPerGroup, setMaxMembersPerGroup] = useState(13);
   const [timestampDisplay] = useState(() => format(new Date(), "dd/MM/yyyy HH:mm"));
@@ -38,19 +40,19 @@ export default function GroupAllocationPage() {
   const [addMemberRoll, setAddMemberRoll] = useState<Record<number, string>>({});
 
   const loadData = useCallback(async () => {
-    const [bRes, gRes, sRes, sessRes] = await Promise.all([
-      fetch("/api/masters/TALIM_BATCH").then((r) => r.json()),
+    const [gRes, sRes, sessRes] = await Promise.all([
       fetch("/api/masters/GROUP_NAME").then((r) => r.json()),
-      fetch("/api/sevaks?page=1").then((r) => r.json()),
-      fetch("/api/groups/allocate").then((r) => r.json()),
+      fetch(`/api/sevaks?page=1&limit=100&batch=${encodeURIComponent(selectedBatch)}`).then((r) => r.json()),
+      fetch(`/api/groups/allocate?batch=${encodeURIComponent(selectedBatch)}`).then((r) => r.json()),
     ]);
-    setBatches(Array.isArray(bRes) ? bRes : []);
     setGroupNames(Array.isArray(gRes) ? gRes : []);
     setSevaks(sRes.sevaks || []);
     const list = Array.isArray(sessRes) ? sessRes : [];
     setSessions(list);
-    if (list.length > 0 && !activeSession) setActiveSession(list[0]);
-  }, [activeSession]);
+    setActiveSession((curr: any) =>
+      curr && list.some((s: any) => s._id === curr._id) ? curr : list[0] || null
+    );
+  }, [selectedBatch]);
 
   useEffect(() => {
     loadData();
@@ -58,12 +60,16 @@ export default function GroupAllocationPage() {
 
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!activeBatch) {
+      alert("Please select or create a Talim Batch from the top-right menu.");
+      return;
+    }
     const res = await fetch("/api/groups/allocate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         action: "GENERATE",
-        talimBatch,
+        talimBatch: activeBatch,
         groupNameMaster,
         maxMembersPerGroup,
         negativeConstraints,
@@ -209,7 +215,14 @@ export default function GroupAllocationPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold text-slate-900">Group Allocation Module</h1>
+          <div className="flex items-center gap-2.5">
+            <h1 className="text-xl font-bold text-slate-900">Group Allocation Module</h1>
+            {activeBatch && (
+              <span className="rounded-lg bg-blue-50 border border-blue-200/70 px-2.5 py-0.5 text-xs font-semibold text-blue-700">
+                Batch {activeBatch}
+              </span>
+            )}
+          </div>
           <p className="text-xs text-slate-500 mt-0.5">
             Generate balanced cohorts with anti-sequential rules, historical shuffling, and Excel export.
           </p>
@@ -235,24 +248,7 @@ export default function GroupAllocationPage() {
 
       {/* 1. Group Configuration & Criteria Engine */}
       <form onSubmit={handleGenerate} className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-5">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5">Talim Batch *</label>
-            <select
-              required
-              value={talimBatch}
-              onChange={(e) => setTalimBatch(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            >
-              <option value="">Select Batch...</option>
-              {batches.map((b) => (
-                <option key={b._id} value={b._id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <SmartDropdown
             label="Group Name"
             category="GROUP_NAME"

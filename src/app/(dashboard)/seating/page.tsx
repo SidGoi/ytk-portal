@@ -1,17 +1,19 @@
 "use client";
 import { useState, useEffect, useCallback } from "react";
+import { useBatch } from "@/context/BatchContext";
 import { SEATING_CRITERIA } from "@/lib/engines/seatingAllocator";
 import { Grid3X3, Plus, Wand2, Save, Pin, Ban, RotateCcw } from "lucide-react";
 
 export default function SeatingArrangementPage() {
+  const { batches, selectedBatch: globalBatch } = useBatch();
+  const activeBatch = globalBatch || batches[0]?.code || "";
+
   const [layouts, setLayouts] = useState<any[]>([]);
-  const [batches, setBatches] = useState<any[]>([]);
   const [sevaks, setSevaks] = useState<any[]>([]);
   const [activeLayout, setActiveLayout] = useState<any | null>(null);
 
   // New Classroom Map Form
   const [mapName, setMapName] = useState("");
-  const [selectedBatch, setSelectedBatch] = useState("");
   const [sectionsCount, setSectionsCount] = useState(2);
   const [rows, setRows] = useState([
     { rowLabel: "A", sectionCounts: [4, 4] },
@@ -30,20 +32,20 @@ export default function SeatingArrangementPage() {
   const [draggedSeatId, setDraggedSeatId] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
-    const [lRes, bRes, sRes] = await Promise.all([
-      fetch("/api/seating").then((r) => r.json()),
-      fetch("/api/masters/TALIM_BATCH").then((r) => r.json()),
-      fetch("/api/sevaks?page=1").then((r) => r.json()),
+    const [lRes, sRes] = await Promise.all([
+      fetch(`/api/seating?batch=${encodeURIComponent(globalBatch)}`).then((r) => r.json()),
+      fetch(`/api/sevaks?page=1&limit=100&batch=${encodeURIComponent(globalBatch)}`).then((r) => r.json()),
     ]);
     const list = Array.isArray(lRes) ? lRes : [];
     setLayouts(list);
-    setBatches(Array.isArray(bRes) ? bRes : []);
     setSevaks(sRes.sevaks || []);
-    if (list.length > 0 && !activeLayout) {
-      setActiveLayout(list[0]);
-      setNegativeRestrictions(list[0].negativeRestrictions || []);
-    }
-  }, [activeLayout]);
+    setActiveLayout((curr: any) => {
+      const next =
+        curr && list.some((l: any) => l._id === curr._id) ? curr : list[0] || null;
+      setNegativeRestrictions(next?.negativeRestrictions || []);
+      return next;
+    });
+  }, [globalBatch]);
 
   useEffect(() => {
     loadData();
@@ -66,13 +68,17 @@ export default function SeatingArrangementPage() {
 
   const handleCreateMap = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!activeBatch) {
+      alert("Please select or create a Talim Batch from the top-right menu.");
+      return;
+    }
     const res = await fetch("/api/seating", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         action: "CREATE_MAP",
         name: mapName,
-        talimBatch: selectedBatch,
+        talimBatch: activeBatch,
         sectionsCount,
         rows,
       }),
@@ -212,7 +218,7 @@ export default function SeatingArrangementPage() {
           >
             {layouts.map((l) => (
               <option key={l._id} value={l._id}>
-                {l.name} ({l.talimBatch?.name})
+                {l.name} (Batch {l.talimBatch})
               </option>
             ))}
           </select>
@@ -235,7 +241,7 @@ export default function SeatingArrangementPage() {
           </button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <input
             required
             placeholder="Classroom / Hall Name (e.g. Hall 1)"
@@ -243,19 +249,6 @@ export default function SeatingArrangementPage() {
             onChange={(e) => setMapName(e.target.value)}
             className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
           />
-          <select
-            required
-            value={selectedBatch}
-            onChange={(e) => setSelectedBatch(e.target.value)}
-            className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
-          >
-            <option value="">Select Target Talim Batch *</option>
-            {batches.map((b) => (
-              <option key={b._id} value={b._id}>
-                {b.name}
-              </option>
-            ))}
-          </select>
           <div className="flex items-center gap-2">
             <label className="text-xs font-semibold text-slate-700 whitespace-nowrap">Sections / Aisles:</label>
             <input

@@ -71,7 +71,8 @@ export function BatchProvider({
     if (code) {
       document.cookie = `ytk_active_batch=${code}; path=/; max-age=2592000`;
     } else {
-      document.cookie = "ytk_active_batch=; path=/; max-age=0";
+      // Persist explicit "ALL" choice so server components don't revert to latest batch
+      document.cookie = `ytk_active_batch=ALL; path=/; max-age=2592000`;
     }
     router.refresh();
   };

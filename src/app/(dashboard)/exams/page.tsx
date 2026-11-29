@@ -1,6 +1,7 @@
 "use client";
 import { useState, useEffect, useCallback } from "react";
 import { format, addDays } from "date-fns";
+import { useBatch } from "@/context/BatchContext";
 import { SmartDropdown } from "@/components/ui/SmartDropdown";
 import { Pagination } from "@/components/ui/Pagination";
 import { Eye, Trash2, Lock, CheckCircle2 } from "lucide-react";
@@ -8,9 +9,11 @@ import { Eye, Trash2, Lock, CheckCircle2 } from "lucide-react";
 type ExamViewOption = "Exam Type" | "Exam Master" | "Exam Schedule" | "Exam Marks Entry";
 
 export default function ExamModulePage() {
+  const { batches, selectedBatch } = useBatch();
+  const activeBatch = selectedBatch || batches[0]?.code || "";
+
   const [selectedMenu, setSelectedMenu] = useState<ExamViewOption>("Exam Schedule");
   const [examTypes, setExamTypes] = useState<any[]>([]);
-  const [batches, setBatches] = useState<any[]>([]);
   const [examMasters, setExamMasters] = useState<any[]>([]);
   const [schedules, setSchedules] = useState<any[]>([]);
   const [page, setPage] = useState(1);
@@ -19,7 +22,6 @@ export default function ExamModulePage() {
   const [newExamTypeName, setNewExamTypeName] = useState("");
   const [masterForm, setMasterForm] = useState({ examType: "", examName: "" });
   const [scheduleForm, setScheduleForm] = useState({
-    talimBatch: "",
     examType: "",
     examMaster: "",
     examDate: new Date().toISOString().slice(0, 10),
@@ -33,16 +35,14 @@ export default function ExamModulePage() {
   const [marksDraft, setMarksDraft] = useState<any[]>([]);
 
   const loadAll = useCallback(async () => {
-    const [typesRes, batchRes, examRes] = await Promise.all([
+    const [typesRes, examRes] = await Promise.all([
       fetch("/api/masters/EXAM_TYPE").then((r) => r.json()),
-      fetch("/api/masters/TALIM_BATCH").then((r) => r.json()),
-      fetch("/api/exams").then((r) => r.json()),
+      fetch(`/api/exam?batch=${encodeURIComponent(selectedBatch)}`).then((r) => r.json()),
     ]);
     setExamTypes(Array.isArray(typesRes) ? typesRes : []);
-    setBatches(Array.isArray(batchRes) ? batchRes : []);
     setExamMasters(examRes.examMasters || []);
     setSchedules(examRes.schedules || []);
-  }, []);
+  }, [selectedBatch]);
 
   useEffect(() => {
     loadAll();
@@ -56,7 +56,7 @@ export default function ExamModulePage() {
 
   const handleSaveMarks = async () => {
     if (!activeSchedule) return;
-    const res = await fetch("/api/exams", {
+    const res = await fetch("/api/exam", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -164,7 +164,7 @@ export default function ExamModulePage() {
           <form
             onSubmit={async (e) => {
               e.preventDefault();
-              await fetch("/api/exams", {
+              await fetch("/api/exam", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ action: "CREATE_EXAM_MASTER", ...masterForm }),
@@ -214,7 +214,7 @@ export default function ExamModulePage() {
                   <td className="py-2.5 px-4 text-right">
                     <button
                       onClick={async () => {
-                        await fetch(`/api/exams?id=${em._id}&type=master`, { method: "DELETE" });
+                        await fetch(`/api/exam?id=${em._id}&type=master`, { method: "DELETE" });
                         loadAll();
                       }}
                       className="text-rose-500 hover:underline"
@@ -234,34 +234,33 @@ export default function ExamModulePage() {
         <form
           onSubmit={async (e) => {
             e.preventDefault();
-            await fetch("/api/exams", {
+            if (!activeBatch) {
+              alert("Please select or create a Talim Batch from the top-right menu.");
+              return;
+            }
+            await fetch("/api/exam", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ action: "SCHEDULE_EXAM", ...scheduleForm }),
+              body: JSON.stringify({
+                action: "SCHEDULE_EXAM",
+                talimBatch: activeBatch,
+                ...scheduleForm,
+              }),
             });
             alert("Exam scheduled successfully.");
             loadAll();
           }}
           className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-4"
         >
-          <h2 className="text-sm font-bold text-slate-900">Schedule New Exam</h2>
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Talim Batch *</label>
-              <select
-                required
-                value={scheduleForm.talimBatch}
-                onChange={(e) => setScheduleForm({ ...scheduleForm, talimBatch: e.target.value })}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-              >
-                <option value="">Select Batch...</option>
-                {batches.map((b) => (
-                  <option key={b._id} value={b._id}>
-                    {b.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-bold text-slate-900">Schedule New Exam</h2>
+            {activeBatch && (
+              <span className="rounded-lg bg-blue-50 border border-blue-200/70 px-2.5 py-0.5 text-xs font-semibold text-blue-700">
+                Batch {activeBatch}
+              </span>
+            )}
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Exam Type *</label>
               <select
@@ -520,7 +519,7 @@ export default function ExamModulePage() {
                         type="button"
                         onClick={async () => {
                           if (!confirm("Delete this exam record?")) return;
-                          await fetch(`/api/exams?id=${sched._id}`, { method: "DELETE" });
+                          await fetch(`/api/exam?id=${sched._id}`, { method: "DELETE" });
                           loadAll();
                         }}
                         className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg"

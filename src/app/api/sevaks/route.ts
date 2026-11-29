@@ -42,7 +42,7 @@ export async function GET(req: Request) {
 
   const [sevaks, total] = await Promise.all([
     Sevak.find(query)
-      .sort({ createdAt: -1 })
+      .sort(batch ? { rollNumber: 1, createdAt: -1 } : { createdAt: -1 })
       .skip((page - 1) * limit)
       .limit(limit)
       .lean(),

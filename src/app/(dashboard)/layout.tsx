@@ -30,9 +30,11 @@ async function DashboardShell({ children }: { children: React.ReactNode }) {
     })
   );
 
-  // Default to the latest batch (index 0) unless a valid saved cookie exists
+  // Default to the latest batch (index 0) unless a valid saved cookie exists (or "ALL" was chosen)
   const activeBatchCode =
-    savedBatchCode && initialBatches.some((b) => b.code === savedBatchCode)
+    savedBatchCode === "ALL"
+      ? ""
+      : savedBatchCode && initialBatches.some((b) => b.code === savedBatchCode)
       ? savedBatchCode
       : initialBatches[0]?.code || "";
 

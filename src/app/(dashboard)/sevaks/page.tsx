@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
+import { useBatch } from "@/context/BatchContext";
 import { Pagination } from "@/components/ui/Pagination";
 import { TableRowsSkeleton } from "@/components/ui/PageSkeletons";
 import { Button } from "@/components/ui/button";
@@ -18,6 +19,7 @@ import {
 import { UserPlus, Search, Pencil, Trash2, Loader2 } from "lucide-react";
 
 export default function SevakDirectoryPage() {
+  const { selectedBatch } = useBatch();
   const [sevaks, setSevaks] = useState<any[]>([]);
   const [kshetraMap, setKshetraMap] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
@@ -33,13 +35,17 @@ export default function SevakDirectoryPage() {
   } | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  useEffect(() => {
+    setPage(1);
+  }, [selectedBatch]);
+
   const loadSevaks = useCallback(async () => {
     setLoading(true);
     try {
       const res = await fetch(
         `/api/sevaks?page=${page}&search=${encodeURIComponent(search)}&status=${encodeURIComponent(
           statusFilter
-        )}`
+        )}&batch=${encodeURIComponent(selectedBatch)}`
       );
       const data = await res.json();
       setSevaks(data.sevaks || []);
@@ -50,7 +56,7 @@ export default function SevakDirectoryPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, search, statusFilter]);
+  }, [page, search, statusFilter, selectedBatch]);
 
   useEffect(() => {
     loadSevaks();
@@ -119,7 +125,12 @@ export default function SevakDirectoryPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-semibold text-slate-900">Sevak Directory</h1>
+          <div className="flex items-center gap-2.5">
+            <h1 className="text-xl font-semibold text-slate-900">Sevak Directory</h1>
+            <span className="rounded-lg bg-blue-50 border border-blue-200/70 px-2.5 py-0.5 text-xs font-semibold text-blue-700">
+              {selectedBatch ? `Batch ${selectedBatch}` : "All Batches"}
+            </span>
+          </div>
           <p className="text-xs text-slate-500 mt-0.5">
             Manage registered Sevaks, photos, arrival statuses, and full profiles.
           </p>

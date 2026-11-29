@@ -1094,11 +1094,14 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
   const [masters, setMasters] = useState<Record<string, any[]>>({});
   const [lookupQuery, setLookupQuery] = useState("");
 
+  const activeBatchCode =
+    selectedBatch || batches[0]?.code || batchOptions[0] || "";
+
   // Complete 6-Step Form State
   const [form, setForm] = useState<any>(() =>
     normalizeFormData(
       initialData,
-      initialData?.talimBatch || batches[0]?.code || selectedBatch || ""
+      initialData?.talimBatch || selectedBatch || batches[0]?.code || ""
     )
   );
   const [initialSnapshot, setInitialSnapshot] = useState<string>(() =>
@@ -1106,7 +1109,7 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
       ? serializeFormForCompare(
           normalizeFormData(
             initialData,
-            initialData?.talimBatch || batches[0]?.code || selectedBatch || ""
+            initialData?.talimBatch || selectedBatch || batches[0]?.code || ""
           )
         )
       : ""
@@ -1116,16 +1119,19 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
     : true;
   const hydratedEditRef = useRef(false);
 
-  // Always default to Latest Batch from BatchStore (/api/batches)
+  // Automatically sync Create-mode talimBatch with the top-right global BatchSelector
   useEffect(() => {
     if (batches.length > 0) {
       const codes = batches.map((b) => b.code);
       setBatchOptions(codes);
-      const latestCode = codes[0];
-      setForm((prev: any) => ({
-        ...prev,
-        talimBatch: prev.talimBatch || latestCode || selectedBatch || "",
-      }));
+      const targetCode = selectedBatch || codes[0] || "";
+      if (!isEditMode && targetCode) {
+        setForm((prev: any) =>
+          prev.talimBatch === targetCode
+            ? prev
+            : { ...prev, talimBatch: targetCode }
+        );
+      }
     } else {
       fetch("/api/batches")
         .then((r) => r.json())
@@ -1134,17 +1140,18 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
             ? data.items.map((b: any) => String(b.code))
             : [];
           setBatchOptions(codes);
-          const latestCode = data?.latestBatch || codes[0] || "";
-          if (latestCode) {
-            setForm((prev: any) => ({
-              ...prev,
-              talimBatch: prev.talimBatch || latestCode,
-            }));
+          const targetCode = selectedBatch || data?.latestBatch || codes[0] || "";
+          if (!isEditMode && targetCode) {
+            setForm((prev: any) =>
+              prev.talimBatch === targetCode
+                ? prev
+                : { ...prev, talimBatch: targetCode }
+            );
           }
         })
         .catch(() => {});
     }
-  }, [batches, selectedBatch]);
+  }, [batches, selectedBatch, isEditMode]);
 
   // Fetch Degrees from Free Open API (Datamuse Academic/Degree Topics) merged with Indian Degrees
   useEffect(() => {
@@ -1694,8 +1701,9 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
       const rollStr = String(form.rollNumber || "").trim();
       const rollNum = Number(rollStr);
 
-      if (!form.talimBatch) {
-        stepErrors["talimBatch"] = "Talim Batch is required";
+      if (!(isEditMode ? form.talimBatch : activeBatchCode || form.talimBatch)) {
+        stepErrors["talimBatch"] =
+          "Please select or create a Talim Batch from the top-right dropdown";
       }
       if (!rollStr) {
         stepErrors["rollNumber"] = "Roll Number is required";
@@ -2008,8 +2016,18 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
 
       setSubmitStatus("Saving Sevak record...");
 
+      const effectiveBatch = isEditMode
+        ? form.talimBatch
+        : activeBatchCode || form.talimBatch;
+      if (!effectiveBatch) {
+        toast.error("Please create or select a Talim Batch from the top-right dropdown.");
+        setSubmitting(false);
+        return;
+      }
+
       const payload = {
         ...form,
+        talimBatch: effectiveBatch,
         rollNumber: Number(form.rollNumber),
         personal: {
           ...form.personal,
@@ -2071,7 +2089,7 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
 
       // Reset form back to blank fields on Stage 1 for next registration
       const defaultBatch =
-        batches[0]?.code || selectedBatch || batchOptions[0] || "";
+        selectedBatch || batches[0]?.code || batchOptions[0] || "";
       const needsLocationReset =
         selectedCountryIso !== "IN" ||
         form.addresses.current.state !== "Gujarat";
@@ -2144,6 +2162,11 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
               {isEditMode && initialData?.ytkId && (
                 <span className="rounded-lg bg-blue-50 px-2.5 py-0.5 text-xs font-mono font-bold text-blue-700">
                   {initialData.ytkId}
+                </span>
+              )}
+              {(isEditMode ? form.talimBatch : activeBatchCode) && (
+                <span className="rounded-lg bg-slate-100 border border-slate-200 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
+                  Batch {isEditMode ? form.talimBatch : activeBatchCode}
                 </span>
               )}
             </div>
@@ -2235,36 +2258,6 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
             </h2>
 
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-              {/* Talim Batch fetched from BatchStore and defaulted to Latest Year/Term */}
-              <div data-field="talimBatch" className="space-y-1.5">
-                <label className="block text-xs font-medium text-slate-700">
-                  Talim Batch <span className="text-rose-500">*</span>
-                </label>
-                <TypeableSelect
-                  placeholder="Select Talim Batch"
-                  value={form.talimBatch}
-                  error={errors["talimBatch"]}
-                  options={Array.from(
-                    new Set([...batchOptions, form.talimBatch].filter(Boolean))
-                  ).map((code, idx) => ({
-                    value: code,
-                    label: `Batch ${code}${
-                      idx === 0 && batchOptions[0] === code ? " (Latest)" : ""
-                    }`,
-                    searchTerms: code,
-                  }))}
-                  onChange={(val) => {
-                    clearError("talimBatch");
-                    setForm({ ...form, talimBatch: val });
-                  }}
-                />
-                {errors["talimBatch"] && (
-                  <p className="text-[11px] font-medium text-rose-600">
-                    {errors["talimBatch"]}
-                  </p>
-                )}
-              </div>
-
               {/* Roll Number */}
               <div data-field="rollNumber" className="space-y-1.5">
                 <label className="block text-xs font-medium text-slate-700">

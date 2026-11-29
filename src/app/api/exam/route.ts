@@ -5,14 +5,16 @@ import { auth } from "@/lib/auth";
 import { ExamMaster, ExamSchedule } from "@/models/Exam";
 import Sevak from "@/models/Sevak";
 
-export async function GET() {
+export async function GET(req: Request) {
   await connectDB();
+  const { searchParams } = new URL(req.url);
+  const batch = (searchParams.get("batch") || "").trim();
+  const filter = batch ? { talimBatch: batch } : {};
   const [examMasters, schedules] = await Promise.all([
     ExamMaster.find({ isActive: true }).populate("examType", "name").sort({ createdAt: -1 }).lean(),
-    ExamSchedule.find()
+    ExamSchedule.find(filter)
       .populate("examType", "name")
       .populate("examMaster", "examName")
-      .populate("talimBatch", "name")
       .sort({ examDate: -1 })
       .lean(),
   ]);
@@ -43,13 +45,13 @@ export async function POST(req: Request) {
     const endDate = addDays(startDate, numDays);
 
     const batchSevaks = await Sevak.find({ talimBatch: body.talimBatch })
-      .sort({ rollNo: 1 })
+      .sort({ rollNumber: 1 })
       .lean();
 
     const marksEntries = batchSevaks.map((s: any) => ({
       sevakId: s._id,
-      rollNo: s.rollNo,
-      sevakName: `${s.personal.firstName} ${s.personal.lastName}`,
+      rollNo: s.rollNumber ?? s.rollNo ?? 0,
+      sevakName: `${s.personal?.firstName || ""} ${s.personal?.lastName || ""}`.trim(),
       marks: 0,
       status: "Present",
       remark: "",

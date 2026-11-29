@@ -1,9 +1,12 @@
 import { Suspense } from "react";
+import { cookies } from "next/headers";
 import { connection } from "next/server";
 import { connectDB } from "@/lib/db";
+import BatchStore from "@/models/BatchStore";
 import Sevak from "@/models/Sevak";
 import Room from "@/models/Room";
 import MasterItem from "@/models/MasterItem";
+import { sortBatchesLatestFirst } from "@/lib/batchUtils";
 import { DashboardSkeleton } from "@/components/ui/PageSkeletons";
 import { RegisteredSevakPieChart, type PieSlice } from "@/components/dashboard/RegisteredSevakPieChart";
 import { Users, UserCheck, Clock, BedDouble } from "lucide-react";
@@ -12,7 +15,20 @@ const BATCH_COLORS = ["#2563eb", "#10b981", "#6366f1", "#f59e0b", "#ec4899", "#0
 
 async function DashboardMetrics() {
   await connection();
-  await connectDB();
+  const [cookieStore] = await Promise.all([cookies(), connectDB()]);
+
+  const savedBatchCode = cookieStore.get("ytk_active_batch")?.value || "";
+  const store = await BatchStore.findOne({ key: "YTK_BATCHES" }).select("items").lean();
+  const sortedBatches = sortBatchesLatestFirst((store as any)?.items || []);
+
+  const activeBatch =
+    savedBatchCode === "ALL"
+      ? ""
+      : savedBatchCode && sortedBatches.some((b: any) => b.code === savedBatchCode)
+      ? savedBatchCode
+      : sortedBatches[0]?.code || "";
+
+  const sevakFilter = activeBatch ? { talimBatch: activeBatch } : {};
 
   const [
     totalSevaks,
@@ -23,13 +39,14 @@ async function DashboardMetrics() {
     totalMasters,
     batchCounts,
   ] = await Promise.all([
-    Sevak.countDocuments(),
-    Sevak.countDocuments({ status: "Arrived" }),
-    Sevak.countDocuments({ status: "Not Arrived" }),
-    Sevak.countDocuments({ status: "Not Complete" }),
+    Sevak.countDocuments(sevakFilter),
+    Sevak.countDocuments({ ...sevakFilter, status: "Arrived" }),
+    Sevak.countDocuments({ ...sevakFilter, status: "Not Arrived" }),
+    Sevak.countDocuments({ ...sevakFilter, status: "Not Complete" }),
     Room.countDocuments({ isActive: true }),
     MasterItem.countDocuments({ isActive: true }),
     Sevak.aggregate<{ _id: string | null; count: number }>([
+      ...(activeBatch ? [{ $match: { talimBatch: activeBatch } }] : []),
       { $group: { _id: "$talimBatch", count: { $sum: 1 } } },
       { $sort: { count: -1 } },
     ]),
@@ -65,7 +82,12 @@ async function DashboardMetrics() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-xl font-semibold text-slate-900">Satra Executive Overview</h1>
+        <div className="flex items-center gap-2.5">
+          <h1 className="text-xl font-semibold text-slate-900">Satra Executive Overview</h1>
+          <span className="rounded-lg bg-blue-50 border border-blue-200/70 px-2.5 py-0.5 text-xs font-semibold text-blue-700">
+            {activeBatch ? `Batch ${activeBatch}` : "All Batches"}
+          </span>
+        </div>
         <p className="text-xs text-slate-500 mt-0.5">
           Real-time Sevak arrival status, room capacity, and system configuration ({totalMasters} active master records).
         </p>

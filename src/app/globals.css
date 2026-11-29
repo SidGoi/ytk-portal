@@ -87,37 +87,37 @@
 
 .dark {
   color-scheme: dark;
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
+  --background: #000000;
+  --foreground: #f5f5f5;
+  --card: #111111;
+  --card-foreground: #f5f5f5;
+  --popover: #111111;
+  --popover-foreground: #f5f5f5;
+  --primary: #e5e5e5;
+  --primary-foreground: #111111;
+  --secondary: #222222;
+  --secondary-foreground: #f5f5f5;
+  --muted: #1a1a1a;
+  --muted-foreground: #a3a3a3;
+  --accent: #222222;
+  --accent-foreground: #f5f5f5;
   --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  --border: #262626;
+  --input: #222222;
+  --ring: #525252;
+  --chart-1: #e5e5e5;
+  --chart-2: #a3a3a3;
+  --chart-3: #737373;
+  --chart-4: #525252;
+  --chart-5: #333333;
+  --sidebar: #111111;
+  --sidebar-foreground: #f5f5f5;
+  --sidebar-primary: #3b82f6;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #222222;
+  --sidebar-accent-foreground: #f5f5f5;
+  --sidebar-border: #262626;
+  --sidebar-ring: #525252;
 }
 
 @layer base {
@@ -137,121 +137,122 @@
   }
 }
 
-/* Global Dark Mode surface, text, border, and tint adaptation for light-first components */
+/* Global Dark Mode: neutral black / #111 / #222 charcoal surfaces & crisp greyscale hierarchy */
 @layer utilities {
   :where(.dark) .bg-white {
-    background-color: #0f172a;
+    background-color: #111111;
   }
   :where(.dark) .bg-slate-50,
   :where(.dark) .bg-slate-50\/50,
   :where(.dark) .bg-slate-50\/60,
   :where(.dark) .bg-slate-50\/70,
   :where(.dark) .bg-slate-50\/80 {
-    background-color: #162033;
+    background-color: #181818;
   }
   :where(.dark) .bg-slate-100,
   :where(.dark) .bg-slate-100\/80 {
-    background-color: #1e293b;
+    background-color: #222222;
   }
   :where(.dark) .bg-slate-200,
   :where(.dark) .bg-slate-200\/70 {
-    background-color: #334155;
+    background-color: #2c2c2c;
   }
 
   :where(.dark) .text-slate-900 {
-    color: #f8fafc;
+    color: #f5f5f5;
   }
   :where(.dark) .text-slate-800 {
-    color: #f1f5f9;
+    color: #e5e5e5;
   }
   :where(.dark) .text-slate-700 {
-    color: #e2e8f0;
+    color: #d4d4d4;
   }
   :where(.dark) .text-slate-600 {
-    color: #cbd5e1;
+    color: #a3a3a3;
   }
   :where(.dark) .text-slate-500 {
-    color: #94a3b8;
+    color: #8a8a8a;
   }
   :where(.dark) .text-slate-400 {
-    color: #64748b;
+    color: #6b6b6b;
   }
 
   :where(.dark) .border-slate-100 {
-    border-color: #1e293b;
+    border-color: #1f1f1f;
   }
   :where(.dark) .border-slate-200,
   :where(.dark) .border-slate-200\/70,
   :where(.dark) .border-slate-200\/80 {
-    border-color: #263244;
+    border-color: #262626;
   }
   :where(.dark) .border-slate-300 {
-    border-color: #334155;
+    border-color: #333333;
   }
 
   :where(.dark) .divide-slate-100 > :not(:last-child) {
-    border-color: #1e293b;
+    border-color: #1f1f1f;
   }
   :where(.dark) .divide-slate-200 > :not(:last-child) {
-    border-color: #263244;
+    border-color: #262626;
   }
 
   :where(.dark) .hover\:bg-slate-50:hover,
+  :where(.dark) .hover\:bg-slate-50\/70:hover,
   :where(.dark) .hover\:bg-slate-50\/80:hover {
-    background-color: #1e293b;
+    background-color: #1c1c1c;
   }
   :where(.dark) .hover\:bg-slate-100:hover {
-    background-color: #293548;
+    background-color: #262626;
   }
   :where(.dark) .hover\:bg-slate-200:hover {
-    background-color: #334155;
+    background-color: #333333;
   }
   :where(.dark) .hover\:text-slate-900:hover {
-    color: #f8fafc;
+    color: #ffffff;
   }
 
-  /* Semantic soft badges & active states */
+  /* Neutral-friendly active & status tints (no dark blue panels) */
   :where(.dark) .bg-blue-50,
   :where(.dark) .bg-blue-50\/50 {
-    background-color: rgb(30 58 138 / 0.28);
+    background-color: #222222;
   }
   :where(.dark) .hover\:bg-blue-50:hover {
-    background-color: rgb(30 58 138 / 0.38);
+    background-color: #2a2a2a;
   }
   :where(.dark) .border-blue-200,
   :where(.dark) .border-blue-200\/70,
   :where(.dark) .border-blue-200\/80,
   :where(.dark) .border-blue-300 {
-    border-color: rgb(59 130 246 / 0.35);
+    border-color: #383838;
   }
   :where(.dark) .text-blue-700,
   :where(.dark) .text-blue-800 {
-    color: #93c5fd;
+    color: #e5e5e5;
   }
   :where(.dark) .text-blue-600 {
     color: #60a5fa;
   }
 
   :where(.dark) .bg-emerald-50 {
-    background-color: rgb(6 78 59 / 0.3);
+    background-color: rgb(16 185 129 / 0.12);
   }
   :where(.dark) .text-emerald-700 {
     color: #6ee7b7;
   }
   :where(.dark) .bg-amber-50 {
-    background-color: rgb(120 53 15 / 0.3);
+    background-color: rgb(245 158 11 / 0.14);
   }
   :where(.dark) .text-amber-700 {
     color: #fcd34d;
   }
   :where(.dark) .bg-rose-50 {
-    background-color: rgb(136 19 55 / 0.28);
+    background-color: rgb(244 63 94 / 0.14);
   }
   :where(.dark) .hover\:bg-rose-50:hover {
-    background-color: rgb(136 19 55 / 0.38);
+    background-color: rgb(244 63 94 / 0.22);
   }
   :where(.dark) .border-rose-200 {
-    border-color: rgb(244 63 94 / 0.35);
+    border-color: rgb(244 63 94 / 0.32);
   }
   :where(.dark) .text-rose-700,
   :where(.dark) .text-rose-600 {

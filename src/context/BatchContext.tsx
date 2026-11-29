@@ -72,6 +72,8 @@ export function BatchProvider({
   }, []);
 
   useEffect(() => {
+    // Server layout already hydrates initialBatches; only fetch on mount if empty
+    if (initialBatches.length > 0) return;
     let active = true;
     fetch("/api/batches", { cache: "no-store" })
       .then((r) => r.json())
@@ -99,7 +101,7 @@ export function BatchProvider({
     return () => {
       active = false;
     };
-  }, []);
+  }, [initialBatches.length]);
 
   const setBatch = (code: string) => {
     setSelectedBatch(code);

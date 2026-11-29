@@ -34,20 +34,23 @@ export function SignOutButton({ collapsed = false }: { collapsed?: boolean }) {
       disabled={signingOut}
       title={collapsed ? "Sign Out" : undefined}
       onClick={handleSignOut}
-      className={`w-full inline-flex cursor-pointer items-center ${
-        collapsed ? "justify-center px-2 py-2.5" : "gap-2.5 px-3 py-2.5"
-      } rounded-xl text-xs font-medium text-slate-600 hover:text-rose-600 hover:bg-rose-50 transition-all duration-200 disabled:opacity-50`}
+      className="w-full inline-flex cursor-pointer items-center px-4 py-2.5 rounded-xl text-xs font-medium text-slate-600 hover:text-rose-600 hover:bg-rose-50 transition-colors duration-150 disabled:opacity-50 overflow-hidden"
     >
       {signingOut ? (
         <Loader2 className="w-4 h-4 shrink-0 animate-spin cursor-pointer" />
       ) : (
         <LogOut className="w-4 h-4 shrink-0 cursor-pointer" />
       )}
-      {!collapsed && (
-        <span className="truncate whitespace-nowrap">
-          {signingOut ? "Signing Out..." : "Sign Out"}
-        </span>
-      )}
+      <span
+        aria-hidden={collapsed}
+        className={`truncate whitespace-nowrap transition-[max-width,opacity,margin,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          collapsed
+            ? "max-w-0 opacity-0 -translate-x-1 ml-0"
+            : "max-w-[160px] opacity-100 translate-x-0 ml-3"
+        }`}
+      >
+        {signingOut ? "Signing Out..." : "Sign Out"}
+      </span>
     </button>
   );
 }

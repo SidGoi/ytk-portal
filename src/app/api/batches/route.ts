@@ -13,12 +13,25 @@ import {
   syncMastersToBatchStore,
 } from "@/lib/batchSync";
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
     await connectDB();
-    await ensureBatchesSyncedToMasters();
-    const synced = await syncMastersToBatchStore();
-    const items = sortBatchesLatestFirst(synced || []);
+    const { searchParams } = new URL(req.url);
+    const forceSync = searchParams.get("sync") === "1";
+
+    await ensureBatchesSyncedToMasters({ force: forceSync });
+    let items: Array<{ code: string; year: number; term: "F" | "S" }> = [];
+    if (!forceSync) {
+      const store = await BatchStore.findOne({ key: "YTK_BATCHES" })
+        .select("items")
+        .lean<{ items?: Array<{ code: string; year: number; term: "F" | "S" }> } | null>();
+      if (store?.items?.length) {
+        items = sortBatchesLatestFirst(store.items);
+      }
+    }
+    if (items.length === 0) {
+      items = sortBatchesLatestFirst((await syncMastersToBatchStore()) || []);
+    }
 
     return NextResponse.json({
       key: "YTK_BATCHES",

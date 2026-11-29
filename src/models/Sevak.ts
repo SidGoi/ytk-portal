@@ -82,6 +82,14 @@ const SevakSchema = new Schema(
 );
 
 SevakSchema.index({ talimBatch: 1, rollNumber: 1 }, { unique: true });
+SevakSchema.index({ talimBatch: 1, status: 1 });
+SevakSchema.index({ talimBatch: 1, "personal.firstName": 1 });
+SevakSchema.index({
+  talimBatch: 1,
+  "addresses.current.cityVillage": 1,
+  "addresses.current.cityArea": 1,
+});
+SevakSchema.index({ talimBatch: 1, createdAt: -1 });
 
 // Delete cached model in dev so schema updates apply immediately without stale ObjectId paths
 if (mongoose.models.Sevak) {

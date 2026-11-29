@@ -186,6 +186,7 @@ export default function SevakDirectoryPage() {
     if (filters.hasGoggles) params.set("hasGoggles", filters.hasGoggles);
     if (filters.status) params.set("status", filters.status);
     if (filters.sort && filters.sort !== "roll_asc") params.set("sort", filters.sort);
+    params.set("view", "directory");
     return params.toString();
   }, [
     page,

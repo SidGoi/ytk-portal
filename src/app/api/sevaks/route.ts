@@ -331,6 +331,7 @@ export async function GET(req: Request) {
     const hasGoggles = (searchParams.get("hasGoggles") || "").trim();
     const room = (searchParams.get("room") || "").trim();
     const sort = (searchParams.get("sort") || "").trim();
+    const view = (searchParams.get("view") || "").trim();
     const includeMeta = searchParams.get("includeMeta") === "1";
 
     const andClauses: MongoCondition[] = [];
@@ -491,14 +492,19 @@ export async function GET(req: Request) {
     const sortSpec = buildSortSpec(sort, Boolean(batch));
     const cityBaseQuery = batch ? { talimBatch: batch } : {};
 
+    const findQuery = Sevak.find(query).sort(sortSpec).skip((page - 1) * limit).limit(limit);
+    if (view === "directory") {
+      findQuery.select(
+        "ytkId talimBatch rollNumber status personal.firstName personal.middleName personal.lastName personal.latestPhotoUrl personal.sevakPhotoUrl addresses.current.cityVillage addresses.current.cityArea addresses.talimKshetra contact.primary.mobileNo"
+      );
+    }
+
     const [sevaks, total, rawCities, meta] = await Promise.all([
-      Sevak.find(query)
-        .sort(sortSpec)
-        .skip((page - 1) * limit)
-        .limit(limit)
-        .lean<Array<{ _id: { toString(): string } } & Record<string, unknown>>>(),
+      findQuery.lean<Array<{ _id: { toString(): string } } & Record<string, unknown>>>(),
       Sevak.countDocuments(query),
-      Sevak.distinct("addresses.current.cityVillage", cityBaseQuery),
+      view === "directory"
+        ? Promise.resolve([])
+        : Sevak.distinct("addresses.current.cityVillage", cityBaseQuery),
       includeMeta ? computeFilterMeta(batch, masterItems) : Promise.resolve(undefined),
     ]);
 

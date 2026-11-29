@@ -147,7 +147,7 @@ export function RegisteredSevakPieChart({
                   cy={cy}
                   r={(outerR + innerR) / 2}
                   fill="none"
-                  stroke="#e2e8f0"
+                  className="stroke-slate-200 dark:stroke-slate-700"
                   strokeWidth={outerR - innerR}
                 />
               ) : computedArcs.length === 1 ? (
@@ -178,10 +178,9 @@ export function RegisteredSevakPieChart({
                         arc.endAngle
                       )}
                       fill={arc.color}
-                      stroke="#ffffff"
                       strokeWidth={2}
                       opacity={dimmed ? 0.45 : 1}
-                      className="transition-all duration-150 cursor-pointer"
+                      className="transition-all duration-150 cursor-pointer stroke-white dark:stroke-slate-900"
                       onMouseEnter={() => setHoveredIndex(arc.originalIndex)}
                       onMouseLeave={() => setHoveredIndex(null)}
                     />

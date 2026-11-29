@@ -12,6 +12,7 @@ import {
   Network,
   Database,
   Shield,
+  Settings,
   ChevronLeft,
 } from "lucide-react";
 import { SignOutButton } from "@/components/layout/SignOutButton";
@@ -26,6 +27,7 @@ const NAV_ITEMS = [
   { label: "Group Allocation", href: "/groups", icon: Network },
   { label: "Master Data Hub", href: "/masters", icon: Database },
   { label: "Users & Roles", href: "/users", icon: Shield, superAdminOnly: true },
+  { label: "Settings", href: "/settings", icon: Settings },
 ];
 
 export function Sidebar({ role }: { role?: string }) {
@@ -36,7 +38,7 @@ export function Sidebar({ role }: { role?: string }) {
     <aside
       className={`${
         collapsed ? "w-[72px]" : "w-64"
-      } relative shrink-0 border-r border-slate-200 bg-white flex flex-col justify-between min-h-screen max-h-screen sticky top-0 transition-[width] duration-300 ease-in-out`}
+      } relative shrink-0 border-r border-slate-200 bg-white flex flex-col justify-between min-h-screen max-h-screen sticky top-0 transition-[width] duration-300 ease-in-out print:hidden`}
     >
       {/* Smooth Collapse / Expand Toggle */}
       <button

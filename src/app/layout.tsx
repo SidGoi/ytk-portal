@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Poppins, Noto_Sans_Gujarati } from "next/font/google";
 import { Toaster } from "@/components/ui/sonner";
+import { ThemeProvider } from "@/components/providers/ThemeProvider";
 import "./globals.css";
 
 const poppins = Poppins({
@@ -35,21 +36,22 @@ export default function RootLayout({
       className={`${poppins.variable} ${notoGujarati.variable}`}
     >
       <body
-        className={`${poppins.className} font-sans antialiased bg-slate-50 text-slate-900`}
+        className={`${poppins.className} font-sans antialiased bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100`}
         style={{ fontFamily: "var(--font-poppins), var(--font-gujarati), sans-serif" }}
       >
-        {children}
-        <Toaster
-          theme="light"
-          position="bottom-right"
-          duration={2500}
-          richColors
-          toastOptions={{
-            style: {
-              fontFamily: "var(--font-poppins), var(--font-gujarati), sans-serif",
-            },
-          }}
-        />
+        <ThemeProvider>
+          {children}
+          <Toaster
+            position="bottom-right"
+            duration={2500}
+            richColors
+            toastOptions={{
+              style: {
+                fontFamily: "var(--font-poppins), var(--font-gujarati), sans-serif",
+              },
+            }}
+          />
+        </ThemeProvider>
       </body>
     </html>
   );

@@ -5,7 +5,6 @@ import { connectDB } from "@/lib/db";
 import BatchStore from "@/models/BatchStore";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { LoginToastListener } from "@/components/layout/LoginToastListener";
-import { SignOutButton } from "@/components/layout/SignOutButton";
 import { BatchProvider } from "@/context/BatchContext";
 import { BatchSelector } from "@/components/layout/BatchSelector";
 
@@ -43,7 +42,7 @@ async function DashboardShell({ children }: { children: React.ReactNode }) {
         <LoginToastListener />
 
         <Sidebar role={role} />
-        <div className="flex-1 flex flex-col min-w-0 sticky top-0 ">
+        <div className="flex-1 flex flex-col min-w-0">
           <header className="h-16 bg-white border-b border-slate-200 px-6 flex items-center justify-between gap-4">
             <div className="text-xs text-slate-500 truncate">
               Jay Swaminarayan,{" "}
@@ -54,8 +53,6 @@ async function DashboardShell({ children }: { children: React.ReactNode }) {
 
             <div className="flex items-center gap-3">
               <BatchSelector />
-              <div className="h-5 w-px bg-slate-200 hidden sm:block" />
-              <SignOutButton />
             </div>
           </header>
 

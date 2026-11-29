@@ -12,25 +12,45 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
 }
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const session = await auth();
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  try {
+    const session = await auth();
+    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  await connectDB();
-  const { id } = await params;
-  const body = await req.json();
+    await connectDB();
+    const { id } = await params;
+    const body = await req.json();
 
-  if (body.addresses) {
-    if (body.addresses.isPermanentSameAsCurrent) {
-      body.addresses.permanent = { ...body.addresses.current };
+    // Prevent overwriting immutable identifiers unless intentionally passed
+    delete body._id;
+    delete body.ytkId;
+    delete body.createdAt;
+    delete body.updatedAt;
+
+    if (body.addresses) {
+      if (body.addresses.isPermanentSameAsCurrent) {
+        body.addresses.permanent = { ...body.addresses.current };
+      }
+      if (body.addresses.isTalimSameAsCurrent) {
+        body.addresses.talim = { ...body.addresses.current };
+      }
     }
-    if (body.addresses.isTalimSameAsCurrent) {
-      body.addresses.talim = { ...body.addresses.current };
+
+    const updated = await Sevak.findByIdAndUpdate(id, { $set: body }, { new: true });
+    if (!updated) return NextResponse.json({ error: "Sevak not found" }, { status: 404 });
+    return NextResponse.json(updated);
+  } catch (err: any) {
+    console.error("PATCH /api/sevaks/[id] error:", err);
+    if (err?.code === 11000) {
+      return NextResponse.json(
+        { error: "A Sevak with this Roll Number already exists in this Talim Batch." },
+        { status: 400 }
+      );
     }
+    return NextResponse.json(
+      { error: err?.message || "Failed to update Sevak record." },
+      { status: 500 }
+    );
   }
-
-  const updated = await Sevak.findByIdAndUpdate(id, { $set: body }, { new: true });
-  if (!updated) return NextResponse.json({ error: "Sevak not found" }, { status: 404 });
-  return NextResponse.json(updated);
 }
 
 export async function DELETE(_: Request, { params }: { params: Promise<{ id: string }> }) {

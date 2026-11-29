@@ -13,17 +13,19 @@ export async function GET(req: Request) {
       { ytkId: { $regex: `^${q}$`, $options: "i" } },
       { "contact.primary.mobileNo": q },
     ],
-  })
-    .populate("addresses.current.cityVillage", "name")
-    .lean();
+  }).lean();
 
   if (!sevak) return NextResponse.json(null);
+
+  const cityVal = sevak.addresses?.current?.cityVillage;
+  const cityName =
+    typeof cityVal === "string" ? cityVal : cityVal?.name || "";
 
   return NextResponse.json({
     refSevakId: sevak._id,
     ytkId: sevak.ytkId,
     name: `${sevak.personal.firstName} ${sevak.personal.middleName} ${sevak.personal.lastName}`.trim(),
-    city: sevak.addresses?.current?.cityVillage?.name || "",
+    city: cityName,
     mobileNo: sevak.contact?.primary?.mobileNo || "",
   });
 }

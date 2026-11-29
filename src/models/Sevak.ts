@@ -2,8 +2,9 @@ import mongoose, { Schema } from "mongoose";
 
 const SevakSchema = new Schema(
   {
-    ytkId: { type: String, required: true, unique: true, index: true }, // e.g., YTK2026F001
-    talimBatch: { type: String, required: true, index: true },          // e.g., "2026F"
+    ytkId: { type: String, required: true, unique: true, index: true },
+    talimBatch: { type: String, required: true, index: true },
+    rollNumber: { type: Number, required: true },
     status: {
       type: String,
       enum: ["Not Arrived", "Arrived", "Not Complete"],
@@ -14,45 +15,45 @@ const SevakSchema = new Schema(
       middleName: { type: String, required: true, trim: true },
       lastName: { type: String, required: true, trim: true },
       birthDate: { type: String, required: true },
-      caste: { type: Schema.Types.ObjectId, ref: "MasterItem" },
-      category: { type: Schema.Types.ObjectId, ref: "MasterItem" },
-      bloodGroup: { type: Schema.Types.ObjectId, ref: "MasterItem" },
+      caste: { type: Schema.Types.Mixed },
+      category: { type: Schema.Types.Mixed },
+      bloodGroup: { type: Schema.Types.Mixed },
       gender: { type: String, default: "Male" },
       maritalStatus: { type: String, default: "SINGLE" },
       height: { type: Number },
-      lensNumber: { type: Number, default: 0 },
+      hasGoggles: { type: Boolean, default: false },
       sevakPhotoUrl: { type: String, default: "" },
       latestPhotoUrl: { type: String, default: "" },
     },
     addresses: {
       current: {
         address: { type: String, default: "" },
-        cityVillage: { type: Schema.Types.ObjectId, ref: "MasterItem" },
-        cityArea: { type: Schema.Types.ObjectId, ref: "MasterItem" },
+        cityVillage: { type: String, default: "" }, // Plain string from Location API
+        cityArea: { type: String, default: "" },    // Plain string from Location API
         taluka: { type: String, default: "" },
         district: { type: String, default: "" },
         state: { type: String, default: "" },
         country: { type: String, default: "India" },
         pincode: { type: String, default: "" },
-        kshetra: { type: Schema.Types.ObjectId, ref: "MasterItem" },
+        kshetra: { type: Schema.Types.Mixed },
         santNirdeshak: { type: String, default: "" },
         nirdeshak: { type: String, default: "" },
         mandir: { type: String, default: "" },
       },
       isPermanentSameAsCurrent: { type: Boolean, default: true },
       isTalimSameAsCurrent: { type: Boolean, default: true },
-      talimKshetra: { type: Schema.Types.ObjectId, ref: "MasterItem" },
+      talimKshetra: { type: Schema.Types.Mixed },
       talimSantNirdeshak: { type: String, default: "" },
       talimNirdeshak: { type: String, default: "" },
       talimMandir: { type: String, default: "" },
-      submittedFromKshetra: { type: Schema.Types.ObjectId, ref: "MasterItem" },
+      submittedFromKshetra: { type: Schema.Types.Mixed },
       submittedSantNirdeshak: { type: String, default: "" },
       submittedNirdeshak: { type: String, default: "" },
       submittedMandir: { type: String, default: "" },
     },
     referee: {
       name: { type: String, default: "" },
-      cityVillage: { type: Schema.Types.ObjectId, ref: "MasterItem" },
+      cityVillage: { type: String, default: "" }, // Plain string from Location API
       countryCode: { type: String, default: "+91" },
       mobileNo: { type: String, default: "" },
     },
@@ -80,4 +81,11 @@ const SevakSchema = new Schema(
   { timestamps: true }
 );
 
-export default mongoose.models.Sevak || mongoose.model("Sevak", SevakSchema);
+SevakSchema.index({ talimBatch: 1, rollNumber: 1 }, { unique: true });
+
+// Delete cached model in dev so schema updates apply immediately without stale ObjectId paths
+if (mongoose.models.Sevak) {
+  delete mongoose.models.Sevak;
+}
+
+export default mongoose.model("Sevak", SevakSchema);

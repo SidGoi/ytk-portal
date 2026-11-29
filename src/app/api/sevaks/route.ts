@@ -97,6 +97,12 @@ export async function POST(req: Request) {
     return NextResponse.json(created, { status: 201 });
   } catch (err: any) {
     console.error("POST /api/sevaks error:", err);
+    if (err?.code === 11000) {
+      return NextResponse.json(
+        { error: "A Sevak with this Roll Number or YTK ID already exists in this Talim Batch." },
+        { status: 400 }
+      );
+    }
     return NextResponse.json(
       { error: err?.message || "Failed to save Sevak registration." },
       { status: 500 }

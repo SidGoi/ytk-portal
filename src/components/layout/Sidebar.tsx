@@ -1,4 +1,5 @@
 "use client";
+import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -11,7 +12,9 @@ import {
   Network,
   Database,
   Shield,
+  ChevronLeft,
 } from "lucide-react";
+import { SignOutButton } from "@/components/layout/SignOutButton";
 
 const NAV_ITEMS = [
   { label: "Dashboard", href: "/", icon: LayoutDashboard },
@@ -27,16 +30,46 @@ const NAV_ITEMS = [
 
 export function Sidebar({ role }: { role?: string }) {
   const pathname = usePathname();
+  const [collapsed, setCollapsed] = useState(false);
 
   return (
-    <aside className="w-64 shrink-0 border-r border-slate-200 bg-white flex flex-col justify-between min-h-screen max-h-screen sticky top-0">
-      <div>
-        <div className="h-16 flex items-center gap-3 px-6 border-b border-slate-200">
-          <div className="w-8 h-8 rounded-lg bg-blue-600 text-white font-bold flex items-center justify-center text-sm">
+    <aside
+      className={`${
+        collapsed ? "w-[72px]" : "w-64"
+      } relative shrink-0 border-r border-slate-200 bg-white flex flex-col justify-between min-h-screen max-h-screen sticky top-0 transition-[width] duration-300 ease-in-out`}
+    >
+      {/* Smooth Collapse / Expand Toggle */}
+      <button
+        type="button"
+        onClick={() => setCollapsed((prev) => !prev)}
+        title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+        aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+        className="absolute -right-3 top-5 z-50 w-6 h-6 rounded-full border border-slate-200 bg-white shadow-xs flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-slate-50 transition cursor-pointer"
+      >
+        <ChevronLeft
+          className={`w-3.5 h-3.5 transition-transform duration-300 ${
+            collapsed ? "rotate-180" : "rotate-0"
+          }`}
+        />
+      </button>
+
+      <div className="overflow-hidden">
+        <div
+          className={`h-16 flex items-center border-b border-slate-200 transition-all duration-300 ${
+            collapsed ? "justify-center px-3" : "gap-3 px-6"
+          }`}
+        >
+          <div className="w-8 h-8 shrink-0 rounded-lg bg-blue-600 text-white font-bold flex items-center justify-center text-sm">
             YTK
           </div>
-          <div>
-            <p className="text-sm font-bold text-slate-900 leading-tight">Yuva Talim Kendra</p>
+          <div
+            className={`overflow-hidden transition-all duration-300 whitespace-nowrap ${
+              collapsed ? "w-0 opacity-0" : "w-auto opacity-100"
+            }`}
+          >
+            <p className="text-sm font-bold text-slate-900 leading-tight">
+              Yuva Talim Kendra
+            </p>
             <p className="text-[11px] text-slate-500">Satra Portal 2026</p>
           </div>
         </div>
@@ -44,27 +77,40 @@ export function Sidebar({ role }: { role?: string }) {
         <nav className="p-3 space-y-1">
           {NAV_ITEMS.filter((item) => !item.superAdminOnly || role === "SUPER_ADMIN").map((item) => {
             const Icon = item.icon;
-            const active = pathname === item.href;
+            const active =
+              pathname === item.href ||
+              (item.href === "/sevaks" &&
+                pathname.startsWith("/sevaks/") &&
+                pathname !== "/sevaks/register");
             return (
               <Link
                 key={item.href}
                 href={item.href}
-                className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-medium transition ${
+                title={collapsed ? item.label : undefined}
+                className={`flex items-center rounded-xl text-xs font-medium transition-all duration-200 ${
+                  collapsed ? "justify-center px-2 py-2.5" : "gap-3 px-3 py-2.5"
+                } ${
                   active
                     ? "bg-blue-50 text-blue-700 font-semibold"
                     : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
                 }`}
               >
-                <Icon className={`w-4 h-4 ${active ? "text-blue-600" : "text-slate-400"}`} />
-                {item.label}
+                <Icon
+                  className={`w-4 h-4 shrink-0 ${
+                    active ? "text-blue-600" : "text-slate-400"
+                  }`}
+                />
+                {!collapsed && (
+                  <span className="truncate whitespace-nowrap">{item.label}</span>
+                )}
               </Link>
             );
           })}
         </nav>
       </div>
 
-      <div className="p-4 border-t border-slate-200 text-[11px] text-slate-400">
-        Role: <span className="font-semibold text-slate-600">{role || "ADMIN"}</span>
+      <div className="p-3 border-t border-slate-200">
+        <SignOutButton collapsed={collapsed} />
       </div>
     </aside>
   );

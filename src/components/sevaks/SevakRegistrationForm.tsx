@@ -1,0 +1,4676 @@
+"use client";
+
+import { useState, useEffect, useMemo, useRef } from "react";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import { useBatch } from "@/context/BatchContext";
+import { SmartDropdown } from "@/components/ui/SmartDropdown";
+import { GujaratiInput } from "@/components/ui/GujaratiInput";
+import { FileUploader } from "@/components/ui/FileUploader";
+import { PhoneInput, COUNTRY_RULES } from "@/components/ui/PhoneInput";
+import { CalendarPicker } from "@/components/ui/CalendarPicker";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Plus,
+  Trash2,
+  Check,
+  ArrowRight,
+  ArrowLeft,
+  Search,
+  Loader2,
+  ChevronDown,
+  Save,
+} from "lucide-react";
+
+const STEPS = [
+  "1. Personal",
+  "2. Education/Employment",
+  "3. Family",
+  "4. Contact",
+  "5. Satsang",
+  "6. Other",
+];
+
+const MONTHS = [
+  { val: "01", label: "January" },
+  { val: "02", label: "February" },
+  { val: "03", label: "March" },
+  { val: "04", label: "April" },
+  { val: "05", label: "May" },
+  { val: "06", label: "June" },
+  { val: "07", label: "July" },
+  { val: "08", label: "August" },
+  { val: "09", label: "September" },
+  { val: "10", label: "October" },
+  { val: "11", label: "November" },
+  { val: "12", label: "December" },
+];
+
+const CURRENT_YEAR = new Date().getFullYear();
+const DOB_YEARS = Array.from({ length: 85 }, (_, i) =>
+  String(CURRENT_YEAR - 5 - i)
+);
+const EXP_YEARS = Array.from({ length: 45 }, (_, i) =>
+  String(CURRENT_YEAR - i)
+);
+
+const DEFAULT_DEGREES = [
+  "10th (SSC)",
+  "12th (HSC)",
+  "Diploma",
+  "B.A. (Bachelor of Arts)",
+  "B.Com (Bachelor of Commerce)",
+  "B.Sc (Bachelor of Science)",
+  "B.Sc IT (Information Technology)",
+  "BCA (Bachelor of Computer Applications)",
+  "BBA (Bachelor of Business Administration)",
+  "B.E. / B.Tech (Engineering)",
+  "B.Pharm (Bachelor of Pharmacy)",
+  "B.Arch (Bachelor of Architecture)",
+  "LLB (Bachelor of Laws)",
+  "MBBS",
+  "BAMS / BHMS",
+  "M.A. (Master of Arts)",
+  "M.Com (Master of Commerce)",
+  "M.Sc (Master of Science)",
+  "M.Sc IT (Information Technology)",
+  "MCA (Master of Computer Applications)",
+  "MBA (Master of Business Administration)",
+  "M.E. / M.Tech (Master of Engineering)",
+  "M.Pharm (Master of Pharmacy)",
+  "CA (Chartered Accountant)",
+  "CS (Company Secretary)",
+  "Ph.D. (Doctorate)",
+];
+
+const DEFAULT_SPECIALIZATIONS: Record<string, string[]> = {
+  "B.E. / B.Tech (Engineering)": [
+    "Computer Engineering",
+    "Information Technology",
+    "Mechanical Engineering",
+    "Civil Engineering",
+    "Electrical Engineering",
+    "Electronics & Communication",
+    "Chemical Engineering",
+    "AI & Data Science",
+  ],
+  "M.E. / M.Tech (Master of Engineering)": [
+    "Computer Science",
+    "Structural Engineering",
+    "VLSI & Embedded Systems",
+    "Thermal Engineering",
+    "Power Systems",
+  ],
+  "B.Sc IT (Information Technology)": [
+    "Cloud & Application Development",
+    "Software Development",
+    "Cyber Security",
+    "Data Science",
+  ],
+  "M.Sc IT (Information Technology)": [
+    "Cloud & Application Development",
+    "Full Stack Web & Mobile",
+    "Artificial Intelligence",
+    "Network Security",
+  ],
+  "MBA (Master of Business Administration)": [
+    "Finance",
+    "Marketing",
+    "Human Resources (HR)",
+    "Operations & Supply Chain",
+    "Information Technology",
+    "International Business",
+  ],
+  "BBA (Bachelor of Business Administration)": [
+    "General Management",
+    "Finance",
+    "Marketing",
+    "Entrepreneurship",
+  ],
+  "B.Com (Bachelor of Commerce)": [
+    "Accounting & Finance",
+    "Banking & Insurance",
+    "Taxation",
+    "Auditing",
+  ],
+  "M.Com (Master of Commerce)": [
+    "Accounting & Finance",
+    "Business Management",
+    "Taxation",
+  ],
+  "B.Sc (Bachelor of Science)": [
+    "Computer Science",
+    "Mathematics",
+    "Physics",
+    "Chemistry",
+    "Microbiology",
+    "Biotechnology",
+  ],
+  "M.Sc (Master of Science)": [
+    "Computer Science",
+    "Organic Chemistry",
+    "Physics",
+    "Mathematics",
+    "Biotechnology",
+  ],
+  Diploma: [
+    "Computer Engineering",
+    "Information Technology",
+    "Mechanical Engineering",
+    "Civil Engineering",
+    "Electrical Engineering",
+  ],
+};
+
+const DEFAULT_RELATIONSHIPS = [
+  "Father",
+  "Mother",
+  "Brother",
+  "Sister",
+  "Wife",
+  "Son",
+  "Daughter",
+  "Grandfather",
+  "Grandmother",
+  "Uncle",
+  "Aunt",
+  "Cousin",
+];
+
+const sanitizeName = (val: string) => val.replace(/[0-9]/g, "");
+
+interface ApiAreaOption {
+  name: string;
+  pincode: string;
+  taluka: string;
+  district: string;
+  state: string;
+  country?: string;
+}
+
+// Fast 3-dropdown Date of Birth picker (Day / Month / Year)
+function FastDobPicker({
+  label = "Birth Date",
+  required = false,
+  colSpanClass = "md:col-span-2",
+  value,
+  onChange,
+}: {
+  label?: string;
+  required?: boolean;
+  colSpanClass?: string;
+  value: string;
+  onChange: (isoDate: string) => void;
+}) {
+  const [initY = "", initM = "", initD = ""] = (value || "").split("-");
+  const [year, setYear] = useState(initY);
+  const [month, setMonth] = useState(initM);
+  const [day, setDay] = useState(initD);
+
+  useEffect(() => {
+    if (value) {
+      const [y = "", m = "", d = ""] = value.split("-");
+      setYear(y);
+      setMonth(m);
+      setDay(d);
+    } else {
+      setYear("");
+      setMonth("");
+      setDay("");
+    }
+  }, [value]);
+
+  const daysInMonth = useMemo(() => {
+    if (!year || !month) return 31;
+    return new Date(Number(year), Number(month), 0).getDate();
+  }, [year, month]);
+
+  const updateParts = (nextD: string, nextM: string, nextY: string) => {
+    setDay(nextD);
+    setMonth(nextM);
+    setYear(nextY);
+    if (nextY && nextM && nextD) {
+      const maxD = new Date(Number(nextY), Number(nextM), 0).getDate();
+      const clampedD = String(Math.min(Number(nextD), maxD)).padStart(2, "0");
+      onChange(`${nextY}-${nextM}-${clampedD}`);
+    } else {
+      onChange("");
+    }
+  };
+
+  const age = useMemo(() => {
+    if (!year || !month || !day) return null;
+    const dob = new Date(`${year}-${month}-${day}`);
+    if (isNaN(dob.getTime())) return null;
+    const diff = Date.now() - dob.getTime();
+    return Math.floor(diff / (365.25 * 24 * 60 * 60 * 1000));
+  }, [year, month, day]);
+
+  return (
+    <div className={`space-y-1.5 ${colSpanClass}`}>
+      <div className="flex items-center justify-between">
+        <label className="block text-xs font-medium text-slate-700">
+          {label} {required && "*"}
+        </label>
+        {age !== null && age >= 0 && (
+          <span className="text-[11px] font-medium text-blue-600">
+            Age: {age} yrs
+          </span>
+        )}
+      </div>
+      <div className="grid grid-cols-3 gap-1.5">
+        <select
+          value={day}
+          onChange={(e) => updateParts(e.target.value, month, year)}
+          className="h-10 rounded-lg border border-slate-300 bg-white px-2 text-xs sm:text-sm text-slate-800 cursor-pointer"
+        >
+          <option value="">Day</option>
+          {Array.from({ length: daysInMonth }, (_, i) => {
+            const dStr = String(i + 1).padStart(2, "0");
+            return (
+              <option key={dStr} value={dStr}>
+                {i + 1}
+              </option>
+            );
+          })}
+        </select>
+
+        <select
+          value={month}
+          onChange={(e) => updateParts(day, e.target.value, year)}
+          className="h-10 rounded-lg border border-slate-300 bg-white px-2 text-xs sm:text-sm text-slate-800 cursor-pointer"
+        >
+          <option value="">Month</option>
+          {MONTHS.map((m) => (
+            <option key={m.val} value={m.val}>
+              {m.label.slice(0, 3)}
+            </option>
+          ))}
+        </select>
+
+        <select
+          value={year}
+          onChange={(e) => updateParts(day, month, e.target.value)}
+          className="h-10 rounded-lg border border-slate-300 bg-white px-2 text-xs sm:text-sm text-slate-800 cursor-pointer"
+        >
+          <option value="">Year</option>
+          {DOB_YEARS.map((y) => (
+            <option key={y} value={y}>
+              {y}
+            </option>
+          ))}
+        </select>
+      </div>
+    </div>
+  );
+}
+
+// Searchable Dropdown for API Data (Locations, Degrees, Specializations, Relationships)
+function SearchableOptionSelect({
+  label,
+  placeholder,
+  options,
+  value,
+  loading = false,
+  disabled = false,
+  allowCustom = true,
+  onChange,
+}: {
+  label: string;
+  placeholder: string;
+  options: string[];
+  value: string;
+  loading?: boolean;
+  disabled?: boolean;
+  allowCustom?: boolean;
+  onChange: (val: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+        setQuery("");
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpen(false);
+        setQuery("");
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [open]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return options.slice(0, 100);
+    return options.filter((o) => o.toLowerCase().includes(q)).slice(0, 100);
+  }, [options, query]);
+
+  return (
+    <div ref={containerRef} className="space-y-1.5 relative min-w-0">
+      <label className="flex items-center justify-between text-xs font-medium text-slate-700">
+        <span className="truncate">{label}</span>
+        {loading && (
+          <span className="text-[10px] text-blue-600 font-medium shrink-0">
+            Loading...
+          </span>
+        )}
+      </label>
+
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => setOpen((prev) => !prev)}
+        className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-left text-sm flex items-center justify-between gap-2 cursor-pointer disabled:bg-slate-100 disabled:cursor-not-allowed"
+      >
+        <span
+          className={value ? "text-slate-900 truncate" : "text-slate-400 truncate"}
+        >
+          {value || placeholder}
+        </span>
+        <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+      </button>
+
+      {open && !disabled && (
+        <div className="absolute z-50 mt-1 w-full min-w-[210px] rounded-xl border border-slate-200 bg-white shadow-xl p-2 space-y-1.5">
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+            <input
+              type="text"
+              autoFocus
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={`Search ${label}...`}
+              className="w-full rounded-lg border border-slate-200 bg-slate-50 pl-8 pr-2.5 py-1.5 text-xs focus:bg-white focus:border-blue-500 outline-none"
+            />
+          </div>
+
+          <div className="max-h-48 overflow-y-auto divide-y divide-slate-50">
+            {filtered.length === 0 ? (
+              <div className="p-2 text-xs text-slate-500 space-y-1.5">
+                <p>No match found.</p>
+                {allowCustom && query.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onChange(query.trim());
+                      setOpen(false);
+                      setQuery("");
+                    }}
+                    className="w-full text-left font-medium text-blue-600 hover:underline cursor-pointer"
+                  >
+                    + Use “{query.trim()}”
+                  </button>
+                )}
+              </div>
+            ) : (
+              filtered.map((opt) => (
+                <button
+                  key={opt}
+                  type="button"
+                  onClick={() => {
+                    onChange(opt);
+                    setOpen(false);
+                    setQuery("");
+                  }}
+                  className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs hover:bg-blue-50 cursor-pointer flex items-center justify-between ${
+                    value === opt
+                      ? "bg-blue-50/70 font-medium text-blue-700"
+                      : "text-slate-700"
+                  }`}
+                >
+                  <span className="truncate">{opt}</span>
+                  {value === opt && (
+                    <Check className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                  )}
+                </button>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const createInitialFormState = (defaultBatch = "") => ({
+  talimBatch: defaultBatch,
+  rollNumber: "",
+  status: "Not Arrived",
+  personal: {
+    firstName: "",
+    middleName: "",
+    lastName: "",
+    birthDate: "",
+    caste: "",
+    category: "",
+    bloodGroup: "",
+    gender: "Male",
+    maritalStatus: "SINGLE",
+    height: "",
+    hasGoggles: false,
+    sevakPhotoUrl: "",
+    latestPhotoUrl: "",
+  },
+  addresses: {
+    current: {
+      address: "",
+      cityVillage: "",
+      cityArea: "",
+      taluka: "",
+      district: "",
+      state: "Gujarat",
+      country: "India",
+      pincode: "",
+      kshetra: "",
+      santNirdeshak: "",
+      nirdeshak: "",
+      mandir: "",
+    },
+    isPermanentSameAsCurrent: true,
+    isTalimSameAsCurrent: true,
+    talimKshetra: "",
+    talimSantNirdeshak: "",
+    talimNirdeshak: "",
+    talimMandir: "",
+    submittedFromKshetra: "",
+    submittedSantNirdeshak: "",
+    submittedNirdeshak: "",
+    submittedMandir: "",
+  },
+  referee: { name: "", cityVillage: "", countryCode: "+91", mobileNo: "" },
+  inspiredBy: {
+    ytkSevak: {
+      selected: false,
+      lookupMode: "YTK ID",
+      ytkId: "",
+      name: "",
+      city: "",
+      mobileNo: "",
+    },
+    sant: { selected: false, santName: "" },
+    bapa: { selected: false, interactions: [] },
+    other: { selected: false, note: "" },
+  },
+  educations: [],
+  employments: [],
+  familyMembers: [],
+  contact: {
+    primary: { countryCode: "+91", mobileNo: "", email: "", whatsapp: "" },
+    secondary: { countryCode: "+91", mobileNo: "", email: "", whatsapp: "" },
+  },
+  satsang: {
+    bapsId: "",
+    satsangiSince: "",
+    hasChhatralaya: false,
+    chhatralayas: [],
+    hasVidyamandir: false,
+    vidyamandirs: [],
+    registeredKaryakar: [],
+    swayamsevak: [],
+    utsavSeva: [],
+  },
+  other: {
+    talents: [],
+    achievements: [],
+    preferredLanguage: "",
+    languageProficiency: [],
+  },
+});
+
+const toIdString = (val: any): string => {
+  if (!val) return "";
+  if (typeof val === "object") return String(val._id || val.name || "");
+  return String(val);
+};
+
+const toNameString = (val: any): string => {
+  if (!val) return "";
+  if (typeof val === "object") return String(val.name || val._id || "");
+  return String(val);
+};
+
+const normalizeFormData = (raw: any, defaultBatch = "") => {
+  const base = createInitialFormState(defaultBatch);
+  if (!raw) return base;
+
+  return {
+    ...base,
+    talimBatch: raw.talimBatch || defaultBatch,
+    rollNumber:
+      raw.rollNumber !== undefined && raw.rollNumber !== null
+        ? String(raw.rollNumber)
+        : raw.rollNo !== undefined && raw.rollNo !== null
+        ? String(raw.rollNo)
+        : "",
+    status: raw.status || "Not Arrived",
+    personal: {
+      ...base.personal,
+      ...raw.personal,
+      firstName: raw.personal?.firstName || "",
+      middleName: raw.personal?.middleName || "",
+      lastName: raw.personal?.lastName || "",
+      birthDate: raw.personal?.birthDate || "",
+      caste: toIdString(raw.personal?.caste),
+      category: toIdString(raw.personal?.category),
+      bloodGroup: toIdString(raw.personal?.bloodGroup),
+      gender: raw.personal?.gender || "Male",
+      maritalStatus: raw.personal?.maritalStatus || "SINGLE",
+      height:
+        raw.personal?.height !== undefined && raw.personal?.height !== null
+          ? String(raw.personal.height)
+          : "",
+      hasGoggles: Boolean(raw.personal?.hasGoggles),
+      sevakPhotoUrl: raw.personal?.sevakPhotoUrl || "",
+      latestPhotoUrl: raw.personal?.latestPhotoUrl || "",
+    },
+    addresses: {
+      ...base.addresses,
+      ...raw.addresses,
+      current: {
+        ...base.addresses.current,
+        ...raw.addresses?.current,
+        address: raw.addresses?.current?.address || "",
+        cityVillage: toNameString(raw.addresses?.current?.cityVillage),
+        cityArea: toNameString(raw.addresses?.current?.cityArea),
+        taluka: raw.addresses?.current?.taluka || "",
+        district: raw.addresses?.current?.district || "",
+        state: raw.addresses?.current?.state || "",
+        country: raw.addresses?.current?.country || "India",
+        pincode: raw.addresses?.current?.pincode || "",
+        kshetra: toIdString(raw.addresses?.current?.kshetra),
+        santNirdeshak: raw.addresses?.current?.santNirdeshak || "",
+        nirdeshak: raw.addresses?.current?.nirdeshak || "",
+        mandir: raw.addresses?.current?.mandir || "",
+      },
+      isPermanentSameAsCurrent:
+        raw.addresses?.isPermanentSameAsCurrent ?? true,
+      isTalimSameAsCurrent: raw.addresses?.isTalimSameAsCurrent ?? true,
+      talimKshetra: toIdString(raw.addresses?.talimKshetra),
+      talimSantNirdeshak: raw.addresses?.talimSantNirdeshak || "",
+      talimNirdeshak: raw.addresses?.talimNirdeshak || "",
+      talimMandir: raw.addresses?.talimMandir || "",
+      submittedFromKshetra: toIdString(raw.addresses?.submittedFromKshetra),
+      submittedSantNirdeshak: raw.addresses?.submittedSantNirdeshak || "",
+      submittedNirdeshak: raw.addresses?.submittedNirdeshak || "",
+      submittedMandir: raw.addresses?.submittedMandir || "",
+    },
+    referee: {
+      ...base.referee,
+      ...raw.referee,
+      name: raw.referee?.name || "",
+      cityVillage: toNameString(raw.referee?.cityVillage),
+      countryCode: raw.referee?.countryCode || "+91",
+      mobileNo: raw.referee?.mobileNo || "",
+    },
+    inspiredBy: {
+      ytkSevak: {
+        ...base.inspiredBy.ytkSevak,
+        ...raw.inspiredBy?.ytkSevak,
+        selected: Boolean(raw.inspiredBy?.ytkSevak?.selected),
+        lookupMode: raw.inspiredBy?.ytkSevak?.lookupMode || "YTK ID",
+        ytkId: raw.inspiredBy?.ytkSevak?.ytkId || "",
+        name: raw.inspiredBy?.ytkSevak?.name || "",
+        city: raw.inspiredBy?.ytkSevak?.city || "",
+        mobileNo: raw.inspiredBy?.ytkSevak?.mobileNo || "",
+      },
+      sant: {
+        selected: Boolean(raw.inspiredBy?.sant?.selected),
+        santName: raw.inspiredBy?.sant?.santName || "",
+      },
+      bapa: {
+        selected: Boolean(raw.inspiredBy?.bapa?.selected),
+        interactions: Array.isArray(raw.inspiredBy?.bapa?.interactions)
+          ? raw.inspiredBy.bapa.interactions.map((i: any) => ({
+              type: i.type || "",
+              fileUrl: i.fileUrl || "",
+              note: i.note || "",
+            }))
+          : [],
+      },
+      other: {
+        selected: Boolean(raw.inspiredBy?.other?.selected),
+        note: raw.inspiredBy?.other?.note || "",
+      },
+    },
+    educations: Array.isArray(raw.educations)
+      ? raw.educations.map((e: any) => ({
+          degree: e.degree || "",
+          specialization: e.specialization || "",
+          passoutYear: e.passoutYear ? String(e.passoutYear) : "",
+          remark: e.remark || "",
+        }))
+      : [],
+    employments: Array.isArray(raw.employments)
+      ? raw.employments.map((e: any) => ({
+          companyName: e.companyName || "",
+          jobRole: e.jobRole || "",
+          fromYear: e.fromYear ? String(e.fromYear) : "",
+          toYear: e.toYear ? String(e.toYear) : "",
+          specialization: toIdString(e.specialization),
+          remark: e.remark || "",
+        }))
+      : [],
+    familyMembers: Array.isArray(raw.familyMembers)
+      ? raw.familyMembers.map((f: any) => ({
+          satsangStatus: f.satsangStatus || "Satsangi",
+          relationship: toNameString(f.relationship),
+          name: f.name || "",
+          countryCode: f.countryCode || "+91",
+          mobileNo: f.mobileNo || "",
+          email: f.email || "",
+          birthDate: f.birthDate || "",
+          occupation: f.occupation || "Job",
+          industryType: f.industryType || "",
+          companyName: f.companyName || "",
+          businessType: f.businessType || "",
+          details: f.details || "",
+        }))
+      : [],
+    contact: {
+      primary: {
+        countryCode: raw.contact?.primary?.countryCode || "+91",
+        mobileNo: raw.contact?.primary?.mobileNo || "",
+        email: raw.contact?.primary?.email || "",
+        whatsapp: raw.contact?.primary?.whatsapp || "",
+      },
+      secondary: {
+        countryCode: raw.contact?.secondary?.countryCode || "+91",
+        mobileNo: raw.contact?.secondary?.mobileNo || "",
+        email: raw.contact?.secondary?.email || "",
+        whatsapp: raw.contact?.secondary?.whatsapp || "",
+      },
+    },
+    satsang: {
+      bapsId: raw.satsang?.bapsId || "",
+      satsangiSince:
+        raw.satsang?.satsangiSince !== undefined &&
+        raw.satsang?.satsangiSince !== null
+          ? String(raw.satsang.satsangiSince)
+          : "",
+      hasChhatralaya: Boolean(raw.satsang?.hasChhatralaya),
+      chhatralayas: Array.isArray(raw.satsang?.chhatralayas)
+        ? raw.satsang.chhatralayas.map((c: any) => ({
+            name: toIdString(c.name),
+            from: c.from ? String(c.from) : "",
+            to: c.to ? String(c.to) : "",
+          }))
+        : [],
+      hasVidyamandir: Boolean(raw.satsang?.hasVidyamandir),
+      vidyamandirs: Array.isArray(raw.satsang?.vidyamandirs)
+        ? raw.satsang.vidyamandirs.map((v: any) => ({
+            name: toIdString(v.name),
+            from: v.from ? String(v.from) : "",
+            to: v.to ? String(v.to) : "",
+          }))
+        : [],
+      registeredKaryakar: Array.isArray(raw.satsang?.registeredKaryakar)
+        ? raw.satsang.registeredKaryakar.map((rk: any) => ({
+            activity: toIdString(rk.activity),
+            designation: toIdString(rk.designation),
+            details: rk.details || "",
+          }))
+        : [],
+      swayamsevak: Array.isArray(raw.satsang?.swayamsevak)
+        ? raw.satsang.swayamsevak
+        : [],
+      utsavSeva: Array.isArray(raw.satsang?.utsavSeva)
+        ? raw.satsang.utsavSeva.map((u: any) => ({
+            utsavName: u.utsavName || "",
+            department: u.department || "",
+            roleType: u.roleType || "Swayam Sevak",
+            skillDetails: u.skillDetails || "",
+            santName: u.santName || "",
+            days: u.days ? String(u.days) : "",
+          }))
+        : [],
+    },
+    other: {
+      talents: Array.isArray(raw.other?.talents)
+        ? raw.other.talents.map((t: any) => ({
+            talent: t.talent || "",
+            grade: t.grade || "",
+            detail: t.detail || "",
+            experience: t.experience || "",
+          }))
+        : [],
+      achievements: Array.isArray(raw.other?.achievements)
+        ? raw.other.achievements.map((a: any) => ({
+            category: toIdString(a.category),
+            otherAchievement: a.otherAchievement || "",
+            remarks: a.remarks || "",
+          }))
+        : [],
+      preferredLanguage: toIdString(raw.other?.preferredLanguage),
+      languageProficiency: Array.isArray(raw.other?.languageProficiency)
+        ? raw.other.languageProficiency.map((l: any) => ({
+            language: toIdString(l.language),
+            listening: l.listening || "Good",
+            reading: l.reading || "Good",
+            speaking: l.speaking || "Good",
+            writing: l.writing || "Good",
+          }))
+        : [],
+    },
+  };
+};
+
+const serializeFormForCompare = (val: any): string => {
+  const normalizeNode = (node: any): any => {
+    if (node instanceof File) {
+      return `__FILE__:${node.name}:${node.size}:${node.lastModified}`;
+    }
+    if (node === null || node === undefined) return "";
+    if (Array.isArray(node)) return node.map(normalizeNode);
+    if (typeof node === "object") {
+      const sorted: Record<string, any> = {};
+      for (const k of Object.keys(node).sort()) {
+        sorted[k] = normalizeNode(node[k]);
+      }
+      return sorted;
+    }
+    return node;
+  };
+  return JSON.stringify(normalizeNode(val));
+};
+
+export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
+  const isEditMode = Boolean(initialData?._id);
+  const router = useRouter();
+  const { batches, selectedBatch } = useBatch();
+  const [batchOptions, setBatchOptions] = useState<string[]>(() =>
+    batches.map((b) => b.code)
+  );
+
+  const [step, setStep] = useState(0);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitStatus, setSubmitStatus] = useState<string>("");
+  const [savedSevakId, setSavedSevakId] = useState<string | null>(
+    initialData?._id || null
+  );
+  const [showEditConfirm, setShowEditConfirm] = useState(false);
+
+  // Authenticated Location API State (Country -> State -> City -> Area -> Auto Pincode/Taluka/District)
+  const [apiCountries, setApiCountries] = useState<
+    { name: string; iso2: string }[]
+  >([]);
+  const [countriesLoading, setCountriesLoading] = useState(false);
+  const [selectedCountryIso, setSelectedCountryIso] = useState<string>("IN");
+
+  const [apiStates, setApiStates] = useState<{ name: string; iso2: string }[]>(
+    []
+  );
+  const [statesLoading, setStatesLoading] = useState(false);
+
+  const [apiCities, setApiCities] = useState<string[]>([]);
+  const [citiesLoading, setCitiesLoading] = useState(false);
+
+  const [apiAreas, setApiAreas] = useState<ApiAreaOption[]>([]);
+  const [areasLoading, setAreasLoading] = useState(false);
+  const [pincodeLoading, setPincodeLoading] = useState(false);
+
+  // API-fetched Degrees & Specializations (keyed by degree name to avoid index shift bugs)
+  const [apiDegrees, setApiDegrees] = useState<string[]>(DEFAULT_DEGREES);
+  const [degreesLoading, setDegreesLoading] = useState(false);
+  const [apiSpecializations, setApiSpecializations] = useState<
+    Record<string, string[]>
+  >({});
+
+  // Master data cache
+  const [masters, setMasters] = useState<Record<string, any[]>>({});
+  const [lookupQuery, setLookupQuery] = useState("");
+
+  // Complete 6-Step Form State
+  const [form, setForm] = useState<any>(() =>
+    normalizeFormData(
+      initialData,
+      initialData?.talimBatch || batches[0]?.code || selectedBatch || ""
+    )
+  );
+  const [initialSnapshot, setInitialSnapshot] = useState<string>(() =>
+    initialData?._id
+      ? serializeFormForCompare(
+          normalizeFormData(
+            initialData,
+            initialData?.talimBatch || batches[0]?.code || selectedBatch || ""
+          )
+        )
+      : ""
+  );
+  const hasChanges = isEditMode
+    ? serializeFormForCompare(form) !== initialSnapshot
+    : true;
+  const hydratedEditRef = useRef(false);
+
+  // Always default to Latest Batch from BatchStore (/api/batches)
+  useEffect(() => {
+    if (batches.length > 0) {
+      const codes = batches.map((b) => b.code);
+      setBatchOptions(codes);
+      const latestCode = codes[0];
+      setForm((prev: any) => ({
+        ...prev,
+        talimBatch: prev.talimBatch || latestCode || selectedBatch || "",
+      }));
+    } else {
+      fetch("/api/batches")
+        .then((r) => r.json())
+        .then((data) => {
+          const codes = Array.isArray(data?.items)
+            ? data.items.map((b: any) => String(b.code))
+            : [];
+          setBatchOptions(codes);
+          const latestCode = data?.latestBatch || codes[0] || "";
+          if (latestCode) {
+            setForm((prev: any) => ({
+              ...prev,
+              talimBatch: prev.talimBatch || latestCode,
+            }));
+          }
+        })
+        .catch(() => {});
+    }
+  }, [batches, selectedBatch]);
+
+  // Fetch Degrees from Free Open API (Datamuse Academic/Degree Topics) merged with Indian Degrees
+  useEffect(() => {
+    setDegreesLoading(true);
+    fetch("https://api.datamuse.com/words?ml=bachelor+master+degree+diploma&topics=education,university&max=60")
+      .then((r) => r.json())
+      .then((words) => {
+        if (Array.isArray(words)) {
+          const fetched = words
+            .map((w: any) =>
+              String(w.word || "")
+                .split(" ")
+                .map((p) => (p ? p[0].toUpperCase() + p.slice(1) : ""))
+                .join(" ")
+            )
+            .filter((w) => w.length > 2);
+          setApiDegrees(
+            Array.from(new Set([...DEFAULT_DEGREES, ...fetched]))
+          );
+        }
+      })
+      .catch(() => {})
+      .finally(() => setDegreesLoading(false));
+  }, []);
+
+  // Load Countries, Indian States & default Gujarat ("GJ") Cities via /api/locations
+  useEffect(() => {
+    setCountriesLoading(true);
+    fetch("/api/locations?mode=countries")
+      .then((r) => r.json())
+      .then((data) => {
+        if (Array.isArray(data?.countries)) {
+          setApiCountries(data.countries);
+        }
+      })
+      .catch(() => {})
+      .finally(() => setCountriesLoading(false));
+
+    setStatesLoading(true);
+    fetch("/api/locations?mode=states&countryIso=IN")
+      .then((r) => r.json())
+      .then((data) => {
+        if (Array.isArray(data?.states)) {
+          setApiStates(data.states);
+        }
+      })
+      .catch(() => {})
+      .finally(() => setStatesLoading(false));
+
+    setCitiesLoading(true);
+    fetch("/api/locations?mode=cities&countryIso=IN&stateIso=GJ")
+      .then((r) => r.json())
+      .then((data) => {
+        if (Array.isArray(data?.cities)) {
+          setApiCities(data.cities);
+        }
+      })
+      .catch(() => {})
+      .finally(() => setCitiesLoading(false));
+  }, []);
+
+  // Hydrate location & degree dropdown options in Edit mode without overwriting saved values
+  useEffect(() => {
+    if (!isEditMode || hydratedEditRef.current || apiCountries.length === 0) {
+      return;
+    }
+    hydratedEditRef.current = true;
+
+    const existingEducations = Array.isArray(initialData?.educations)
+      ? initialData.educations
+      : [];
+    if (existingEducations.length > 0) {
+      const presetMap: Record<string, string[]> = {};
+      for (const edu of existingEducations) {
+        if (edu?.degree && DEFAULT_SPECIALIZATIONS[edu.degree]) {
+          presetMap[edu.degree] = DEFAULT_SPECIALIZATIONS[edu.degree];
+        }
+      }
+      if (Object.keys(presetMap).length > 0) {
+        setApiSpecializations((prev) => ({ ...presetMap, ...prev }));
+      }
+    }
+
+    const savedCountry = String(initialData?.addresses?.current?.country || "India");
+    const savedState = String(initialData?.addresses?.current?.state || "");
+    const savedCity = String(initialData?.addresses?.current?.cityVillage || "");
+
+    const matchedCountry = apiCountries.find(
+      (c) => c.name.toLowerCase() === savedCountry.toLowerCase()
+    );
+    const countryIso = matchedCountry?.iso2 || "IN";
+
+    const hydrateLocations = async () => {
+      try {
+        const statesRes = await fetch(
+          `/api/locations?mode=states&countryIso=${countryIso}`
+        ).then((r) => r.json());
+        setSelectedCountryIso(countryIso);
+        const statesList: { name: string; iso2: string }[] = Array.isArray(
+          statesRes?.states
+        )
+          ? statesRes.states
+          : [];
+        if (statesList.length > 0) setApiStates(statesList);
+
+        if (savedState) {
+          const matchedState = statesList.find(
+            (s) => s.name.toLowerCase() === savedState.toLowerCase()
+          );
+          if (matchedState?.iso2) {
+            const citiesRes = await fetch(
+              `/api/locations?mode=cities&countryIso=${countryIso}&stateIso=${matchedState.iso2}`
+            ).then((r) => r.json());
+            if (Array.isArray(citiesRes?.cities)) {
+              setApiCities(citiesRes.cities);
+            }
+          }
+        }
+
+        if (countryIso === "IN" && savedCity) {
+          const areasRes = await fetch(
+            `/api/locations?mode=areas&city=${encodeURIComponent(savedCity)}`
+          ).then((r) => r.json());
+          if (Array.isArray(areasRes?.areas)) {
+            setApiAreas(areasRes.areas);
+          }
+        }
+      } catch {
+        // Keep saved values editable manually
+      }
+    };
+
+    hydrateLocations();
+  }, [isEditMode, initialData, apiCountries]);
+
+  // Load initial master lists
+  useEffect(() => {
+    const categories = [
+      "CASTE",
+      "CATEGORY",
+      "BLOOD_GROUP",
+      "KSHETRA",
+      "EMPLOYMENT_SPECIALIZATION",
+      "RELATIONSHIP",
+      "CHHATRALAYA",
+      "VIDYAMANDIR",
+      "KARYAKAR_ACTIVITY",
+      "DESIGNATION",
+      "ACHIEVEMENT",
+      "PREFERRED_LANGUAGE",
+      "LANGUAGE",
+    ];
+    Promise.all(
+      categories.map((cat) =>
+        fetch(`/api/masters/${cat}`)
+          .then((r) => r.json())
+          .then((data) => [cat, Array.isArray(data) ? data : []])
+      )
+    ).then((entries) => setMasters(Object.fromEntries(entries)));
+  }, []);
+
+  const appendMaster = (cat: string, item: any) => {
+    setMasters((prev) => ({ ...prev, [cat]: [...(prev[cat] || []), item] }));
+  };
+
+  // Merge Master Relationships with Default Family Relationships
+  const relationshipOptions = useMemo(() => {
+    const fromMasters = (masters.RELATIONSHIP || []).map((r: any) => r.name);
+    return Array.from(new Set([...DEFAULT_RELATIONSHIPS, ...fromMasters]));
+  }, [masters.RELATIONSHIP]);
+
+  // 1. Country -> Load States from CountryStateCity API
+  const handleApiCountrySelect = async (countryName: string) => {
+    const found = apiCountries.find(
+      (c) => c.name.toLowerCase() === countryName.toLowerCase()
+    );
+    const iso2 = found?.iso2 || "";
+    setSelectedCountryIso(iso2);
+
+    setForm((prev: any) => ({
+      ...prev,
+      addresses: {
+        ...prev.addresses,
+        current: {
+          ...prev.addresses.current,
+          country: countryName,
+          state: "",
+          cityVillage: "",
+          cityArea: "",
+          pincode: "",
+          taluka: "",
+          district: "",
+        },
+      },
+    }));
+    setApiStates([]);
+    setApiCities([]);
+    setApiAreas([]);
+
+    if (!iso2) return;
+    setStatesLoading(true);
+    try {
+      const res = await fetch(`/api/locations?mode=states&countryIso=${iso2}`);
+      const data = await res.json();
+      setApiStates(Array.isArray(data?.states) ? data.states : []);
+    } catch {
+      setApiStates([]);
+    } finally {
+      setStatesLoading(false);
+    }
+  };
+
+  // 2. State -> Load Cities from CountryStateCity API
+  const handleApiStateSelect = async (stateName: string) => {
+    const found = apiStates.find(
+      (s) => s.name.toLowerCase() === stateName.toLowerCase()
+    );
+    const iso2 = found?.iso2 || "";
+
+    setForm((prev: any) => ({
+      ...prev,
+      addresses: {
+        ...prev.addresses,
+        current: {
+          ...prev.addresses.current,
+          state: stateName,
+          cityVillage: "",
+          cityArea: "",
+          pincode: "",
+          taluka: "",
+          district: "",
+        },
+      },
+    }));
+    setApiAreas([]);
+
+    if (!iso2 || !selectedCountryIso) return;
+    setCitiesLoading(true);
+    try {
+      const res = await fetch(
+        `/api/locations?mode=cities&countryIso=${selectedCountryIso}&stateIso=${iso2}`
+      );
+      const data = await res.json();
+      setApiCities(Array.isArray(data?.cities) ? data.cities : []);
+    } catch {
+      setApiCities([]);
+    } finally {
+      setCitiesLoading(false);
+    }
+  };
+
+  // 3. City -> Load Areas & Pincodes from India Post API (when in India)
+  const handleApiCitySelect = async (cityName: string) => {
+    setForm((prev: any) => ({
+      ...prev,
+      addresses: {
+        ...prev.addresses,
+        current: {
+          ...prev.addresses.current,
+          cityVillage: cityName,
+          cityArea: "",
+          pincode: "",
+          taluka: cityName,
+          district: "",
+        },
+      },
+    }));
+
+    if (!cityName || selectedCountryIso !== "IN") {
+      setApiAreas([]);
+      return;
+    }
+
+    setAreasLoading(true);
+    try {
+      const res = await fetch(
+        `/api/locations?mode=areas&city=${encodeURIComponent(cityName)}`
+      );
+      const data = await res.json();
+      const areas: ApiAreaOption[] = Array.isArray(data?.areas)
+        ? data.areas
+        : [];
+      setApiAreas(areas);
+
+      if (areas.length > 0) {
+        const first = areas[0];
+        setForm((prev: any) => ({
+          ...prev,
+          addresses: {
+            ...prev.addresses,
+            current: {
+              ...prev.addresses.current,
+              cityVillage: cityName,
+              taluka: first.taluka,
+              district: first.district,
+              state: first.state || prev.addresses.current.state,
+              pincode: first.pincode,
+            },
+          },
+        }));
+      }
+    } catch {
+      setApiAreas([]);
+    } finally {
+      setAreasLoading(false);
+    }
+  };
+
+  // 4. Area -> Auto-fill exact Pincode, Taluka, District, State
+  const handleApiAreaSelect = (areaName: string) => {
+    const matched = apiAreas.find(
+      (a) => a.name.toLowerCase() === areaName.toLowerCase()
+    );
+    setForm((prev: any) => ({
+      ...prev,
+      addresses: {
+        ...prev.addresses,
+        current: {
+          ...prev.addresses.current,
+          cityArea: areaName,
+          pincode: matched?.pincode || prev.addresses.current.pincode,
+          taluka: matched?.taluka || prev.addresses.current.taluka,
+          district: matched?.district || prev.addresses.current.district,
+          state: matched?.state || prev.addresses.current.state,
+        },
+      },
+    }));
+  };
+
+  // 5. Typing 6-digit Pincode -> Reverse-fill Area, City, Taluka, District, State
+  const handlePincodeChange = async (rawVal: string) => {
+    const pin =
+      selectedCountryIso === "IN"
+        ? rawVal.replace(/\D/g, "").slice(0, 6)
+        : rawVal.slice(0, 12);
+
+    setForm((prev: any) => ({
+      ...prev,
+      addresses: {
+        ...prev.addresses,
+        current: { ...prev.addresses.current, pincode: pin },
+      },
+    }));
+
+    if (selectedCountryIso === "IN" && pin.length === 6) {
+      setPincodeLoading(true);
+      try {
+        const res = await fetch(`/api/locations?mode=pincode&pincode=${pin}`);
+        const data = await res.json();
+        const areas: ApiAreaOption[] = Array.isArray(data?.areas)
+          ? data.areas
+          : [];
+        if (areas.length > 0) {
+          setApiAreas(areas);
+          const first = areas[0];
+          setForm((prev: any) => ({
+            ...prev,
+            addresses: {
+              ...prev.addresses,
+              current: {
+                ...prev.addresses.current,
+                pincode: pin,
+                country: first.country || "India",
+                state: first.state || prev.addresses.current.state,
+                district: first.district || prev.addresses.current.district,
+                cityVillage:
+                  prev.addresses.current.cityVillage || first.district,
+                cityArea: prev.addresses.current.cityArea || first.name,
+                taluka: first.taluka || prev.addresses.current.taluka,
+              },
+            },
+          }));
+        }
+      } catch {
+        // Allow manual entry
+      } finally {
+        setPincodeLoading(false);
+      }
+    }
+  };
+
+  // Auto-populate Sant Nirdeshak, Nirdeshak, Mandir when Kshetra changes (remains editable)
+  const handleKshetraSelect = (
+    kshetraId: string,
+    target: "current" | "talim" | "submitted"
+  ) => {
+    const kObj = (masters.KSHETRA || []).find((k) => k._id === kshetraId);
+    const meta = kObj?.metadata || {};
+
+    setForm((prev: any) => {
+      if (target === "current") {
+        return {
+          ...prev,
+          addresses: {
+            ...prev.addresses,
+            current: {
+              ...prev.addresses.current,
+              kshetra: kshetraId,
+              santNirdeshak:
+                meta.santNirdeshak || prev.addresses.current.santNirdeshak,
+              nirdeshak: meta.nirdeshak || prev.addresses.current.nirdeshak,
+              mandir: meta.mandir || prev.addresses.current.mandir,
+            },
+          },
+        };
+      }
+      if (target === "talim") {
+        return {
+          ...prev,
+          addresses: {
+            ...prev.addresses,
+            talimKshetra: kshetraId,
+            talimSantNirdeshak:
+              meta.santNirdeshak || prev.addresses.talimSantNirdeshak,
+            talimNirdeshak: meta.nirdeshak || prev.addresses.talimNirdeshak,
+            talimMandir: meta.mandir || prev.addresses.talimMandir,
+          },
+        };
+      }
+      return {
+        ...prev,
+        addresses: {
+          ...prev.addresses,
+          submittedFromKshetra: kshetraId,
+          submittedSantNirdeshak:
+            meta.santNirdeshak || prev.addresses.submittedSantNirdeshak,
+          submittedNirdeshak:
+            meta.nirdeshak || prev.addresses.submittedNirdeshak,
+          submittedMandir: meta.mandir || prev.addresses.submittedMandir,
+        },
+      };
+    });
+  };
+
+  // Lookup Inspired-By YTK Sevak
+  const handleLookupSevak = async () => {
+    if (!lookupQuery.trim()) return;
+    try {
+      const res = await fetch(
+        `/api/sevaks/lookup?q=${encodeURIComponent(lookupQuery.trim())}`
+      );
+      const data = await res.json();
+      if (data && data.ytkId) {
+        setForm((prev: any) => ({
+          ...prev,
+          inspiredBy: {
+            ...prev.inspiredBy,
+            ytkSevak: { ...prev.inspiredBy.ytkSevak, ...data },
+          },
+        }));
+        toast.success(`Found Sevak ${data.ytkId}`);
+      } else {
+        toast.info(
+          "No existing Sevak found with that YTK ID or Mobile Number."
+        );
+      }
+    } catch {
+      toast.error("Failed to look up Sevak details.");
+    }
+  };
+
+  // Dependent Degree -> Specialization fetch from Free API + Preset Specializations
+  const handleDegreeSelect = async (idx: number, degreeName: string) => {
+    const updated = form.educations.map((item: any, i: number) =>
+      i === idx ? { ...item, degree: degreeName, specialization: "" } : item
+    );
+    setForm((prev: any) => ({ ...prev, educations: updated }));
+
+    if (!degreeName) return;
+
+    const presets = DEFAULT_SPECIALIZATIONS[degreeName] || [];
+    setApiSpecializations((prev) =>
+      prev[degreeName] ? prev : { ...prev, [degreeName]: presets }
+    );
+
+    try {
+      const cleanQuery = degreeName.replace(/\(.*?\)/g, "").trim();
+      const words = await fetch(
+        `https://api.datamuse.com/words?ml=${encodeURIComponent(cleanQuery)}&topics=science,engineering,business,technology,arts&max=30`
+      ).then((r) => r.json());
+
+      if (Array.isArray(words)) {
+        const fetched = words.map((w: any) =>
+          String(w.word || "")
+            .split(" ")
+            .map((p) => (p ? p[0].toUpperCase() + p.slice(1) : ""))
+            .join(" ")
+        );
+        setApiSpecializations((prev) => ({
+          ...prev,
+          [degreeName]: Array.from(new Set([...presets, ...fetched])),
+        }));
+      }
+    } catch {
+      // Keep presets on network error
+    }
+  };
+
+  // Bapa Multi-Select Toggle
+  const toggleBapaInteraction = (type: string) => {
+    const current = form.inspiredBy.bapa.interactions || [];
+    const exists = current.find((i: any) => i.type === type);
+    const next = exists
+      ? current.filter((i: any) => i.type !== type)
+      : [...current, { type, fileUrl: "", note: "" }];
+
+    setForm({
+      ...form,
+      inspiredBy: {
+        ...form.inspiredBy,
+        bapa: { ...form.inspiredBy.bapa, interactions: next },
+      },
+    });
+  };
+
+  const handleStatusChange = (newStatus: string) => {
+    setForm((prev: any) => ({ ...prev, status: newStatus }));
+  };
+
+  // Step Validation
+  const validateRequiredSteps = () => {
+    const p = form.personal;
+    const rollNum = Number(form.rollNumber);
+    const step0Ok = Boolean(
+      form.talimBatch &&
+        String(form.rollNumber || "").trim() &&
+        Number.isInteger(rollNum) &&
+        rollNum >= 1 &&
+        p.firstName.trim() &&
+        p.middleName.trim() &&
+        p.lastName.trim() &&
+        p.birthDate &&
+        form.addresses.talimKshetra &&
+        form.addresses.submittedFromKshetra
+    );
+    if (!step0Ok) {
+      return { ok: false, targetStep: 0, message: "Please fill all required fields in Personal & Kshetra Mapping." };
+    }
+
+    const c1 = form.contact.primary;
+    const expectedDigits = COUNTRY_RULES[c1.countryCode]?.digits || 10;
+    if (c1.mobileNo.length !== expectedDigits) {
+      return {
+        ok: false,
+        targetStep: 3,
+        message: `Primary mobile number must be ${expectedDigits} digits for ${c1.countryCode}.`,
+      };
+    }
+    return { ok: true as const };
+  };
+
+  const isStepValid = () => {
+    if (step === 0) {
+      const p = form.personal;
+      const rollNum = Number(form.rollNumber);
+      return Boolean(
+        form.talimBatch &&
+          String(form.rollNumber || "").trim() &&
+          Number.isInteger(rollNum) &&
+          rollNum >= 1 &&
+          p.firstName.trim() &&
+          p.middleName.trim() &&
+          p.lastName.trim() &&
+          p.birthDate &&
+          form.addresses.talimKshetra &&
+          form.addresses.submittedFromKshetra
+      );
+    }
+    if (step === 3) {
+      const c1 = form.contact.primary;
+      const expectedDigits = COUNTRY_RULES[c1.countryCode]?.digits || 10;
+      return c1.mobileNo.length === expectedDigits;
+    }
+    return true;
+  };
+
+  const requestEditSave = () => {
+    if (!hasChanges || submitting) return;
+    const check = validateRequiredSteps();
+    if (!check.ok) {
+      setStep(check.targetStep);
+      toast.error(check.message);
+      return;
+    }
+    setShowEditConfirm(true);
+  };
+
+  // Deferred Cloudinary Upload Helper (runs only on final form submit)
+  const uploadSingleFile = async (
+    fileOrUrl: File | string | null,
+    folder: string
+  ): Promise<string> => {
+    if (!fileOrUrl) return "";
+    if (typeof fileOrUrl === "string") return fileOrUrl;
+
+    const fd = new FormData();
+    fd.append("file", fileOrUrl);
+    fd.append("folder", folder);
+
+    const res = await fetch("/api/upload", {
+      method: "POST",
+      body: fd,
+    });
+    const data = await res.json();
+
+    if (!res.ok || !data?.url) {
+      throw new Error(data?.error || `Failed to upload ${fileOrUrl.name}`);
+    }
+    return data.url;
+  };
+
+  const handleFinalSubmit = async () => {
+    setSubmitting(true);
+    try {
+      const hasQueuedFiles =
+        form.personal.sevakPhotoUrl instanceof File ||
+        form.personal.latestPhotoUrl instanceof File ||
+        (form.inspiredBy.bapa.interactions || []).some(
+          (i: any) => i.fileUrl instanceof File
+        );
+
+      if (hasQueuedFiles) {
+        setSubmitStatus("Uploading photos & documents...");
+      }
+
+      const [sevakPhotoUrl, latestPhotoUrl, uploadedInteractions] =
+        await Promise.all([
+          uploadSingleFile(form.personal.sevakPhotoUrl, "ytk/sevak_photos"),
+          uploadSingleFile(form.personal.latestPhotoUrl, "ytk/latest_photos"),
+          Promise.all(
+            (form.inspiredBy.bapa.interactions || []).map(async (inter: any) => ({
+              ...inter,
+              fileUrl: await uploadSingleFile(
+                inter.fileUrl,
+                "ytk/bapa_interactions"
+              ),
+            }))
+          ),
+        ]);
+
+      setSubmitStatus("Saving Sevak record...");
+
+      const payload = {
+        ...form,
+        rollNumber: Number(form.rollNumber),
+        personal: {
+          ...form.personal,
+          sevakPhotoUrl,
+          latestPhotoUrl,
+          height:
+            form.personal.height !== ""
+              ? parseFloat(form.personal.height)
+              : isEditMode
+              ? null
+              : undefined,
+          hasGoggles: Boolean(form.personal.hasGoggles),
+        },
+        inspiredBy: {
+          ...form.inspiredBy,
+          bapa: {
+            ...form.inspiredBy.bapa,
+            interactions: uploadedInteractions,
+          },
+        },
+        satsang: {
+          ...form.satsang,
+          chhatralayas: form.satsang.hasChhatralaya ? form.satsang.chhatralayas : [],
+          vidyamandirs: form.satsang.hasVidyamandir ? form.satsang.vidyamandirs : [],
+        },
+      };
+
+      const url = isEditMode ? `/api/sevaks/${savedSevakId}` : "/api/sevaks";
+      const method = isEditMode ? "PATCH" : "POST";
+
+      const res = await fetch(url, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const saved = await res.json();
+
+      if (!res.ok || !saved?._id) {
+        toast.error(saved?.error || "Failed to save Sevak record.");
+        return;
+      }
+
+      if (isEditMode) {
+        const nextForm = normalizeFormData(
+          saved,
+          saved.talimBatch || form.talimBatch
+        );
+        setForm(nextForm);
+        setInitialSnapshot(serializeFormForCompare(nextForm));
+        toast.success("Sevak profile updated successfully!", { duration: 2500 });
+        router.refresh();
+        return;
+      }
+
+      toast.success(
+        `Sevak (Roll #${saved.rollNumber || form.rollNumber}) registered successfully!`,
+        { duration: 2500 }
+      );
+
+      // Reset form back to blank fields on Stage 1 for next registration
+      const defaultBatch =
+        batches[0]?.code || selectedBatch || batchOptions[0] || "";
+      const needsLocationReset =
+        selectedCountryIso !== "IN" ||
+        form.addresses.current.state !== "Gujarat";
+
+      setForm(createInitialFormState(defaultBatch));
+      setStep(0);
+      setSavedSevakId(null);
+      setLookupQuery("");
+      setApiAreas([]);
+      setSelectedCountryIso("IN");
+
+      if (needsLocationReset) {
+        fetch("/api/locations?mode=states&countryIso=IN")
+          .then((r) => r.json())
+          .then((data) => {
+            if (Array.isArray(data?.states)) setApiStates(data.states);
+          })
+          .catch(() => {});
+        fetch("/api/locations?mode=cities&countryIso=IN&stateIso=GJ")
+          .then((r) => r.json())
+          .then((data) => {
+            if (Array.isArray(data?.cities)) setApiCities(data.cities);
+          })
+          .catch(() => {});
+      }
+
+      router.refresh();
+      if (typeof window !== "undefined") {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    } catch (err: any) {
+      toast.error(
+        err?.message || "Error uploading files or saving registration."
+      );
+    } finally {
+      setSubmitting(false);
+      setSubmitStatus("");
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Top Page Title */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          {isEditMode && (
+            <button
+              type="button"
+              onClick={() => router.push("/sevaks")}
+              title="Back to Sevak Directory"
+              className="p-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 transition cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4 text-slate-600" />
+            </button>
+          )}
+          <div>
+            <div className="flex items-center gap-2.5">
+              <h1 className="text-xl font-bold text-slate-900">
+                {isEditMode ? "Edit Sevak Profile" : "New registration"}
+              </h1>
+              {isEditMode && initialData?.ytkId && (
+                <span className="rounded-lg bg-blue-50 px-2.5 py-0.5 text-xs font-mono font-bold text-blue-700">
+                  {initialData.ytkId}
+                </span>
+              )}
+            </div>
+            {isEditMode && (
+              <p className="text-xs text-slate-500">
+                Edit any section or photo below and save changes.
+              </p>
+            )}
+          </div>
+        </div>
+
+        {isEditMode && (
+          <button
+            type="button"
+            disabled={!hasChanges || submitting}
+            onClick={requestEditSave}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
+          >
+            {submitting ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Save className="w-4 h-4" />
+            )}
+            {submitting ? submitStatus || "Saving..." : "Save Changes"}
+          </button>
+        )}
+      </div>
+
+      {/* Clean Numbered Stepper with Line Progress */}
+      <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs">
+        <div className="grid grid-cols-2 sm:grid-cols-6 gap-2">
+          {STEPS.map((label, idx) => {
+            const isCompleted = idx < step;
+            const isCurrent = idx === step;
+            return (
+              <button
+                key={label}
+                type="button"
+                onClick={() => (isEditMode || idx <= step) && setStep(idx)}
+                className="flex flex-col gap-2 text-left group cursor-pointer"
+              >
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold transition ${
+                      isCompleted
+                        ? "bg-emerald-600 text-white"
+                        : isCurrent
+                        ? "bg-blue-600 text-white"
+                        : "bg-slate-100 text-slate-500"
+                    }`}
+                  >
+                    {isCompleted ? <Check className="w-3.5 h-3.5" /> : idx + 1}
+                  </span>
+                  <span
+                    className={`text-xs font-medium truncate ${
+                      isCurrent
+                        ? "text-blue-700 font-semibold"
+                        : isCompleted
+                        ? "text-slate-800"
+                        : "text-slate-400"
+                    }`}
+                  >
+                    {label.replace(/^\d+\.\s*/, "")}
+                  </span>
+                </div>
+                <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                  <div
+                    className={`h-full transition-all duration-300 ${
+                      isCompleted
+                        ? "w-full bg-emerald-500"
+                        : isCurrent
+                        ? "w-1/2 bg-blue-600"
+                        : "w-0"
+                    }`}
+                  />
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* STEP 1: PERSONAL INFORMATION */}
+      {step === 0 && (
+        <div className="space-y-6">
+          <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-5">
+            <h2 className="text-sm font-bold text-slate-900 border-b border-slate-100 pb-3">
+              Personal Details & Photos
+            </h2>
+
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+              {/* Talim Batch fetched from BatchStore and defaulted to Latest Batch */}
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-slate-700">
+                  Talim Batch *
+                </label>
+                <Select
+                  value={form.talimBatch}
+                  onValueChange={(val) =>
+                    val && setForm({ ...form, talimBatch: val })
+                  }
+                >
+                  <SelectTrigger className="h-10 w-full rounded-lg border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 cursor-pointer">
+                    <SelectValue placeholder="Select Talim Batch">
+                      {form.talimBatch
+                        ? `Batch ${form.talimBatch}`
+                        : "Select Talim Batch"}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent
+                    sideOffset={4}
+                    className="z-50 rounded-xl border-slate-200 bg-white shadow-xl"
+                  >
+                    {batchOptions.length === 0 && !form.talimBatch ? (
+                      <SelectItem
+                        value="NO_BATCH"
+                        disabled
+                        className="text-xs text-slate-400"
+                      >
+                        No batches found — create one in top menu
+                      </SelectItem>
+                    ) : (
+                      Array.from(
+                        new Set(
+                          [...batchOptions, form.talimBatch].filter(Boolean)
+                        )
+                      ).map((code, idx) => (
+                        <SelectItem
+                          key={code}
+                          value={code}
+                          className="text-sm font-medium cursor-pointer"
+                        >
+                          Batch {code} {idx === 0 && batchOptions[0] === code ? "(Latest)" : ""}
+                        </SelectItem>
+                      ))
+                    )}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {/* Roll Number */}
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-slate-700">
+                  Roll Number *
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  required
+                  placeholder="e.g. 101"
+                  value={form.rollNumber}
+                  onChange={(e) =>
+                    setForm({ ...form, rollNumber: e.target.value })
+                  }
+                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-slate-700">
+                  First Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={form.personal.firstName}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      personal: {
+                        ...form.personal,
+                        firstName: sanitizeName(e.target.value),
+                      },
+                    })
+                  }
+                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-slate-700">
+                  Middle Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={form.personal.middleName}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      personal: {
+                        ...form.personal,
+                        middleName: sanitizeName(e.target.value),
+                      },
+                    })
+                  }
+                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-slate-700">
+                  Last Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={form.personal.lastName}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      personal: {
+                        ...form.personal,
+                        lastName: sanitizeName(e.target.value),
+                      },
+                    })
+                  }
+                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
+                />
+              </div>
+
+              {/* Simplified 3-Dropdown DOB Picker (Day / Month / Year) */}
+              <FastDobPicker
+                label="Birth Date"
+                required
+                value={form.personal.birthDate}
+                onChange={(iso) =>
+                  setForm({
+                    ...form,
+                    personal: { ...form.personal, birthDate: iso },
+                  })
+                }
+              />
+
+              <SmartDropdown
+                label="Caste"
+                category="CASTE"
+                options={masters.CASTE || []}
+                value={form.personal.caste}
+                onChange={(val) =>
+                  setForm({
+                    ...form,
+                    personal: { ...form.personal, caste: val },
+                  })
+                }
+                onOptionAdded={(item) => appendMaster("CASTE", item)}
+              />
+              <SmartDropdown
+                label="Category"
+                category="CATEGORY"
+                options={masters.CATEGORY || []}
+                value={form.personal.category}
+                onChange={(val) =>
+                  setForm({
+                    ...form,
+                    personal: { ...form.personal, category: val },
+                  })
+                }
+                onOptionAdded={(item) => appendMaster("CATEGORY", item)}
+              />
+              <SmartDropdown
+                label="Blood Group"
+                category="BLOOD_GROUP"
+                options={masters.BLOOD_GROUP || []}
+                value={form.personal.bloodGroup}
+                onChange={(val) =>
+                  setForm({
+                    ...form,
+                    personal: { ...form.personal, bloodGroup: val },
+                  })
+                }
+                onOptionAdded={(item) => appendMaster("BLOOD_GROUP", item)}
+              />
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-slate-700">
+                  Gender
+                </label>
+                <select
+                  value={form.personal.gender}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      personal: { ...form.personal, gender: e.target.value },
+                    })
+                  }
+                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm cursor-pointer"
+                >
+                  <option value="Male">Male</option>
+                  <option value="Female">Female</option>
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-slate-700">
+                  Marital Status
+                </label>
+                <select
+                  value={form.personal.maritalStatus}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      personal: {
+                        ...form.personal,
+                        maritalStatus: e.target.value,
+                      },
+                    })
+                  }
+                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm cursor-pointer"
+                >
+                  <option value="SINGLE">SINGLE</option>
+                  <option value="MARRIED">MARRIED</option>
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-slate-700">
+                  Height (ft, e.g., 5.8)
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={form.personal.height}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      personal: { ...form.personal, height: e.target.value },
+                    })
+                  }
+                  placeholder="5.8"
+                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
+                />
+              </div>
+
+              {/* Goggles / Vision Checkbox */}
+              <div className="space-y-1.5 flex flex-col justify-end">
+                <label className="inline-flex items-center gap-2.5 h-10 rounded-lg border border-slate-300 bg-slate-50/70 px-3.5 text-xs font-medium text-slate-800 cursor-pointer hover:bg-slate-100/80 transition">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(form.personal.hasGoggles)}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        personal: {
+                          ...form.personal,
+                          hasGoggles: e.target.checked,
+                        },
+                      })
+                    }
+                    className="h-4 w-4 rounded border-slate-300 text-blue-600 cursor-pointer"
+                  />
+                  <span>Goggles / Vision</span>
+                </label>
+              </div>
+            </div>
+
+            {/* Dual Photo Uploads */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+              <FileUploader
+                label="Sevak Photo"
+                accept="image/*"
+                folder="ytk/sevak_photos"
+                value={form.personal.sevakPhotoUrl}
+                onChange={(fileOrUrl) =>
+                  setForm({
+                    ...form,
+                    personal: { ...form.personal, sevakPhotoUrl: fileOrUrl },
+                  })
+                }
+              />
+              <FileUploader
+                label="Latest Photo"
+                accept="image/*"
+                folder="ytk/latest_photos"
+                value={form.personal.latestPhotoUrl}
+                onChange={(fileOrUrl) =>
+                  setForm({
+                    ...form,
+                    personal: { ...form.personal, latestPhotoUrl: fileOrUrl },
+                  })
+                }
+              />
+            </div>
+          </div>
+
+          {/* Current Address & Country -> State -> City -> Area -> Pincode Dependency Cycle */}
+          <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-5">
+            <h2 className="text-sm font-bold text-slate-900 border-b border-slate-100 pb-3">
+              Address & Kshetra Mapping
+            </h2>
+
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+              {/* English Current Address */}
+              <div className="md:col-span-4 space-y-1.5">
+                <label className="block text-xs font-medium text-slate-700">
+                  Current Address
+                </label>
+                <input
+                  type="text"
+                  placeholder="House / Street / Landmark in English"
+                  value={form.addresses.current.address}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      addresses: {
+                        ...form.addresses,
+                        current: {
+                          ...form.addresses.current,
+                          address: e.target.value,
+                        },
+                      },
+                    })
+                  }
+                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
+                />
+              </div>
+
+              {/* 1. Country (Defaults to India) */}
+              <SearchableOptionSelect
+                label="Country"
+                placeholder="Select Country"
+                options={apiCountries.map((c) => c.name)}
+                value={form.addresses.current.country}
+                loading={countriesLoading}
+                onChange={handleApiCountrySelect}
+              />
+
+              {/* 2. State (Defaults to Gujarat) */}
+              <SearchableOptionSelect
+                label="State"
+                placeholder={
+                  form.addresses.current.country
+                    ? "Select State"
+                    : "Select Country first"
+                }
+                options={apiStates.map((s) => s.name)}
+                value={form.addresses.current.state}
+                loading={statesLoading}
+                disabled={!form.addresses.current.country}
+                onChange={handleApiStateSelect}
+              />
+
+              {/* 3. City / Town dependent on State */}
+              <SearchableOptionSelect
+                label="City / Village"
+                placeholder={
+                  form.addresses.current.state
+                    ? "Select City / Town"
+                    : "Select State first"
+                }
+                options={apiCities}
+                value={form.addresses.current.cityVillage}
+                loading={citiesLoading}
+                disabled={!form.addresses.current.state}
+                onChange={handleApiCitySelect}
+              />
+
+              {/* 4. City Area / Village dependent on City */}
+              <SearchableOptionSelect
+                label="City Area / Village"
+                placeholder={
+                  form.addresses.current.cityVillage
+                    ? apiAreas.length > 0
+                      ? `Select Area (${apiAreas.length} found)`
+                      : "Type or select Area"
+                    : "Select City first"
+                }
+                options={Array.from(new Set(apiAreas.map((a) => a.name)))}
+                value={form.addresses.current.cityArea}
+                loading={areasLoading}
+                disabled={!form.addresses.current.cityVillage}
+                onChange={handleApiAreaSelect}
+              />
+
+              {/* 5. Pincode auto-filled by Area (or type 6 digits for reverse lookup) */}
+              <div className="space-y-1.5">
+                <label className="flex items-center justify-between text-xs font-medium text-slate-700">
+                  <span>Pincode / Postal Code</span>
+                  {pincodeLoading && (
+                    <span className="text-[10px] text-blue-600 font-medium">
+                      Looking up...
+                    </span>
+                  )}
+                </label>
+                <input
+                  type="text"
+                  maxLength={12}
+                  placeholder="Auto or enter PIN"
+                  value={form.addresses.current.pincode}
+                  onChange={(e) => handlePincodeChange(e.target.value)}
+                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-slate-700">
+                  Taluka
+                </label>
+                <input
+                  type="text"
+                  value={form.addresses.current.taluka}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      addresses: {
+                        ...form.addresses,
+                        current: {
+                          ...form.addresses.current,
+                          taluka: e.target.value,
+                        },
+                      },
+                    })
+                  }
+                  className="w-full h-10 rounded-lg border border-slate-300 bg-slate-50/70 px-3 text-sm"
+                />
+              </div>
+
+              <div className="space-y-1.5 md:col-span-2">
+                <label className="block text-xs font-medium text-slate-700">
+                  District
+                </label>
+                <input
+                  type="text"
+                  value={form.addresses.current.district}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      addresses: {
+                        ...form.addresses,
+                        current: {
+                          ...form.addresses.current,
+                          district: e.target.value,
+                        },
+                      },
+                    })
+                  }
+                  className="w-full h-10 rounded-lg border border-slate-300 bg-slate-50/70 px-3 text-sm"
+                />
+              </div>
+            </div>
+
+            {/* Current Kshetra Group (Editable Sant Nirdeshak, Nirdeshak, Mandir) */}
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4 pt-2 border-t border-slate-100">
+              <SmartDropdown
+                label="Current Kshetra"
+                category="KSHETRA"
+                options={masters.KSHETRA || []}
+                value={form.addresses.current.kshetra}
+                onChange={(val) => handleKshetraSelect(val, "current")}
+                onOptionAdded={(item) => appendMaster("KSHETRA", item)}
+              />
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-slate-700">
+                  Sant Nirdeshak
+                </label>
+                <input
+                  type="text"
+                  value={form.addresses.current.santNirdeshak}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      addresses: {
+                        ...form.addresses,
+                        current: {
+                          ...form.addresses.current,
+                          santNirdeshak: e.target.value,
+                        },
+                      },
+                    })
+                  }
+                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-slate-700">
+                  Nirdeshak
+                </label>
+                <input
+                  type="text"
+                  value={form.addresses.current.nirdeshak}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      addresses: {
+                        ...form.addresses,
+                        current: {
+                          ...form.addresses.current,
+                          nirdeshak: e.target.value,
+                        },
+                      },
+                    })
+                  }
+                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-slate-700">
+                  Mandir
+                </label>
+                <input
+                  type="text"
+                  value={form.addresses.current.mandir}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      addresses: {
+                        ...form.addresses,
+                        current: {
+                          ...form.addresses.current,
+                          mandir: e.target.value,
+                        },
+                      },
+                    })
+                  }
+                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
+                />
+              </div>
+            </div>
+
+            {/* Address Clone Checkboxes */}
+            <div className="flex flex-wrap gap-6 pt-2">
+              <label className="inline-flex items-center gap-2 text-xs font-normal text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={form.addresses.isPermanentSameAsCurrent}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      addresses: {
+                        ...form.addresses,
+                        isPermanentSameAsCurrent: e.target.checked,
+                      },
+                    })
+                  }
+                  className="rounded border-slate-300 text-blue-600 cursor-pointer"
+                />
+                Is PERMANENT ADDRESS same as CURRENT ADDRESS
+              </label>
+              <label className="inline-flex items-center gap-2 text-xs font-normal text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={form.addresses.isTalimSameAsCurrent}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      addresses: {
+                        ...form.addresses,
+                        isTalimSameAsCurrent: e.target.checked,
+                      },
+                    })
+                  }
+                  className="rounded border-slate-300 text-blue-600 cursor-pointer"
+                />
+                Is TALIM ADDRESS same as CURRENT ADDRESS
+              </label>
+            </div>
+
+            {/* Talim Kshetra & Submitted From Kshetra */}
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4 pt-2 border-t border-slate-100">
+              <SmartDropdown
+                label="Talim Kshetra"
+                category="KSHETRA"
+                options={masters.KSHETRA || []}
+                value={form.addresses.talimKshetra}
+                onChange={(val) => handleKshetraSelect(val, "talim")}
+                onOptionAdded={(item) => appendMaster("KSHETRA", item)}
+                required
+              />
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-slate-700">
+                  Sant Nirdeshak
+                </label>
+                <input
+                  type="text"
+                  value={form.addresses.talimSantNirdeshak}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      addresses: {
+                        ...form.addresses,
+                        talimSantNirdeshak: e.target.value,
+                      },
+                    })
+                  }
+                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-slate-700">
+                  Nirdeshak
+                </label>
+                <input
+                  type="text"
+                  value={form.addresses.talimNirdeshak}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      addresses: {
+                        ...form.addresses,
+                        talimNirdeshak: e.target.value,
+                      },
+                    })
+                  }
+                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-slate-700">
+                  Mandir
+                </label>
+                <input
+                  type="text"
+                  value={form.addresses.talimMandir}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      addresses: {
+                        ...form.addresses,
+                        talimMandir: e.target.value,
+                      },
+                    })
+                  }
+                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
+                />
+              </div>
+
+              <SmartDropdown
+                label="Form Submitted from (Kshetra)"
+                category="KSHETRA"
+                options={masters.KSHETRA || []}
+                value={form.addresses.submittedFromKshetra}
+                onChange={(val) => handleKshetraSelect(val, "submitted")}
+                onOptionAdded={(item) => appendMaster("KSHETRA", item)}
+                required
+              />
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-slate-700">
+                  Sant Nirdeshak
+                </label>
+                <input
+                  type="text"
+                  value={form.addresses.submittedSantNirdeshak}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      addresses: {
+                        ...form.addresses,
+                        submittedSantNirdeshak: e.target.value,
+                      },
+                    })
+                  }
+                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-slate-700">
+                  Nirdeshak
+                </label>
+                <input
+                  type="text"
+                  value={form.addresses.submittedNirdeshak}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      addresses: {
+                        ...form.addresses,
+                        submittedNirdeshak: e.target.value,
+                      },
+                    })
+                  }
+                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-slate-700">
+                  Mandir
+                </label>
+                <input
+                  type="text"
+                  value={form.addresses.submittedMandir}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      addresses: {
+                        ...form.addresses,
+                        submittedMandir: e.target.value,
+                      },
+                    })
+                  }
+                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Satsangi Referee & Inspired By */}
+          <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-5">
+            <h2 className="text-sm font-bold text-slate-900 border-b border-slate-100 pb-3">
+              Satsangi Referee & Inspired By
+            </h2>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-slate-700">
+                  Referee Name
+                </label>
+                <input
+                  type="text"
+                  value={form.referee.name}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      referee: {
+                        ...form.referee,
+                        name: sanitizeName(e.target.value),
+                      },
+                    })
+                  }
+                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
+                />
+              </div>
+
+              <SearchableOptionSelect
+                label="Referee City / Village"
+                placeholder="Select City"
+                options={apiCities}
+                value={form.referee.cityVillage}
+                loading={citiesLoading}
+                onChange={(val) =>
+                  setForm({
+                    ...form,
+                    referee: { ...form.referee, cityVillage: val },
+                  })
+                }
+              />
+
+              <div className="min-w-0">
+                <PhoneInput
+                  label="Referee Mobile No."
+                  countryCode={form.referee.countryCode}
+                  mobileNo={form.referee.mobileNo}
+                  onCountryChange={(c) =>
+                    setForm({
+                      ...form,
+                      referee: { ...form.referee, countryCode: c },
+                    })
+                  }
+                  onNumberChange={(n) =>
+                    setForm({
+                      ...form,
+                      referee: { ...form.referee, mobileNo: n },
+                    })
+                  }
+                />
+              </div>
+            </div>
+
+            {/* Inspired By 4 Checkboxes */}
+            <div className="space-y-4 pt-3 border-t border-slate-100">
+              <p className="text-xs font-semibold text-slate-700">Inspired By</p>
+              <div className="flex flex-wrap gap-6">
+                {[
+                  { key: "ytkSevak", label: "YTK Sevak" },
+                  { key: "sant", label: "Sant" },
+                  { key: "bapa", label: "Bapa" },
+                  { key: "other", label: "Other" },
+                ].map((opt) => (
+                  <label
+                    key={opt.key}
+                    className="inline-flex items-center gap-2 text-xs font-normal text-slate-800 cursor-pointer"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={form.inspiredBy[opt.key].selected}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          inspiredBy: {
+                            ...form.inspiredBy,
+                            [opt.key]: {
+                              ...form.inspiredBy[opt.key],
+                              selected: e.target.checked,
+                            },
+                          },
+                        })
+                      }
+                      className="rounded border-slate-300 text-blue-600 cursor-pointer"
+                    />
+                    {opt.label}
+                  </label>
+                ))}
+              </div>
+
+              {/* 1. YTK Sevak Lookup */}
+              {form.inspiredBy.ytkSevak.selected && (
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                  <div className="flex flex-wrap items-end gap-3">
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-medium text-slate-600">
+                        Search By
+                      </label>
+                      <select
+                        value={form.inspiredBy.ytkSevak.lookupMode}
+                        onChange={(e) =>
+                          setForm({
+                            ...form,
+                            inspiredBy: {
+                              ...form.inspiredBy,
+                              ytkSevak: {
+                                ...form.inspiredBy.ytkSevak,
+                                lookupMode: e.target.value,
+                              },
+                            },
+                          })
+                        }
+                        className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs cursor-pointer"
+                      >
+                        <option value="YTK ID">YTK ID</option>
+                        <option value="Mobile Number">Mobile Number</option>
+                      </select>
+                    </div>
+                    <div className="flex-1 min-w-[200px] space-y-1">
+                      <label className="text-[11px] font-medium text-slate-600">
+                        Enter {form.inspiredBy.ytkSevak.lookupMode}
+                      </label>
+                      <input
+                        type="text"
+                        value={lookupQuery}
+                        onChange={(e) => setLookupQuery(e.target.value)}
+                        placeholder="e.g. YTK2026F001 or 9876543210"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleLookupSevak}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-blue-700 cursor-pointer"
+                    >
+                      <Search className="w-3.5 h-3.5" />
+                      Fetch Details
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+                    <div>
+                      <span className="text-slate-400 block">YTK ID</span>
+                      <span className="font-medium">
+                        {form.inspiredBy.ytkSevak.ytkId || "—"}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 block">Name</span>
+                      <span className="font-medium">
+                        {form.inspiredBy.ytkSevak.name || "—"}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 block">City</span>
+                      <span className="font-medium">
+                        {form.inspiredBy.ytkSevak.city || "—"}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 block">Mobile Number</span>
+                      <span className="font-medium">
+                        {form.inspiredBy.ytkSevak.mobileNo || "—"}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* 2. Sant */}
+              {form.inspiredBy.sant.selected && (
+                <div className="max-w-md">
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Sant Name
+                  </label>
+                  <input
+                    type="text"
+                    value={form.inspiredBy.sant.santName}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        inspiredBy: {
+                          ...form.inspiredBy,
+                          sant: { selected: true, santName: e.target.value },
+                        },
+                      })
+                    }
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+              )}
+
+              {/* 3. Bapa Multi-Select */}
+              {form.inspiredBy.bapa.selected && (
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                  <div className="flex flex-wrap gap-4">
+                    {["In-Person", "Patra", "Voice Note", "Other"].map(
+                      (bType) => {
+                        const active =
+                          form.inspiredBy.bapa.interactions.some(
+                            (i: any) => i.type === bType
+                          );
+                        return (
+                          <label
+                            key={bType}
+                            className="inline-flex items-center gap-2 text-xs font-normal cursor-pointer"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={active}
+                              onChange={() => toggleBapaInteraction(bType)}
+                              className="rounded border-slate-300 text-blue-600 cursor-pointer"
+                            />
+                            {bType}
+                          </label>
+                        );
+                      }
+                    )}
+                  </div>
+
+                  {form.inspiredBy.bapa.interactions.map(
+                    (inter: any, idx: number) => (
+                      <div
+                        key={inter.type}
+                        className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-slate-200"
+                      >
+                        <FileUploader
+                          label={`${inter.type} - ${
+                            inter.type === "Voice Note"
+                              ? "Voice Note / Audio"
+                              : "Document"
+                          } Upload`}
+                          accept={
+                            inter.type === "Voice Note"
+                              ? "audio/*"
+                              : ".pdf,image/*"
+                          }
+                          folder="ytk/bapa_interactions"
+                          value={inter.fileUrl}
+                          onChange={(fileOrUrl) => {
+                            const next = [
+                              ...form.inspiredBy.bapa.interactions,
+                            ];
+                            next[idx].fileUrl = fileOrUrl;
+                            setForm({
+                              ...form,
+                              inspiredBy: {
+                                ...form.inspiredBy,
+                                bapa: {
+                                  ...form.inspiredBy.bapa,
+                                  interactions: next,
+                                },
+                              },
+                            });
+                          }}
+                        />
+                        {inter.type === "Other" && (
+                          <div>
+                            <label className="block text-xs font-medium text-slate-700 mb-1">
+                              Other Note
+                            </label>
+                            <textarea
+                              rows={2}
+                              value={inter.note}
+                              onChange={(e) => {
+                                const next = [
+                                  ...form.inspiredBy.bapa.interactions,
+                                ];
+                                next[idx].note = e.target.value;
+                                setForm({
+                                  ...form,
+                                  inspiredBy: {
+                                    ...form.inspiredBy,
+                                    bapa: {
+                                      ...form.inspiredBy.bapa,
+                                      interactions: next,
+                                    },
+                                  },
+                                });
+                              }}
+                              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                            />
+                          </div>
+                        )}
+                      </div>
+                    )
+                  )}
+                </div>
+              )}
+
+              {/* 4. Other */}
+              {form.inspiredBy.other.selected && (
+                <div className="max-w-lg">
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Other Inspiration Note
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={form.inspiredBy.other.note}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        inspiredBy: {
+                          ...form.inspiredBy,
+                          other: { selected: true, note: e.target.value },
+                        },
+                      })
+                    }
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* STEP 2: EDUCATION & EMPLOYMENT */}
+      {step === 1 && (
+        <div className="space-y-6">
+          {/* 2.1 Education Details */}
+          <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-bold text-slate-900">
+                2.1 Education Details
+              </h2>
+              <button
+                type="button"
+                onClick={() =>
+                  setForm({
+                    ...form,
+                    educations: [
+                      ...form.educations,
+                      {
+                        degree: "",
+                        specialization: "",
+                        passoutYear: "",
+                        remark: "",
+                      },
+                    ],
+                  })
+                }
+                className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" /> Add new Education
+              </button>
+            </div>
+
+            {form.educations.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-4 text-center text-xs text-slate-500">
+                No education details added yet. Click &ldquo;+ Add new Education&rdquo; to add one.
+              </div>
+            ) : (
+              form.educations.map((edu: any, idx: number) => (
+                <div
+                  key={idx}
+                  className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3"
+                >
+                  <div className="flex items-center justify-between border-b border-slate-200/70 pb-2">
+                    <span className="text-[11px] font-medium text-slate-500">
+                      Education #{idx + 1}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = form.educations.filter(
+                          (_: any, i: number) => i !== idx
+                        );
+                        setForm({ ...form, educations: next });
+                      }}
+                      className="inline-flex items-center gap-1 text-xs font-medium text-rose-600 hover:text-rose-700 hover:bg-rose-50 px-2 py-1 rounded-lg transition cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Remove
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                    <SearchableOptionSelect
+                      label="Degree"
+                      placeholder="Select Degree"
+                      options={apiDegrees}
+                      value={edu.degree}
+                      loading={degreesLoading}
+                      onChange={(val) => handleDegreeSelect(idx, val)}
+                    />
+
+                    <SearchableOptionSelect
+                      label="Specialization"
+                      placeholder="Select Specialization"
+                      options={
+                        apiSpecializations[edu.degree] ||
+                        DEFAULT_SPECIALIZATIONS[edu.degree] ||
+                        []
+                      }
+                      value={edu.specialization}
+                      onChange={(val) => {
+                        const next = form.educations.map((item: any, i: number) =>
+                          i === idx ? { ...item, specialization: val } : item
+                        );
+                        setForm({ ...form, educations: next });
+                      }}
+                    />
+
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-medium text-slate-700">
+                      Passout Year
+                    </label>
+                    <Select
+                      value={String(edu.passoutYear || "")}
+                      onValueChange={(val) => {
+                        if (!val) return;
+                        const next = [...form.educations];
+                        next[idx].passoutYear = val;
+                        setForm({ ...form, educations: next });
+                      }}
+                    >
+                      <SelectTrigger className="h-10 w-full rounded-lg border-slate-300 bg-white px-3 text-sm cursor-pointer">
+                        <SelectValue placeholder="Select Year">
+                          {edu.passoutYear || "Select Year"}
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectContent
+                        sideOffset={4}
+                        className="z-50 max-h-56 rounded-xl border-slate-200 bg-white shadow-xl"
+                      >
+                        {EXP_YEARS.map((yr) => (
+                          <SelectItem
+                            key={yr}
+                            value={yr}
+                            className="text-sm cursor-pointer"
+                          >
+                            {yr}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-medium text-slate-700">
+                      Remark
+                    </label>
+                    <input
+                      type="text"
+                      value={edu.remark}
+                      onChange={(e) => {
+                        const next = [...form.educations];
+                        next[idx].remark = e.target.value;
+                        setForm({ ...form, educations: next });
+                      }}
+                      className="w-full h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                    />
+                  </div>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+
+          {/* 2.2 Employment / Experience Details */}
+          <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-bold text-slate-900">
+                2.2 Employment / Experience Details
+              </h2>
+              <button
+                type="button"
+                onClick={() =>
+                  setForm({
+                    ...form,
+                    employments: [
+                      ...form.employments,
+                      {
+                        companyName: "",
+                        jobRole: "",
+                        fromYear: "",
+                        toYear: "",
+                        specialization: "",
+                        remark: "",
+                      },
+                    ],
+                  })
+                }
+                className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" /> Add new Employment
+              </button>
+            </div>
+
+            {form.employments.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-4 text-center text-xs text-slate-500">
+                No employment / experience added yet. Click &ldquo;+ Add new Employment&rdquo; to add one.
+              </div>
+            ) : (
+              form.employments.map((emp: any, idx: number) => {
+                const durationYears =
+                  emp.fromYear && emp.toYear && Number(emp.toYear) >= Number(emp.fromYear)
+                    ? Number(emp.toYear) - Number(emp.fromYear)
+                    : null;
+
+                return (
+                  <div
+                    key={idx}
+                    className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3"
+                  >
+                    <div className="flex items-center justify-between border-b border-slate-200/70 pb-2">
+                      <span className="text-[11px] font-medium text-slate-500">
+                        Experience #{idx + 1}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = form.employments.filter(
+                            (_: any, i: number) => i !== idx
+                          );
+                          setForm({ ...form, employments: next });
+                        }}
+                        className="inline-flex items-center gap-1 text-xs font-medium text-rose-600 hover:text-rose-700 hover:bg-rose-50 px-2 py-1 rounded-lg transition cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" /> Remove
+                      </button>
+                    </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-medium text-slate-700">
+                        Company Name
+                      </label>
+                      <input
+                        type="text"
+                        value={emp.companyName}
+                        onChange={(e) => {
+                          const next = [...form.employments];
+                          next[idx].companyName = e.target.value;
+                          setForm({ ...form, employments: next });
+                        }}
+                        className="w-full h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-medium text-slate-700">
+                        Job / Work Role
+                      </label>
+                      <input
+                        type="text"
+                        value={emp.jobRole}
+                        onChange={(e) => {
+                          const next = [...form.employments];
+                          next[idx].jobRole = e.target.value;
+                          setForm({ ...form, employments: next });
+                        }}
+                        className="w-full h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                      />
+                    </div>
+                    <SmartDropdown
+                      label="Specialization"
+                      category="EMPLOYMENT_SPECIALIZATION"
+                      options={masters.EMPLOYMENT_SPECIALIZATION || []}
+                      value={emp.specialization}
+                      onChange={(val) => {
+                        const next = [...form.employments];
+                        next[idx].specialization = val;
+                        setForm({ ...form, employments: next });
+                      }}
+                      onOptionAdded={(item) =>
+                        appendMaster("EMPLOYMENT_SPECIALIZATION", item)
+                      }
+                    />
+
+                    {/* Shadcn Year Range Picker (From Year -> To Year) */}
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <label className="block text-xs font-medium text-slate-700">
+                          Experience Year Range (From – To)
+                        </label>
+                        {durationYears !== null && (
+                          <span className="text-[11px] font-medium text-blue-600">
+                            {durationYears === 0
+                              ? "< 1 yr"
+                              : `${durationYears} yr${durationYears > 1 ? "s" : ""}`}
+                          </span>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <Select
+                          value={String(emp.fromYear || "")}
+                          onValueChange={(val) => {
+                            if (!val) return;
+                            const next = [...form.employments];
+                            next[idx].fromYear = val;
+                            if (
+                              next[idx].toYear &&
+                              Number(next[idx].toYear) < Number(val)
+                            ) {
+                              next[idx].toYear = val;
+                            }
+                            setForm({ ...form, employments: next });
+                          }}
+                        >
+                          <SelectTrigger className="h-10 w-full rounded-lg border-slate-300 bg-white px-3 text-sm cursor-pointer">
+                            <SelectValue placeholder="From Year">
+                              {emp.fromYear || "From Year"}
+                            </SelectValue>
+                          </SelectTrigger>
+                          <SelectContent
+                            sideOffset={4}
+                            className="z-50 max-h-56 rounded-xl border-slate-200 bg-white shadow-xl"
+                          >
+                            {EXP_YEARS.map((yr) => (
+                              <SelectItem
+                                key={yr}
+                                value={yr}
+                                className="text-sm cursor-pointer"
+                              >
+                                {yr}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+
+                        <Select
+                          value={String(emp.toYear || "")}
+                          onValueChange={(val) => {
+                            if (!val) return;
+                            const next = [...form.employments];
+                            next[idx].toYear = val;
+                            setForm({ ...form, employments: next });
+                          }}
+                        >
+                          <SelectTrigger className="h-10 w-full rounded-lg border-slate-300 bg-white px-3 text-sm cursor-pointer">
+                            <SelectValue placeholder="To Year">
+                              {emp.toYear || "To Year"}
+                            </SelectValue>
+                          </SelectTrigger>
+                          <SelectContent
+                            sideOffset={4}
+                            className="z-50 max-h-56 rounded-xl border-slate-200 bg-white shadow-xl"
+                          >
+                            {EXP_YEARS.filter(
+                              (yr) =>
+                                !emp.fromYear || Number(yr) >= Number(emp.fromYear)
+                            ).map((yr) => (
+                              <SelectItem
+                                key={yr}
+                                value={yr}
+                                className="text-sm cursor-pointer"
+                              >
+                                {yr}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5 md:col-span-2">
+                      <label className="block text-xs font-medium text-slate-700">
+                        Remark
+                      </label>
+                      <input
+                        type="text"
+                        value={emp.remark}
+                        onChange={(e) => {
+                          const next = [...form.employments];
+                          next[idx].remark = e.target.value;
+                          setForm({ ...form, employments: next });
+                        }}
+                        className="w-full h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                      />
+                    </div>
+                  </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* STEP 3: FAMILY TAB */}
+      {step === 2 && (
+        <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-bold text-slate-900">
+              Family Contact & Occupation Details
+            </h2>
+            <button
+              type="button"
+              onClick={() =>
+                setForm({
+                  ...form,
+                  familyMembers: [
+                    ...form.familyMembers,
+                    {
+                      satsangStatus: "Satsangi",
+                      relationship: "",
+                      name: "",
+                      countryCode: "+91",
+                      mobileNo: "",
+                      email: "",
+                      birthDate: "",
+                      occupation: "Job",
+                      industryType: "",
+                      companyName: "",
+                      businessType: "",
+                      details: "",
+                    },
+                  ],
+                })
+              }
+              className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" /> Add Family Member
+            </button>
+          </div>
+
+          {form.familyMembers.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-4 text-center text-xs text-slate-500">
+              No family members added yet. Click &ldquo;+ Add Family Member&rdquo; to add one.
+            </div>
+          ) : (
+            form.familyMembers.map((fam: any, idx: number) => (
+              <div
+                key={idx}
+                className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3"
+              >
+                <div className="flex items-center justify-between border-b border-slate-200/70 pb-2">
+                  <span className="text-[11px] font-medium text-slate-500">
+                    Family Member #{idx + 1}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = form.familyMembers.filter(
+                        (_: any, i: number) => i !== idx
+                      );
+                      setForm({ ...form, familyMembers: next });
+                    }}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-rose-600 hover:text-rose-700 hover:bg-rose-50 px-2 py-1 rounded-lg transition cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Remove
+                  </button>
+                </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                <div className="space-y-1.5 min-w-0">
+                  <label className="block text-xs font-medium text-slate-700">
+                    Satsangi / Gunbhavi / Bin Satsangi
+                  </label>
+                  <select
+                    value={fam.satsangStatus}
+                    onChange={(e) => {
+                      const next = [...form.familyMembers];
+                      next[idx].satsangStatus = e.target.value;
+                      setForm({ ...form, familyMembers: next });
+                    }}
+                    className="w-full h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm cursor-pointer"
+                  >
+                    <option value="Satsangi">Satsangi</option>
+                    <option value="Gunbhavi">Gunbhavi</option>
+                    <option value="Bin Satsangi">Bin Satsangi</option>
+                  </select>
+                </div>
+
+                <SearchableOptionSelect
+                  label="Relationship"
+                  placeholder="Select Relationship"
+                  options={relationshipOptions}
+                  value={fam.relationship}
+                  onChange={(val) => {
+                    const next = [...form.familyMembers];
+                    next[idx].relationship = val;
+                    setForm({ ...form, familyMembers: next });
+                  }}
+                />
+
+                <div className="space-y-1.5 min-w-0">
+                  <label className="block text-xs font-medium text-slate-700">
+                    Full Name
+                  </label>
+                  <input
+                    type="text"
+                    value={fam.name}
+                    onChange={(e) => {
+                      const next = [...form.familyMembers];
+                      next[idx].name = sanitizeName(e.target.value);
+                      setForm({ ...form, familyMembers: next });
+                    }}
+                    className="w-full h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                  />
+                </div>
+
+                {/* Constrained wrapper prevents Mobile Number input from overflowing grid */}
+                <div className="min-w-0 overflow-hidden">
+                  <PhoneInput
+                    label="Mobile Number"
+                    countryCode={fam.countryCode}
+                    mobileNo={fam.mobileNo}
+                    onCountryChange={(c) => {
+                      const next = [...form.familyMembers];
+                      next[idx].countryCode = c;
+                      setForm({ ...form, familyMembers: next });
+                    }}
+                    onNumberChange={(n) => {
+                      const next = [...form.familyMembers];
+                      next[idx].mobileNo = n;
+                      setForm({ ...form, familyMembers: next });
+                    }}
+                  />
+                </div>
+
+                <div className="space-y-1.5 min-w-0">
+                  <label className="block text-xs font-medium text-slate-700">
+                    Email
+                  </label>
+                  <input
+                    type="email"
+                    value={fam.email}
+                    onChange={(e) => {
+                      const next = [...form.familyMembers];
+                      next[idx].email = e.target.value;
+                      setForm({ ...form, familyMembers: next });
+                    }}
+                    className="w-full h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                  />
+                </div>
+
+                {/* Simplified 3-dropdown Birth Date for Family Member */}
+                <FastDobPicker
+                  label="Birth Date (Optional)"
+                  colSpanClass="md:col-span-2"
+                  value={fam.birthDate}
+                  onChange={(iso) => {
+                    const next = [...form.familyMembers];
+                    next[idx].birthDate = iso;
+                    setForm({ ...form, familyMembers: next });
+                  }}
+                />
+
+                <div className="space-y-1.5 min-w-0">
+                  <label className="block text-xs font-medium text-slate-700">
+                    Occupation
+                  </label>
+                  <select
+                    value={fam.occupation}
+                    onChange={(e) => {
+                      const next = [...form.familyMembers];
+                      next[idx].occupation = e.target.value;
+                      setForm({ ...form, familyMembers: next });
+                    }}
+                    className="w-full h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm cursor-pointer"
+                  >
+                    <option value="Retired">Retired</option>
+                    <option value="Job">Job</option>
+                    <option value="Business / Farming">Business / Farming</option>
+                    <option value="Other">Other</option>
+                  </select>
+                </div>
+
+                {fam.occupation === "Job" && (
+                  <>
+                    <div className="space-y-1.5 min-w-0">
+                      <label className="block text-xs font-medium text-slate-700">
+                        Industry Type
+                      </label>
+                      <input
+                        type="text"
+                        value={fam.industryType}
+                        onChange={(e) => {
+                          const next = [...form.familyMembers];
+                          next[idx].industryType = e.target.value;
+                          setForm({ ...form, familyMembers: next });
+                        }}
+                        className="w-full h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                      />
+                    </div>
+                    <div className="space-y-1.5 min-w-0">
+                      <label className="block text-xs font-medium text-slate-700">
+                        Company Name
+                      </label>
+                      <input
+                        type="text"
+                        value={fam.companyName}
+                        onChange={(e) => {
+                          const next = [...form.familyMembers];
+                          next[idx].companyName = e.target.value;
+                          setForm({ ...form, familyMembers: next });
+                        }}
+                        className="w-full h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                      />
+                    </div>
+                  </>
+                )}
+
+                {fam.occupation === "Business / Farming" && (
+                  <div className="space-y-1.5 min-w-0">
+                    <label className="block text-xs font-medium text-slate-700">
+                      If Business, then which?
+                    </label>
+                    <input
+                      type="text"
+                      value={fam.businessType}
+                      onChange={(e) => {
+                        const next = [...form.familyMembers];
+                        next[idx].businessType = e.target.value;
+                        setForm({ ...form, familyMembers: next });
+                      }}
+                      className="w-full h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                    />
+                  </div>
+                )}
+
+                <div className="space-y-1.5 md:col-span-2 min-w-0">
+                  <label className="block text-xs font-medium text-slate-700">
+                    Additional Details
+                  </label>
+                  <input
+                    type="text"
+                    value={fam.details}
+                    onChange={(e) => {
+                      const next = [...form.familyMembers];
+                      next[idx].details = e.target.value;
+                      setForm({ ...form, familyMembers: next });
+                    }}
+                    className="w-full h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                  />
+                </div>
+              </div>
+            </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {/* STEP 4: CONTACT SECTION */}
+      {step === 3 && (
+        <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-6">
+          {(["primary", "secondary"] as const).map((slot, i) => (
+            <div key={slot} className="space-y-4">
+              <h2 className="text-sm font-bold text-slate-900 border-b border-slate-100 pb-2">
+                Mobile Number {i + 1} {i === 0 && "(Primary)"}
+              </h2>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="min-w-0">
+                  <PhoneInput
+                    label="Mobile Number"
+                    required={i === 0}
+                    countryCode={form.contact[slot].countryCode}
+                    mobileNo={form.contact[slot].mobileNo}
+                    onCountryChange={(c) =>
+                      setForm({
+                        ...form,
+                        contact: {
+                          ...form.contact,
+                          [slot]: { ...form.contact[slot], countryCode: c },
+                        },
+                      })
+                    }
+                    onNumberChange={(n) =>
+                      setForm({
+                        ...form,
+                        contact: {
+                          ...form.contact,
+                          [slot]: { ...form.contact[slot], mobileNo: n },
+                        },
+                      })
+                    }
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-medium text-slate-700">
+                    Email ID
+                  </label>
+                  <input
+                    type="email"
+                    value={form.contact[slot].email}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        contact: {
+                          ...form.contact,
+                          [slot]: {
+                            ...form.contact[slot],
+                            email: e.target.value,
+                          },
+                        },
+                      })
+                    }
+                    className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-medium text-slate-700">
+                    WhatsApp Number
+                  </label>
+                  <input
+                    type="text"
+                    value={form.contact[slot].whatsapp}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        contact: {
+                          ...form.contact,
+                          [slot]: {
+                            ...form.contact[slot],
+                            whatsapp: e.target.value.replace(/\D/g, ""),
+                          },
+                        },
+                      })
+                    }
+                    className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
+                  />
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* STEP 5: SATSANG NETWORK & SEVA */}
+      {step === 4 && (
+        <div className="space-y-6">
+          <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-5">
+            <h2 className="text-sm font-bold text-slate-900">
+              5.1 Satsang Network
+            </h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-slate-700">
+                  BAPS ID
+                </label>
+                <input
+                  type="text"
+                  value={form.satsang.bapsId}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      satsang: { ...form.satsang, bapsId: e.target.value },
+                    })
+                  }
+                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-slate-700">
+                  Satsangi Since (Year)
+                </label>
+                <input
+                  type="number"
+                  placeholder="2015"
+                  value={form.satsang.satsangiSince}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      satsang: {
+                        ...form.satsang,
+                        satsangiSince: e.target.value,
+                      },
+                    })
+                  }
+                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
+                />
+              </div>
+            </div>
+
+            {/* Chhatralaya Radio + Fields */}
+         {/* Chhatralaya Radio + Multiple Year-Range Records */}
+            <div className="space-y-3 pt-3 border-t border-slate-100">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-6">
+                  <span className="text-xs font-medium text-slate-700">
+                    Chhatralaya Student?
+                  </span>
+                  {[true, false].map((val) => (
+                    <label
+                      key={String(val)}
+                      className="inline-flex items-center gap-1.5 text-xs cursor-pointer"
+                    >
+                      <input
+                        type="radio"
+                        checked={form.satsang.hasChhatralaya === val}
+                        onChange={() =>
+                          setForm({
+                            ...form,
+                            satsang: { ...form.satsang, hasChhatralaya: val },
+                          })
+                        }
+                        className="cursor-pointer"
+                      />
+                      {val ? "Yes" : "No"}
+                    </label>
+                  ))}
+                </div>
+
+                {form.satsang.hasChhatralaya && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setForm({
+                        ...form,
+                        satsang: {
+                          ...form.satsang,
+                          chhatralayas: [
+                            ...form.satsang.chhatralayas,
+                            { name: "", from: "", to: "" },
+                          ],
+                        },
+                      })
+                    }
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Add New Chhatralaya
+                  </button>
+                )}
+              </div>
+
+              {form.satsang.hasChhatralaya &&
+                (form.satsang.chhatralayas.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-4 text-center text-xs text-slate-500">
+                    No Chhatralaya added yet. Click &ldquo;+ Add New Chhatralaya&rdquo; to add one.
+                  </div>
+                ) : (
+                  form.satsang.chhatralayas.map((ch: any, idx: number) => (
+                    <div
+                      key={idx}
+                      className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3"
+                    >
+                      <div className="flex items-center justify-between border-b border-slate-200/70 pb-2">
+                        <span className="text-[11px] font-medium text-slate-500">
+                          Chhatralaya #{idx + 1}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = form.satsang.chhatralayas.filter(
+                              (_: any, i: number) => i !== idx
+                            );
+                            setForm({
+                              ...form,
+                              satsang: {
+                                ...form.satsang,
+                                chhatralayas: next,
+                              },
+                            });
+                          }}
+                          className="inline-flex items-center gap-1 text-xs font-medium text-rose-600 hover:text-rose-700 hover:bg-rose-50 px-2 py-1 rounded-lg transition cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" /> Remove
+                        </button>
+                      </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <SmartDropdown
+                        label="Chhatralaya Name"
+                        category="CHHATRALAYA"
+                        options={masters.CHHATRALAYA || []}
+                        value={ch.name}
+                        onChange={(val) => {
+                          const next = [...form.satsang.chhatralayas];
+                          next[idx].name = val;
+                          setForm({
+                            ...form,
+                            satsang: { ...form.satsang, chhatralayas: next },
+                          });
+                        }}
+                        onOptionAdded={(item) =>
+                          appendMaster("CHHATRALAYA", item)
+                        }
+                      />
+
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-medium text-slate-700">
+                          Duration Year Range (From – To)
+                        </label>
+                        <div className="grid grid-cols-2 gap-2">
+                          <Select
+                            value={String(ch.from || "")}
+                            onValueChange={(val) => {
+                              if (!val) return;
+                              const next = [...form.satsang.chhatralayas];
+                              next[idx].from = val;
+                              if (
+                                next[idx].to &&
+                                Number(next[idx].to) < Number(val)
+                              ) {
+                                next[idx].to = val;
+                              }
+                              setForm({
+                                ...form,
+                                satsang: {
+                                  ...form.satsang,
+                                  chhatralayas: next,
+                                },
+                              });
+                            }}
+                          >
+                            <SelectTrigger className="h-10 w-full rounded-lg border-slate-300 bg-white px-3 text-sm cursor-pointer">
+                              <SelectValue placeholder="From Year">
+                                {ch.from || "From Year"}
+                              </SelectValue>
+                            </SelectTrigger>
+                            <SelectContent
+                              sideOffset={4}
+                              className="z-50 max-h-56 rounded-xl border-slate-200 bg-white shadow-xl"
+                            >
+                              {EXP_YEARS.map((yr) => (
+                                <SelectItem
+                                  key={yr}
+                                  value={yr}
+                                  className="text-sm cursor-pointer"
+                                >
+                                  {yr}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+
+                          <Select
+                            value={String(ch.to || "")}
+                            onValueChange={(val) => {
+                              if (!val) return;
+                              const next = [...form.satsang.chhatralayas];
+                              next[idx].to = val;
+                              setForm({
+                                ...form,
+                                satsang: {
+                                  ...form.satsang,
+                                  chhatralayas: next,
+                                },
+                              });
+                            }}
+                          >
+                            <SelectTrigger className="h-10 w-full rounded-lg border-slate-300 bg-white px-3 text-sm cursor-pointer">
+                              <SelectValue placeholder="To Year">
+                                {ch.to || "To Year"}
+                              </SelectValue>
+                            </SelectTrigger>
+                            <SelectContent
+                              sideOffset={4}
+                              className="z-50 max-h-56 rounded-xl border-slate-200 bg-white shadow-xl"
+                            >
+                              {EXP_YEARS.filter(
+                                (yr) =>
+                                  !ch.from || Number(yr) >= Number(ch.from)
+                              ).map((yr) => (
+                                <SelectItem
+                                  key={yr}
+                                  value={yr}
+                                  className="text-sm cursor-pointer"
+                                >
+                                  {yr}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  ))
+                ))}
+            </div>
+
+            {/* Vidyamandir Radio + Multiple Year-Range Records */}
+            <div className="space-y-3 pt-3 border-t border-slate-100">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-6">
+                  <span className="text-xs font-medium text-slate-700">
+                    Vidyamandir Student?
+                  </span>
+                  {[true, false].map((val) => (
+                    <label
+                      key={String(val)}
+                      className="inline-flex items-center gap-1.5 text-xs cursor-pointer"
+                    >
+                      <input
+                        type="radio"
+                        checked={form.satsang.hasVidyamandir === val}
+                        onChange={() =>
+                          setForm({
+                            ...form,
+                            satsang: { ...form.satsang, hasVidyamandir: val },
+                          })
+                        }
+                        className="cursor-pointer"
+                      />
+                      {val ? "Yes" : "No"}
+                    </label>
+                  ))}
+                </div>
+                {form.satsang.hasVidyamandir && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setForm({
+                        ...form,
+                        satsang: {
+                          ...form.satsang,
+                          vidyamandirs: [
+                            ...form.satsang.vidyamandirs,
+                            { name: "", from: "", to: "" },
+                          ],
+                        },
+                      })
+                    }
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Add New Vidyamandir
+                  </button>
+                )}
+              </div>
+
+              {form.satsang.hasVidyamandir &&
+                (form.satsang.vidyamandirs.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-4 text-center text-xs text-slate-500">
+                    No Vidyamandir added yet. Click &ldquo;+ Add New Vidyamandir&rdquo; to add one.
+                  </div>
+                ) : (
+                  form.satsang.vidyamandirs.map((vm: any, idx: number) => (
+                    <div
+                      key={idx}
+                      className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3"
+                    >
+                      <div className="flex items-center justify-between border-b border-slate-200/70 pb-2">
+                        <span className="text-[11px] font-medium text-slate-500">
+                          Vidyamandir #{idx + 1}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = form.satsang.vidyamandirs.filter(
+                              (_: any, i: number) => i !== idx
+                            );
+                            setForm({
+                              ...form,
+                              satsang: {
+                                ...form.satsang,
+                                vidyamandirs: next,
+                              },
+                            });
+                          }}
+                          className="inline-flex items-center gap-1 text-xs font-medium text-rose-600 hover:text-rose-700 hover:bg-rose-50 px-2 py-1 rounded-lg transition cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" /> Remove
+                        </button>
+                      </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <SmartDropdown
+                        label="Vidyamandir Name"
+                        category="VIDYAMANDIR"
+                        options={masters.VIDYAMANDIR || []}
+                        value={vm.name}
+                        onChange={(val) => {
+                          const next = [...form.satsang.vidyamandirs];
+                          next[idx].name = val;
+                          setForm({
+                            ...form,
+                            satsang: { ...form.satsang, vidyamandirs: next },
+                          });
+                        }}
+                        onOptionAdded={(item) =>
+                          appendMaster("VIDYAMANDIR", item)
+                        }
+                      />
+
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-medium text-slate-700">
+                          Duration Year Range (From – To)
+                        </label>
+                        <div className="grid grid-cols-2 gap-2">
+                          <Select
+                            value={String(vm.from || "")}
+                            onValueChange={(val) => {
+                              if (!val) return;
+                              const next = [...form.satsang.vidyamandirs];
+                              next[idx].from = val;
+                              if (
+                                next[idx].to &&
+                                Number(next[idx].to) < Number(val)
+                              ) {
+                                next[idx].to = val;
+                              }
+                              setForm({
+                                ...form,
+                                satsang: {
+                                  ...form.satsang,
+                                  vidyamandirs: next,
+                                },
+                              });
+                            }}
+                          >
+                            <SelectTrigger className="h-10 w-full rounded-lg border-slate-300 bg-white px-3 text-sm cursor-pointer">
+                              <SelectValue placeholder="From Year">
+                                {vm.from || "From Year"}
+                              </SelectValue>
+                            </SelectTrigger>
+                            <SelectContent
+                              sideOffset={4}
+                              className="z-50 max-h-56 rounded-xl border-slate-200 bg-white shadow-xl"
+                            >
+                              {EXP_YEARS.map((yr) => (
+                                <SelectItem
+                                  key={yr}
+                                  value={yr}
+                                  className="text-sm cursor-pointer"
+                                >
+                                  {yr}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+
+                          <Select
+                            value={String(vm.to || "")}
+                            onValueChange={(val) => {
+                              if (!val) return;
+                              const next = [...form.satsang.vidyamandirs];
+                              next[idx].to = val;
+                              setForm({
+                                ...form,
+                                satsang: {
+                                  ...form.satsang,
+                                  vidyamandirs: next,
+                                },
+                              });
+                            }}
+                          >
+                            <SelectTrigger className="h-10 w-full rounded-lg border-slate-300 bg-white px-3 text-sm cursor-pointer">
+                              <SelectValue placeholder="To Year">
+                                {vm.to || "To Year"}
+                              </SelectValue>
+                            </SelectTrigger>
+                            <SelectContent
+                              sideOffset={4}
+                              className="z-50 max-h-56 rounded-xl border-slate-200 bg-white shadow-xl"
+                            >
+                              {EXP_YEARS.filter(
+                                (yr) =>
+                                  !vm.from || Number(yr) >= Number(vm.from)
+                              ).map((yr) => (
+                                <SelectItem
+                                  key={yr}
+                                  value={yr}
+                                  className="text-sm cursor-pointer"
+                                >
+                                  {yr}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  ))
+                ))}
+            </div>
+          </div>
+
+          {/* 5.2 Registered Karyakar Seva & 5.4 Utsav Samaiya Seva */}
+          <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-5">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-bold text-slate-900">
+                5.2 Registered Karyakar Seva
+              </h2>
+              <button
+                type="button"
+                onClick={() =>
+                  setForm({
+                    ...form,
+                    satsang: {
+                      ...form.satsang,
+                      registeredKaryakar: [
+                        ...form.satsang.registeredKaryakar,
+                        { activity: "", designation: "", details: "" },
+                      ],
+                    },
+                  })
+                }
+                className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" /> Add New Satsang Seva
+              </button>
+            </div>
+            {form.satsang.registeredKaryakar.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-4 text-center text-xs text-slate-500">
+                No registered karyakar seva added yet. Click &ldquo;+ Add New Satsang Seva&rdquo; to add one.
+              </div>
+            ) : (
+              form.satsang.registeredKaryakar.map((rk: any, idx: number) => (
+                <div
+                  key={idx}
+                  className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end p-3 rounded-xl bg-slate-50 border border-slate-200"
+                >
+                  <SmartDropdown
+                    label="Activity"
+                    category="KARYAKAR_ACTIVITY"
+                    options={masters.KARYAKAR_ACTIVITY || []}
+                    value={rk.activity}
+                    onChange={(val) => {
+                      const next = form.satsang.registeredKaryakar.map((item: any, i: number) =>
+                        i === idx ? { ...item, activity: val } : item
+                      );
+                      setForm({
+                        ...form,
+                        satsang: { ...form.satsang, registeredKaryakar: next },
+                      });
+                    }}
+                    onOptionAdded={(item) =>
+                      appendMaster("KARYAKAR_ACTIVITY", item)
+                    }
+                  />
+                  <SmartDropdown
+                    label="Designation"
+                    category="DESIGNATION"
+                    options={masters.DESIGNATION || []}
+                    value={rk.designation}
+                    onChange={(val) => {
+                      const next = form.satsang.registeredKaryakar.map((item: any, i: number) =>
+                        i === idx ? { ...item, designation: val } : item
+                      );
+                      setForm({
+                        ...form,
+                        satsang: { ...form.satsang, registeredKaryakar: next },
+                      });
+                    }}
+                    onOptionAdded={(item) => appendMaster("DESIGNATION", item)}
+                  />
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-medium text-slate-700">
+                      Details
+                    </label>
+                    <input
+                      type="text"
+                      value={rk.details}
+                      onChange={(e) => {
+                        const next = form.satsang.registeredKaryakar.map((item: any, i: number) =>
+                          i === idx ? { ...item, details: e.target.value } : item
+                        );
+                        setForm({
+                          ...form,
+                          satsang: { ...form.satsang, registeredKaryakar: next },
+                        });
+                      }}
+                      className="w-full h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = form.satsang.registeredKaryakar.filter(
+                        (_: any, i: number) => i !== idx
+                      );
+                      setForm({
+                        ...form,
+                        satsang: { ...form.satsang, registeredKaryakar: next },
+                      });
+                    }}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-rose-600 hover:text-rose-700 hover:bg-rose-50 px-2.5 py-2 rounded-lg w-fit transition cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Remove
+                  </button>
+                </div>
+              ))
+            )}
+
+            {/* 5.4 Utsav - Samaiya Seva */}
+            <div className="flex items-center justify-between pt-4 border-t border-slate-100">
+              <h2 className="text-sm font-bold text-slate-900">
+                5.4 Utsav - Samaiya Seva
+              </h2>
+              <button
+                type="button"
+                onClick={() =>
+                  setForm({
+                    ...form,
+                    satsang: {
+                      ...form.satsang,
+                      utsavSeva: [
+                        ...form.satsang.utsavSeva,
+                        {
+                          utsavName: "",
+                          department: "",
+                          roleType: "Swayam Sevak",
+                          skillDetails: "",
+                          santName: "",
+                          days: "",
+                        },
+                      ],
+                    },
+                  })
+                }
+                className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" /> Add New Utsav Seva
+              </button>
+            </div>
+            {form.satsang.utsavSeva.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-4 text-center text-xs text-slate-500">
+                No utsav seva added yet. Click &ldquo;+ Add New Utsav Seva&rdquo; to add one.
+              </div>
+            ) : (
+              form.satsang.utsavSeva.map((ut: any, idx: number) => (
+                <div
+                  key={idx}
+                  className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3"
+                >
+                  <div className="flex items-center justify-between border-b border-slate-200/70 pb-2">
+                    <span className="text-[11px] font-medium text-slate-500">
+                      Utsav Seva #{idx + 1}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = form.satsang.utsavSeva.filter(
+                          (_: any, i: number) => i !== idx
+                        );
+                        setForm({
+                          ...form,
+                          satsang: { ...form.satsang, utsavSeva: next },
+                        });
+                      }}
+                      className="inline-flex items-center gap-1 text-xs font-medium text-rose-600 hover:text-rose-700 hover:bg-rose-50 px-2 py-1 rounded-lg transition cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Remove
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-medium text-slate-700">
+                        Utsav Name
+                      </label>
+                      <input
+                        type="text"
+                        value={ut.utsavName}
+                        onChange={(e) => {
+                          const next = form.satsang.utsavSeva.map((item: any, i: number) =>
+                            i === idx ? { ...item, utsavName: e.target.value } : item
+                          );
+                          setForm({
+                            ...form,
+                            satsang: { ...form.satsang, utsavSeva: next },
+                          });
+                        }}
+                        className="w-full h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-medium text-slate-700">
+                        Department
+                      </label>
+                      <input
+                        type="text"
+                        value={ut.department}
+                        onChange={(e) => {
+                          const next = form.satsang.utsavSeva.map((item: any, i: number) =>
+                            i === idx ? { ...item, department: e.target.value } : item
+                          );
+                          setForm({
+                            ...form,
+                            satsang: { ...form.satsang, utsavSeva: next },
+                          });
+                        }}
+                        className="w-full h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-medium text-slate-700">
+                        Seva Role
+                      </label>
+                      <div className="flex gap-4 pt-2">
+                        {["Skilled", "Swayam Sevak"].map((roleOpt) => (
+                          <label
+                            key={roleOpt}
+                            className="inline-flex items-center gap-1.5 text-xs font-normal cursor-pointer"
+                          >
+                            <input
+                              type="radio"
+                              checked={ut.roleType === roleOpt}
+                              onChange={() => {
+                                const next = form.satsang.utsavSeva.map((item: any, i: number) =>
+                                  i === idx
+                                    ? {
+                                        ...item,
+                                        roleType: roleOpt,
+                                        skillDetails:
+                                          roleOpt === "Swayam Sevak" ? "" : item.skillDetails,
+                                      }
+                                    : item
+                                );
+                                setForm({
+                                  ...form,
+                                  satsang: { ...form.satsang, utsavSeva: next },
+                                });
+                              }}
+                              className="cursor-pointer"
+                            />
+                            {roleOpt}
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                    {ut.roleType === "Skilled" && (
+                      <div className="md:col-span-3">
+                        <GujaratiInput
+                          label="Skill Details (Required) *"
+                          value={ut.skillDetails}
+                          onChange={(val) => {
+                            const next = form.satsang.utsavSeva.map((item: any, i: number) =>
+                              i === idx ? { ...item, skillDetails: val } : item
+                            );
+                            setForm({
+                              ...form,
+                              satsang: { ...form.satsang, utsavSeva: next },
+                            });
+                          }}
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* STEP 6: OTHER (TALENT, ACHIEVEMENT, LANGUAGE PROFICIENCY & SEVAK STATUS) */}
+      {step === 5 && (
+        <div className="space-y-6">
+          {/* 6.1 Talent & 6.2 Achievement */}
+          <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-5">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-bold text-slate-900">
+                6.1 Talent
+              </h2>
+              <button
+                type="button"
+                onClick={() =>
+                  setForm({
+                    ...form,
+                    other: {
+                      ...form.other,
+                      talents: [
+                        ...form.other.talents,
+                        { talent: "", grade: "", detail: "", experience: "" },
+                      ],
+                    },
+                  })
+                }
+                className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" /> Add New Talent
+              </button>
+            </div>
+
+            {form.other.talents.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-4 text-center text-xs text-slate-500">
+                No talents added yet. Click &ldquo;+ Add New Talent&rdquo; to add one.
+              </div>
+            ) : (
+              form.other.talents.map((tal: any, idx: number) => (
+                <div
+                  key={idx}
+                  className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3"
+                >
+                  <div className="flex items-center justify-between border-b border-slate-200/70 pb-2">
+                    <span className="text-[11px] font-medium text-slate-500">
+                      Talent #{idx + 1}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = form.other.talents.filter(
+                          (_: any, i: number) => i !== idx
+                        );
+                        setForm({ ...form, other: { ...form.other, talents: next } });
+                      }}
+                      className="inline-flex items-center gap-1 text-xs font-medium text-rose-600 hover:text-rose-700 hover:bg-rose-50 px-2 py-1 rounded-lg transition cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Remove
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                    <input
+                      placeholder="Talent (e.g. Tabla)"
+                      value={tal.talent}
+                      onChange={(e) => {
+                        const next = form.other.talents.map((item: any, i: number) =>
+                          i === idx ? { ...item, talent: e.target.value } : item
+                        );
+                        setForm({ ...form, other: { ...form.other, talents: next } });
+                      }}
+                      className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                    />
+                    <input
+                      placeholder="Grade"
+                      value={tal.grade}
+                      onChange={(e) => {
+                        const next = form.other.talents.map((item: any, i: number) =>
+                          i === idx ? { ...item, grade: e.target.value } : item
+                        );
+                        setForm({ ...form, other: { ...form.other, talents: next } });
+                      }}
+                      className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                    />
+                    <input
+                      placeholder="Detail"
+                      value={tal.detail}
+                      onChange={(e) => {
+                        const next = form.other.talents.map((item: any, i: number) =>
+                          i === idx ? { ...item, detail: e.target.value } : item
+                        );
+                        setForm({ ...form, other: { ...form.other, talents: next } });
+                      }}
+                      className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                    />
+                    <input
+                      placeholder="Years / Months of Experience"
+                      value={tal.experience}
+                      onChange={(e) => {
+                        const next = form.other.talents.map((item: any, i: number) =>
+                          i === idx ? { ...item, experience: e.target.value } : item
+                        );
+                        setForm({ ...form, other: { ...form.other, talents: next } });
+                      }}
+                      className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                    />
+                  </div>
+                </div>
+              ))
+            )}
+
+            <div className="space-y-4 pt-3 border-t border-slate-100">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-bold text-slate-900">
+                  6.2 Achievement
+                </h2>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setForm({
+                      ...form,
+                      other: {
+                        ...form.other,
+                        achievements: [
+                          ...form.other.achievements,
+                          { category: "", otherAchievement: "", remarks: "" },
+                        ],
+                      },
+                    })
+                  }
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Add New Achievement
+                </button>
+              </div>
+
+              {form.other.achievements.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-4 text-center text-xs text-slate-500">
+                  No achievements added yet. Click &ldquo;+ Add New Achievement&rdquo; to add one.
+                </div>
+              ) : (
+                form.other.achievements.map((ach: any, idx: number) => (
+                  <div
+                    key={idx}
+                    className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3"
+                  >
+                    <div className="flex items-center justify-between border-b border-slate-200/70 pb-2">
+                      <span className="text-[11px] font-medium text-slate-500">
+                        Achievement #{idx + 1}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = form.other.achievements.filter(
+                            (_: any, i: number) => i !== idx
+                          );
+                          setForm({
+                            ...form,
+                            other: { ...form.other, achievements: next },
+                          });
+                        }}
+                        className="inline-flex items-center gap-1 text-xs font-medium text-rose-600 hover:text-rose-700 hover:bg-rose-50 px-2 py-1 rounded-lg transition cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" /> Remove
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                      <SmartDropdown
+                        label="Achievement Category"
+                        category="ACHIEVEMENT"
+                        options={masters.ACHIEVEMENT || []}
+                        value={ach.category}
+                        onChange={(val) => {
+                          const next = form.other.achievements.map((item: any, i: number) =>
+                            i === idx ? { ...item, category: val } : item
+                          );
+                          setForm({
+                            ...form,
+                            other: { ...form.other, achievements: next },
+                          });
+                        }}
+                        onOptionAdded={(item) => appendMaster("ACHIEVEMENT", item)}
+                      />
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-medium text-slate-700">
+                          Other Achievement
+                        </label>
+                        <input
+                          type="text"
+                          value={ach.otherAchievement}
+                          onChange={(e) => {
+                            const next = form.other.achievements.map((item: any, i: number) =>
+                              i === idx ? { ...item, otherAchievement: e.target.value } : item
+                            );
+                            setForm({
+                              ...form,
+                              other: { ...form.other, achievements: next },
+                            });
+                          }}
+                          className="w-full h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-medium text-slate-700">
+                          Remarks
+                        </label>
+                        <input
+                          type="text"
+                          value={ach.remarks}
+                          onChange={(e) => {
+                            const next = form.other.achievements.map((item: any, i: number) =>
+                              i === idx ? { ...item, remarks: e.target.value } : item
+                            );
+                            setForm({
+                              ...form,
+                              other: { ...form.other, achievements: next },
+                            });
+                          }}
+                          className="w-full h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+          {/* 6.3 Language Proficiency & 6.4 Sevak Status */}
+          <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-5">
+            <h2 className="text-sm font-bold text-slate-900">
+              6.3 Language Proficiency & 6.4 Sevak Status
+            </h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
+              <SmartDropdown
+                label="Preferred Language for Communication"
+                category="PREFERRED_LANGUAGE"
+                options={masters.PREFERRED_LANGUAGE || []}
+                value={form.other.preferredLanguage}
+                onChange={(val) =>
+                  setForm({
+                    ...form,
+                    other: { ...form.other, preferredLanguage: val },
+                  })
+                }
+                onOptionAdded={(item) =>
+                  appendMaster("PREFERRED_LANGUAGE", item)
+                }
+              />
+              <div className="flex justify-start md:justify-end pb-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setForm({
+                      ...form,
+                      other: {
+                        ...form.other,
+                        languageProficiency: [
+                          ...form.other.languageProficiency,
+                          {
+                            language: "",
+                            listening: "Good",
+                            reading: "Good",
+                            speaking: "Good",
+                            writing: "Good",
+                          },
+                        ],
+                      },
+                    })
+                  }
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Add Language Proficiency
+                </button>
+              </div>
+            </div>
+
+            {form.other.languageProficiency.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-4 text-center text-xs text-slate-500">
+                No language proficiency added yet. Click &ldquo;+ Add Language Proficiency&rdquo; to add one.
+              </div>
+            ) : (
+              form.other.languageProficiency.map((langItem: any, idx: number) => (
+                <div
+                  key={idx}
+                  className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-4"
+                >
+                  <div className="flex items-center justify-between border-b border-slate-200/70 pb-2">
+                    <span className="text-[11px] font-medium text-slate-500">
+                      Language #{idx + 1}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = form.other.languageProficiency.filter(
+                          (_: any, i: number) => i !== idx
+                        );
+                        setForm({
+                          ...form,
+                          other: { ...form.other, languageProficiency: next },
+                        });
+                      }}
+                      className="inline-flex items-center gap-1 text-xs font-medium text-rose-600 hover:text-rose-700 hover:bg-rose-50 px-2 py-1 rounded-lg transition cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Remove
+                    </button>
+                  </div>
+
+                  <div className="max-w-md">
+                    <SmartDropdown
+                      label="Language Name"
+                      category="LANGUAGE"
+                      options={masters.LANGUAGE || []}
+                      value={langItem.language}
+                      onChange={(val) => {
+                        const next = form.other.languageProficiency.map((item: any, i: number) =>
+                          i === idx ? { ...item, language: val } : item
+                        );
+                        setForm({
+                          ...form,
+                          other: { ...form.other, languageProficiency: next },
+                        });
+                      }}
+                      onOptionAdded={(item) => appendMaster("LANGUAGE", item)}
+                    />
+                  </div>
+
+                  {/* 4x4 Radio Matrix */}
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 p-4 rounded-xl bg-white border border-slate-200">
+                    {(["listening", "reading", "speaking", "writing"] as const).map(
+                      (skill) => (
+                        <div key={skill} className="space-y-2">
+                          <p className="text-xs font-semibold capitalize text-slate-800">
+                            {skill}
+                          </p>
+                          {["Very Good", "Good", "Poor", "Very Poor"].map((level) => (
+                            <label
+                              key={level}
+                              className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer"
+                            >
+                              <input
+                                type="radio"
+                                name={`lang_${idx}_${skill}`}
+                                checked={langItem[skill] === level}
+                                onChange={() => {
+                                  const next = form.other.languageProficiency.map(
+                                    (item: any, i: number) =>
+                                      i === idx ? { ...item, [skill]: level } : item
+                                  );
+                                  setForm({
+                                    ...form,
+                                    other: {
+                                      ...form.other,
+                                      languageProficiency: next,
+                                    },
+                                  });
+                                }}
+                                className="cursor-pointer"
+                              />
+                              {level}
+                            </label>
+                          ))}
+                        </div>
+                      )
+                    )}
+                  </div>
+                </div>
+              ))
+            )}
+
+            {/* 6.4 Sevak Status */}
+            <div className="pt-4 border-t border-slate-100 space-y-2">
+              <p className="text-xs font-semibold text-slate-800">
+                6.4 Sevak Status
+              </p>
+              <div className="flex flex-wrap gap-6">
+                {["Not Arrived", "Arrived", "Not Complete"].map((st) => (
+                  <label
+                    key={st}
+                    className="inline-flex items-center gap-2 text-xs font-medium text-slate-800 cursor-pointer"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={form.status === st}
+                      onChange={() => handleStatusChange(st)}
+                      className="rounded border-slate-300 text-blue-600 cursor-pointer"
+                    />
+                    {st}
+                  </label>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Wizard Footer Controls */}
+      <div className="flex items-center justify-between pt-2">
+        <button
+          type="button"
+          disabled={step === 0 || submitting}
+          onClick={() => setStep(step - 1)}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          Previous
+        </button>
+
+        <div className="flex items-center gap-3">
+          {step < STEPS.length - 1 && (
+            <button
+              type="button"
+              disabled={!isEditMode && !isStepValid()}
+              onClick={() => setStep(step + 1)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
+            >
+              Next Step
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          )}
+
+          {isEditMode ? (
+            <button
+              type="button"
+              disabled={!hasChanges || submitting}
+              onClick={requestEditSave}
+              className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-2.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
+            >
+              {submitting ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Save className="w-4 h-4" />
+              )}
+              {submitting ? submitStatus || "Saving..." : "Save Changes"}
+            </button>
+          ) : (
+            step === STEPS.length - 1 && (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={handleFinalSubmit}
+                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-2.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 transition cursor-pointer"
+              >
+                {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                {submitting
+                  ? submitStatus || "Saving..."
+                  : "Complete & Save Registration"}
+              </button>
+            )
+          )}
+        </div>
+      </div>
+
+      {/* Edit Confirmation Popup */}
+      <Dialog open={showEditConfirm} onOpenChange={setShowEditConfirm}>
+        <DialogContent showCloseButton={false} className="sm:max-w-md rounded-2xl p-6">
+          <DialogHeader>
+            <DialogTitle className="text-base font-semibold text-slate-900">
+              Confirm Sevak Update
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-600">
+              Are you sure you want to edit and save changes for this Sevak?
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="mt-2 bg-transparent border-0 p-0 m-0 flex-row justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setShowEditConfirm(false)}
+              className="rounded-xl text-xs cursor-pointer"
+            >
+              No
+            </Button>
+            <Button
+              type="button"
+              onClick={() => {
+                setShowEditConfirm(false);
+                handleFinalSubmit();
+              }}
+              className="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs cursor-pointer"
+            >
+              Yes, Save Changes
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

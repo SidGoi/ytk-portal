@@ -2,52 +2,117 @@
 
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
+import { toast } from "sonner";
 import { Pagination } from "@/components/ui/Pagination";
 import { TableRowsSkeleton } from "@/components/ui/PageSkeletons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { UserPlus, Search, Pencil, Trash2 } from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { UserPlus, Search, Pencil, Trash2, Loader2 } from "lucide-react";
 
 export default function SevakDirectoryPage() {
   const [sevaks, setSevaks] = useState<any[]>([]);
+  const [kshetraMap, setKshetraMap] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [total, setTotal] = useState(0);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState<{
+    id: string;
+    name: string;
+    ytkId?: string;
+  } | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const loadSevaks = useCallback(async () => {
     setLoading(true);
-    const res = await fetch(
-      `/api/sevaks?page=${page}&search=${encodeURIComponent(search)}&status=${encodeURIComponent(
-        statusFilter
-      )}`
-    );
-    const data = await res.json();
-    setSevaks(data.sevaks || []);
-    setTotalPages(data.totalPages || 1);
-    setTotal(data.total || 0);
-    setLoading(false);
+    try {
+      const res = await fetch(
+        `/api/sevaks?page=${page}&search=${encodeURIComponent(search)}&status=${encodeURIComponent(
+          statusFilter
+        )}`
+      );
+      const data = await res.json();
+      setSevaks(data.sevaks || []);
+      setTotalPages(data.totalPages || 1);
+      setTotal(data.total || 0);
+    } catch {
+      toast.error("Failed to load Sevaks.");
+    } finally {
+      setLoading(false);
+    }
   }, [page, search, statusFilter]);
 
   useEffect(() => {
     loadSevaks();
   }, [loadSevaks]);
 
-  const updateStatus = async (id: string, status: string) => {
+  useEffect(() => {
+    fetch("/api/masters/KSHETRA")
+      .then((r) => r.json())
+      .then((items) => {
+        if (Array.isArray(items)) {
+          const map: Record<string, string> = {};
+          for (const item of items) {
+            if (item?._id && item?.name) map[String(item._id)] = item.name;
+          }
+          setKshetraMap(map);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const updateStatus = async (id: string, status: string, prevStatus: string) => {
+    if (status === prevStatus) return;
     setSevaks((prev) => prev.map((s) => (s._id === id ? { ...s, status } : s)));
-    await fetch(`/api/sevaks/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status }),
-    });
+    try {
+      const res = await fetch(`/api/sevaks/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error || "Failed to update status.");
+      }
+      toast.success(`Status updated to "${status}".`);
+    } catch (err: any) {
+      setSevaks((prev) =>
+        prev.map((s) => (s._id === id ? { ...s, status: prevStatus } : s))
+      );
+      toast.error(err?.message || "Failed to update status.");
+    }
   };
 
-  const handleDelete = async (id: string, name: string) => {
-    if (!confirm(`Are you sure you want to delete ${name}?`)) return;
-    const res = await fetch(`/api/sevaks/${id}`, { method: "DELETE" });
-    if (res.ok) loadSevaks();
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      const res = await fetch(`/api/sevaks/${deleteTarget.id}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data?.error || "Failed to delete Sevak.");
+        return;
+      }
+      toast.success(`${deleteTarget.name} deleted successfully.`);
+      setDeleteTarget(null);
+      loadSevaks();
+    } catch {
+      toast.error("Failed to delete Sevak.");
+    } finally {
+      setDeleting(false);
+    }
   };
 
   return (
@@ -123,9 +188,21 @@ export default function SevakDirectoryPage() {
                 sevaks.map((s) => {
                   const fullName = `${s.personal?.firstName || ""} ${s.personal?.middleName || ""} ${s.personal?.lastName || ""}`.trim();
                   const avatarUrl = s.personal?.latestPhotoUrl || s.personal?.sevakPhotoUrl;
+                  const cityVal = s.addresses?.current?.cityVillage;
+                  const cityDisplay =
+                    typeof cityVal === "string"
+                      ? cityVal
+                      : cityVal?.name || "—";
+                  const kshetraVal = s.addresses?.talimKshetra;
+                  const kshetraDisplay =
+                    typeof kshetraVal === "object" && kshetraVal !== null
+                      ? kshetraVal.name || "—"
+                      : kshetraMap[String(kshetraVal || "")] || kshetraVal || "—";
                   return (
                     <tr key={s._id} className="hover:bg-slate-50/80">
-                      <td className="py-3 px-4 font-semibold text-slate-700">{s.rollNo}</td>
+                      <td className="py-3 px-4 font-semibold text-slate-700">
+                        {s.rollNumber ?? s.rollNo ?? "—"}
+                      </td>
                       <td className="py-3 px-4">
                         {avatarUrl ? (
                           <img
@@ -142,8 +219,7 @@ export default function SevakDirectoryPage() {
                       <td className="py-3 px-4 font-mono font-semibold text-blue-600">{s.ytkId}</td>
                       <td className="py-3 px-4 font-medium text-slate-900">{fullName}</td>
                       <td className="py-3 px-4 text-slate-600">
-                        {s.addresses?.current?.cityVillage?.name || "—"} /{" "}
-                        {s.addresses?.talimKshetra?.name || "—"}
+                        {cityDisplay || "—"} / {kshetraDisplay || "—"}
                       </td>
                       <td className="py-3 px-4 text-slate-600">
                         {s.contact?.primary?.mobileNo || "—"}
@@ -155,8 +231,8 @@ export default function SevakDirectoryPage() {
                               <input
                                 type="checkbox"
                                 checked={s.status === st}
-                                onChange={() => updateStatus(s._id, st)}
-                                className="rounded border-slate-300 text-blue-600"
+                                onChange={() => updateStatus(s._id, st, s.status)}
+                                className="rounded border-slate-300 text-blue-600 cursor-pointer"
                               />
                               <span
                                 className={`text-[11px] font-medium ${
@@ -186,7 +262,13 @@ export default function SevakDirectoryPage() {
                           </Link>
                           <button
                             type="button"
-                            onClick={() => handleDelete(s._id, fullName)}
+                            onClick={() =>
+                              setDeleteTarget({
+                                id: s._id,
+                                name: fullName || s.ytkId || "this Sevak",
+                                ytkId: s.ytkId,
+                              })
+                            }
                             title="Delete Sevak"
                             className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 cursor-pointer transition"
                           >
@@ -204,6 +286,49 @@ export default function SevakDirectoryPage() {
 
         <Pagination page={page} totalPages={totalPages} totalItems={total} onPageChange={setPage} />
       </div>
+
+      {/* Delete Confirmation Popup */}
+      <Dialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open && !deleting) setDeleteTarget(null);
+        }}
+      >
+        <DialogContent showCloseButton={false} className="sm:max-w-md rounded-2xl p-6">
+          <DialogHeader>
+            <DialogTitle className="text-base font-semibold text-slate-900">
+              Delete Sevak
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-600">
+              Are you sure you want to delete{" "}
+              <span className="font-semibold text-slate-900">
+                {deleteTarget?.name}
+              </span>
+              {deleteTarget?.ytkId ? ` (${deleteTarget.ytkId})` : ""}? This action cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="mt-2 bg-transparent border-0 p-0 m-0 flex-row justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={deleting}
+              onClick={() => setDeleteTarget(null)}
+              className="rounded-xl text-xs cursor-pointer"
+            >
+              No
+            </Button>
+            <Button
+              type="button"
+              disabled={deleting}
+              onClick={confirmDelete}
+              className="rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs cursor-pointer"
+            >
+              {deleting && <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />}
+              Yes, Delete
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

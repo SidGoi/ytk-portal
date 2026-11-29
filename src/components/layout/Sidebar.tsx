@@ -54,6 +54,7 @@ export function Sidebar({ role }: { role?: string }) {
           }`}
         />
       </button>
+      
 
       <div className="overflow-hidden">
         <div

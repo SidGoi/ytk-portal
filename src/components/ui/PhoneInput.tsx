@@ -16,6 +16,8 @@ interface PhoneInputProps {
   onCountryChange: (code: string) => void;
   onNumberChange: (num: string) => void;
   required?: boolean;
+  error?: string;
+  dataField?: string;
 }
 
 export function PhoneInput({
@@ -25,23 +27,30 @@ export function PhoneInput({
   onCountryChange,
   onNumberChange,
   required,
+  error,
+  dataField,
 }: PhoneInputProps) {
   const rule = COUNTRY_RULES[countryCode] || { label: countryCode, digits: 10 };
-  const isInvalid = mobileNo.length > 0 && mobileNo.length !== rule.digits;
+  const isLengthMismatch = mobileNo.length > 0 && mobileNo.length !== rule.digits;
+  const errorMsg =
+    error ||
+    (isLengthMismatch
+      ? `Must be exactly ${rule.digits} digits for ${countryCode}.`
+      : "");
 
   return (
-    <div className="space-y-1.5">
-      <label className="block text-xs font-semibold text-slate-700">
+    <div data-field={dataField} className="space-y-1.5 min-w-0">
+      <label className="block text-xs font-medium text-slate-700">
         {label} {required && <span className="text-rose-500">*</span>}
       </label>
-      <div className="flex gap-2">
+      <div className="flex gap-2 min-w-0">
         <select
           value={countryCode}
           onChange={(e) => {
             onCountryChange(e.target.value);
             onNumberChange("");
           }}
-          className="w-28 rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-medium text-slate-800 focus:border-blue-600 focus:outline-none"
+          className="w-24 sm:w-28 shrink-0 h-10 rounded-lg border border-slate-300 bg-white px-2 text-xs font-medium text-slate-800 focus:border-blue-600 focus:outline-none cursor-pointer"
         >
           {Object.entries(COUNTRY_RULES).map(([code, info]) => (
             <option key={code} value={code}>
@@ -56,15 +65,16 @@ export function PhoneInput({
           value={mobileNo}
           onChange={(e) => onNumberChange(e.target.value.replace(/\D/g, ""))}
           placeholder={`${rule.digits}-digit number`}
-          className={`flex-1 rounded-lg border px-3 py-2 text-sm focus:outline-none ${
-            isInvalid ? "border-rose-400 focus:border-rose-500" : "border-slate-300 focus:border-blue-600"
+          aria-invalid={Boolean(errorMsg)}
+          className={`flex-1 min-w-0 h-10 rounded-lg border px-3 text-sm focus:outline-none focus:ring-2 transition ${
+            errorMsg
+              ? "border-rose-500 ring-2 ring-rose-500/20 focus:border-rose-600 focus:ring-rose-500/20"
+              : "border-slate-300 focus:border-blue-600 focus:ring-blue-600/20"
           }`}
         />
       </div>
-      {isInvalid && (
-        <p className="text-[11px] text-rose-600">
-          Must be exactly {rule.digits} digits for {countryCode}.
-        </p>
+      {errorMsg && (
+        <p className="text-[11px] font-medium text-rose-600">{errorMsg}</p>
       )}
     </div>
   );

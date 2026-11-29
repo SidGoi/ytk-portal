@@ -1,21 +1,39 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import { signOut } from "next-auth/react";
+import { toast } from "sonner";
 import { LogOut, Loader2 } from "lucide-react";
 
 export function SignOutButton({ collapsed = false }: { collapsed?: boolean }) {
+  const router = useRouter();
   const [signingOut, setSigningOut] = useState(false);
+
+  useEffect(() => {
+    router.prefetch("/login");
+  }, [router]);
+
+  const handleSignOut = async () => {
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      await signOut({ redirect: false });
+      toast.success("Signed out successfully.");
+      router.replace("/login");
+      router.refresh();
+    } catch {
+      setSigningOut(false);
+      toast.error("Failed to sign out. Please try again.");
+    }
+  };
 
   return (
     <button
       type="button"
       disabled={signingOut}
       title={collapsed ? "Sign Out" : undefined}
-      onClick={() => {
-        setSigningOut(true);
-        signOut({ callbackUrl: "/login" });
-      }}
+      onClick={handleSignOut}
       className={`w-full inline-flex cursor-pointer items-center ${
         collapsed ? "justify-center px-2 py-2.5" : "gap-2.5 px-3 py-2.5"
       } rounded-xl text-xs font-medium text-slate-600 hover:text-rose-600 hover:bg-rose-50 transition-all duration-200 disabled:opacity-50`}

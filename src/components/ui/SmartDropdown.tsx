@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { toast } from "sonner";
 import { Plus, X } from "lucide-react";
 
 interface SmartDropdownProps {
@@ -11,6 +12,8 @@ interface SmartDropdownProps {
   onChange: (id: string) => void;
   onOptionAdded: (newOption: { _id: string; name: string }) => void;
   required?: boolean;
+  error?: string;
+  dataField?: string;
 }
 
 export function SmartDropdown({
@@ -22,6 +25,8 @@ export function SmartDropdown({
   onChange,
   onOptionAdded,
   required,
+  error,
+  dataField,
 }: SmartDropdownProps) {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [newName, setNewName] = useState("");
@@ -36,33 +41,46 @@ export function SmartDropdown({
   };
 
   const handleSaveNew = async () => {
-    if (!newName.trim()) return;
+    if (!newName.trim() || saving) return;
     setSaving(true);
-    const res = await fetch(`/api/masters/${category}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: newName.trim(), parentId }),
-    });
-    const created = await res.json();
-    setSaving(false);
+    try {
+      const res = await fetch(`/api/masters/${category}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: newName.trim(), parentId }),
+      });
+      const created = await res.json();
 
-    if (created?._id) {
-      onOptionAdded(created);
-      onChange(created._id); // Instantly pre-select new item
-      setNewName("");
-      setIsModalOpen(false);
+      if (res.ok && created?._id) {
+        onOptionAdded(created);
+        onChange(created._id); // Instantly pre-select new item
+        setNewName("");
+        setIsModalOpen(false);
+        toast.success(`${label} "${created.name}" added.`);
+      } else {
+        toast.error(created?.error || `Failed to add ${label}.`);
+      }
+    } catch {
+      toast.error(`Failed to add ${label}.`);
+    } finally {
+      setSaving(false);
     }
   };
 
   return (
-    <div className="space-y-1.5">
-      <label className="block text-xs font-semibold text-slate-700">
+    <div data-field={dataField} className="space-y-1.5">
+      <label className="block text-xs font-medium text-slate-700">
         {label} {required && <span className="text-rose-500">*</span>}
       </label>
       <select
         value={value}
         onChange={(e) => handleSelect(e.target.value)}
-        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+        aria-invalid={Boolean(error)}
+        className={`w-full h-10 rounded-lg border bg-white px-3 text-sm text-slate-800 focus:outline-none focus:ring-2 cursor-pointer transition ${
+          error
+            ? "border-rose-500 ring-2 ring-rose-500/20 focus:border-rose-600 focus:ring-rose-500/20"
+            : "border-slate-300 focus:border-blue-600 focus:ring-blue-600/20"
+        }`}
       >
         <option value="">Select {label}</option>
         {options.map((opt) => (
@@ -74,6 +92,7 @@ export function SmartDropdown({
           + Add New {label}
         </option>
       </select>
+      {error && <p className="text-[11px] font-medium text-rose-600">{error}</p>}
 
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs">

@@ -6,9 +6,18 @@ interface GujaratiInputProps {
   value: string;
   onChange: (val: string) => void;
   placeholder?: string;
+  error?: string;
+  dataField?: string;
 }
 
-export function GujaratiInput({ label, value, onChange, placeholder }: GujaratiInputProps) {
+export function GujaratiInput({
+  label,
+  value,
+  onChange,
+  placeholder,
+  error,
+  dataField,
+}: GujaratiInputProps) {
   const [gujaratiMode, setGujaratiMode] = useState(true);
 
   const transliterateWord = async (word: string) => {
@@ -40,13 +49,13 @@ export function GujaratiInput({ label, value, onChange, placeholder }: GujaratiI
   };
 
   return (
-    <div className="space-y-1.5">
+    <div data-field={dataField} className="space-y-1.5">
       <div className="flex items-center justify-between">
-        <label className="text-xs font-semibold text-slate-700">{label}</label>
+        <label className="text-xs font-medium text-slate-700">{label}</label>
         <button
           type="button"
           onClick={() => setGujaratiMode(!gujaratiMode)}
-          className={`text-[11px] px-2 py-0.5 rounded-full font-medium transition ${
+          className={`text-[11px] px-2 py-0.5 rounded-full font-medium transition cursor-pointer ${
             gujaratiMode ? "bg-blue-100 text-blue-700" : "bg-slate-100 text-slate-600"
           }`}
         >
@@ -59,8 +68,14 @@ export function GujaratiInput({ label, value, onChange, placeholder }: GujaratiI
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={handleKeyDown}
         placeholder={placeholder}
-        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-800 focus:border-blue-600 focus:outline-none"
+        aria-invalid={Boolean(error)}
+        className={`w-full h-10 rounded-lg border bg-white px-3 text-sm text-slate-800 focus:outline-none focus:ring-2 transition ${
+          error
+            ? "border-rose-500 ring-2 ring-rose-500/20 focus:border-rose-600 focus:ring-rose-500/20"
+            : "border-slate-300 focus:border-blue-600 focus:ring-blue-600/20"
+        }`}
       />
+      {error && <p className="text-[11px] font-medium text-rose-600">{error}</p>}
     </div>
   );
 }

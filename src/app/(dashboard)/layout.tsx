@@ -9,12 +9,17 @@ import { BatchProvider } from "@/context/BatchContext";
 import { BatchSelector } from "@/components/layout/BatchSelector";
 
 async function DashboardShell({ children }: { children: React.ReactNode }) {
-  const [session, cookieStore] = await Promise.all([auth(), cookies()]);
+  // Await cookies() first so Next.js 16 Cache Components marks this Suspense boundary dynamic
+  // before DB/Mongoose calls touch timestamps during prerendering.
+  const cookieStore = await cookies();
+  const [session, store] = await Promise.all([
+    auth(),
+    connectDB().then(() =>
+      BatchStore.findOne({ key: "YTK_BATCHES" }).select("items").lean()
+    ),
+  ]);
   const role = (session?.user as any)?.role;
   const savedBatchCode = cookieStore.get("ytk_active_batch")?.value || "";
-
-  await connectDB();
-  const store = await BatchStore.findOne({ key: "YTK_BATCHES" }).lean();
 
   const initialBatches = [...((store as any)?.items || [])]
     .sort(
@@ -69,7 +74,20 @@ export default function DashboardLayout({
   children: React.ReactNode;
 }) {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-slate-50" />}>
+    <Suspense
+      fallback={
+        <div className="min-h-screen flex bg-slate-50">
+          <div className="w-64 shrink-0 border-r border-slate-200 bg-white hidden sm:block" />
+          <div className="flex-1 flex flex-col">
+            <div className="h-16 bg-white border-b border-slate-200" />
+            <div className="p-6 max-w-7xl w-full mx-auto space-y-4 animate-pulse">
+              <div className="h-8 w-48 bg-slate-200/70 rounded-xl" />
+              <div className="h-32 bg-white rounded-2xl border border-slate-200/80" />
+            </div>
+          </div>
+        </div>
+      }
+    >
       <DashboardShell>{children}</DashboardShell>
     </Suspense>
   );

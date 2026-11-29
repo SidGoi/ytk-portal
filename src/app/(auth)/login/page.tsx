@@ -18,11 +18,12 @@ export default function LoginPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
-  // Always reset loading & error state when /login mounts after logout
+  // Reset state and prefetch dashboard bundle for instant post-login transition
   useEffect(() => {
     setLoading(false);
     setError("");
-  }, []);
+    router.prefetch("/");
+  }, [router]);
 
   const handleLogin = async () => {
     if (loading) return;
@@ -49,9 +50,9 @@ export default function LoginPage() {
         return;
       }
 
-      // Hard navigation clears stale client router state so /login never stays stuck in loading
       sessionStorage.setItem("ytk_login_welcome", "1");
-      window.location.href = "/";
+      router.replace("/");
+      router.refresh();
     } catch {
       setError("Unable to reach the server. Please check your internet connection.");
       setLoading(false);

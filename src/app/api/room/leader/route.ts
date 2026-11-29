@@ -46,11 +46,14 @@ export async function POST(req: Request) {
   }
 
   const sevak = await Sevak.findById(sevakId);
+  if (!sevak) {
+    return NextResponse.json({ error: "Sevak not found" }, { status: 404 });
+  }
   const record = await RoomLeaderHistory.create({
     roomId,
     roomNumber: room.roomNumber,
     sevakId,
-    sevakName: `${sevak.personal.firstName} ${sevak.personal.lastName}`,
+    sevakName: `${sevak.personal?.firstName || ""} ${sevak.personal?.lastName || ""}`.trim(),
     sevakYtkId: sevak.ytkId,
     previousLeaderName: previousActive ? `${previousActive.sevakName} (${previousActive.sevakYtkId})` : "",
     isActive: true,

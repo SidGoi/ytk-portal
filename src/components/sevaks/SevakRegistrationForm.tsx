@@ -8,7 +8,6 @@ import { SmartDropdown } from "@/components/ui/SmartDropdown";
 import { GujaratiInput } from "@/components/ui/GujaratiInput";
 import { FileUploader } from "@/components/ui/FileUploader";
 import { PhoneInput, COUNTRY_RULES } from "@/components/ui/PhoneInput";
-import { CalendarPicker } from "@/components/ui/CalendarPicker";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -61,13 +60,13 @@ const MONTHS = [
   { val: "12", label: "December" },
 ];
 
-const CURRENT_YEAR = new Date().getFullYear();
-const DOB_YEARS = Array.from({ length: 85 }, (_, i) =>
-  String(CURRENT_YEAR - 5 - i)
-);
-const EXP_YEARS = Array.from({ length: 45 }, (_, i) =>
-  String(CURRENT_YEAR - i)
-);
+const DEFAULT_BASE_YEAR = 2026;
+const buildDobYears = (yr: number) =>
+  Array.from({ length: 85 }, (_, i) => String(yr - 5 - i));
+const buildExpYears = (yr: number) =>
+  Array.from({ length: 45 }, (_, i) => String(yr - i));
+const DOB_YEARS = buildDobYears(DEFAULT_BASE_YEAR);
+const EXP_YEARS = buildExpYears(DEFAULT_BASE_YEAR);
 
 const DEFAULT_DEGREES = [
   "10th (SSC)",
@@ -210,17 +209,26 @@ function FastDobPicker({
   colSpanClass = "md:col-span-2",
   value,
   onChange,
+  error,
+  dataField,
 }: {
   label?: string;
   required?: boolean;
   colSpanClass?: string;
   value: string;
   onChange: (isoDate: string) => void;
+  error?: string;
+  dataField?: string;
 }) {
   const [initY = "", initM = "", initD = ""] = (value || "").split("-");
   const [year, setYear] = useState(initY);
   const [month, setMonth] = useState(initM);
   const [day, setDay] = useState(initD);
+  const [nowTs, setNowTs] = useState<number | null>(null);
+
+  useEffect(() => {
+    setNowTs(Date.now());
+  }, []);
 
   useEffect(() => {
     if (value) {
@@ -254,18 +262,22 @@ function FastDobPicker({
   };
 
   const age = useMemo(() => {
-    if (!year || !month || !day) return null;
+    if (!year || !month || !day || nowTs === null) return null;
     const dob = new Date(`${year}-${month}-${day}`);
     if (isNaN(dob.getTime())) return null;
-    const diff = Date.now() - dob.getTime();
+    const diff = nowTs - dob.getTime();
     return Math.floor(diff / (365.25 * 24 * 60 * 60 * 1000));
-  }, [year, month, day]);
+  }, [year, month, day, nowTs]);
+
+  const selectBorder = error
+    ? "border-rose-500 ring-2 ring-rose-500/20 focus:border-rose-600"
+    : "border-slate-300 focus:border-blue-600";
 
   return (
-    <div className={`space-y-1.5 ${colSpanClass}`}>
+    <div data-field={dataField} className={`space-y-1.5 ${colSpanClass}`}>
       <div className="flex items-center justify-between">
         <label className="block text-xs font-medium text-slate-700">
-          {label} {required && "*"}
+          {label} {required && <span className="text-rose-500">*</span>}
         </label>
         {age !== null && age >= 0 && (
           <span className="text-[11px] font-medium text-blue-600">
@@ -277,7 +289,7 @@ function FastDobPicker({
         <select
           value={day}
           onChange={(e) => updateParts(e.target.value, month, year)}
-          className="h-10 rounded-lg border border-slate-300 bg-white px-2 text-xs sm:text-sm text-slate-800 cursor-pointer"
+          className={`h-10 rounded-lg border bg-white px-2 text-xs sm:text-sm text-slate-800 cursor-pointer focus:outline-none ${selectBorder}`}
         >
           <option value="">Day</option>
           {Array.from({ length: daysInMonth }, (_, i) => {
@@ -293,7 +305,7 @@ function FastDobPicker({
         <select
           value={month}
           onChange={(e) => updateParts(day, e.target.value, year)}
-          className="h-10 rounded-lg border border-slate-300 bg-white px-2 text-xs sm:text-sm text-slate-800 cursor-pointer"
+          className={`h-10 rounded-lg border bg-white px-2 text-xs sm:text-sm text-slate-800 cursor-pointer focus:outline-none ${selectBorder}`}
         >
           <option value="">Month</option>
           {MONTHS.map((m) => (
@@ -306,7 +318,7 @@ function FastDobPicker({
         <select
           value={year}
           onChange={(e) => updateParts(day, month, e.target.value)}
-          className="h-10 rounded-lg border border-slate-300 bg-white px-2 text-xs sm:text-sm text-slate-800 cursor-pointer"
+          className={`h-10 rounded-lg border bg-white px-2 text-xs sm:text-sm text-slate-800 cursor-pointer focus:outline-none ${selectBorder}`}
         >
           <option value="">Year</option>
           {DOB_YEARS.map((y) => (
@@ -316,6 +328,7 @@ function FastDobPicker({
           ))}
         </select>
       </div>
+      {error && <p className="text-[11px] font-medium text-rose-600">{error}</p>}
     </div>
   );
 }
@@ -815,6 +828,18 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
     initialData?._id || null
   );
   const [showEditConfirm, setShowEditConfirm] = useState(false);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [formResetKey, setFormResetKey] = useState(0);
+  const [lookupLoading, setLookupLoading] = useState(false);
+
+  const clearError = (...keys: string[]) => {
+    setErrors((prev) => {
+      if (!keys.some((k) => prev[k])) return prev;
+      const next = { ...prev };
+      for (const k of keys) delete next[k];
+      return next;
+    });
+  };
 
   // Authenticated Location API State (Country -> State -> City -> Area -> Auto Pincode/Taluka/District)
   const [apiCountries, setApiCountries] = useState<
@@ -992,7 +1017,9 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
     const hydrateLocations = async () => {
       try {
         const statesRes = await fetch(
-          `/api/locations?mode=states&countryIso=${countryIso}`
+          `/api/locations?mode=states&countryIso=${countryIso}&countryName=${encodeURIComponent(
+            savedCountry
+          )}`
         ).then((r) => r.json());
         setSelectedCountryIso(countryIso);
         const statesList: { name: string; iso2: string }[] = Array.isArray(
@@ -1006,13 +1033,16 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
           const matchedState = statesList.find(
             (s) => s.name.toLowerCase() === savedState.toLowerCase()
           );
-          if (matchedState?.iso2) {
-            const citiesRes = await fetch(
-              `/api/locations?mode=cities&countryIso=${countryIso}&stateIso=${matchedState.iso2}`
-            ).then((r) => r.json());
-            if (Array.isArray(citiesRes?.cities)) {
-              setApiCities(citiesRes.cities);
-            }
+          const stIso = matchedState?.iso2 || "";
+          const citiesRes = await fetch(
+            `/api/locations?mode=cities&countryIso=${countryIso}&stateIso=${encodeURIComponent(
+              stIso
+            )}&countryName=${encodeURIComponent(
+              savedCountry
+            )}&stateName=${encodeURIComponent(savedState)}`
+          ).then((r) => r.json());
+          if (Array.isArray(citiesRes?.cities)) {
+            setApiCities(citiesRes.cities);
           }
         }
 
@@ -1096,10 +1126,14 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
     setApiCities([]);
     setApiAreas([]);
 
-    if (!iso2) return;
+    if (!iso2 && !countryName) return;
     setStatesLoading(true);
     try {
-      const res = await fetch(`/api/locations?mode=states&countryIso=${iso2}`);
+      const res = await fetch(
+        `/api/locations?mode=states&countryIso=${encodeURIComponent(
+          iso2
+        )}&countryName=${encodeURIComponent(countryName)}`
+      );
       const data = await res.json();
       setApiStates(Array.isArray(data?.states) ? data.states : []);
     } catch {
@@ -1109,12 +1143,13 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
     }
   };
 
-  // 2. State -> Load Cities from CountryStateCity API
+  // 2. State -> Load Cities from Location API
   const handleApiStateSelect = async (stateName: string) => {
     const found = apiStates.find(
       (s) => s.name.toLowerCase() === stateName.toLowerCase()
     );
     const iso2 = found?.iso2 || "";
+    const countryName = form.addresses.current.country || "";
 
     setForm((prev: any) => ({
       ...prev,
@@ -1133,11 +1168,17 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
     }));
     setApiAreas([]);
 
-    if (!iso2 || !selectedCountryIso) return;
+    if (!stateName) return;
     setCitiesLoading(true);
     try {
       const res = await fetch(
-        `/api/locations?mode=cities&countryIso=${selectedCountryIso}&stateIso=${iso2}`
+        `/api/locations?mode=cities&countryIso=${encodeURIComponent(
+          selectedCountryIso
+        )}&stateIso=${encodeURIComponent(
+          iso2
+        )}&countryName=${encodeURIComponent(
+          countryName
+        )}&stateName=${encodeURIComponent(stateName)}`
       );
       const data = await res.json();
       setApiCities(Array.isArray(data?.cities) ? data.cities : []);
@@ -1333,7 +1374,8 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
 
   // Lookup Inspired-By YTK Sevak
   const handleLookupSevak = async () => {
-    if (!lookupQuery.trim()) return;
+    if (!lookupQuery.trim() || lookupLoading) return;
+    setLookupLoading(true);
     try {
       const res = await fetch(
         `/api/sevaks/lookup?q=${encodeURIComponent(lookupQuery.trim())}`
@@ -1355,6 +1397,8 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
       }
     } catch {
       toast.error("Failed to look up Sevak details.");
+    } finally {
+      setLookupLoading(false);
     }
   };
 
@@ -1416,72 +1460,237 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
     setForm((prev: any) => ({ ...prev, status: newStatus }));
   };
 
-  // Step Validation
-  const validateRequiredSteps = () => {
-    const p = form.personal;
-    const rollNum = Number(form.rollNumber);
-    const step0Ok = Boolean(
-      form.talimBatch &&
-        String(form.rollNumber || "").trim() &&
-        Number.isInteger(rollNum) &&
-        rollNum >= 1 &&
-        p.firstName.trim() &&
-        p.middleName.trim() &&
-        p.lastName.trim() &&
-        p.birthDate &&
-        form.addresses.talimKshetra &&
-        form.addresses.submittedFromKshetra
-    );
-    if (!step0Ok) {
-      return { ok: false, targetStep: 0, message: "Please fill all required fields in Personal & Kshetra Mapping." };
+  const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+  // Validate a single step and return field-keyed errors
+  const getStepErrors = (targetStep: number): Record<string, string> => {
+    const stepErrors: Record<string, string> = {};
+
+    if (targetStep === 0) {
+      const p = form.personal;
+      const rollStr = String(form.rollNumber || "").trim();
+      const rollNum = Number(rollStr);
+
+      if (!form.talimBatch) {
+        stepErrors["talimBatch"] = "Talim Batch is required";
+      }
+      if (!rollStr) {
+        stepErrors["rollNumber"] = "Roll Number is required";
+      } else if (!Number.isInteger(rollNum) || rollNum < 1) {
+        stepErrors["rollNumber"] = "Roll Number must be a positive whole number";
+      }
+      if (!p.firstName.trim()) {
+        stepErrors["personal.firstName"] = "First Name is required";
+      }
+      if (!p.middleName.trim()) {
+        stepErrors["personal.middleName"] = "Middle Name is required";
+      }
+      if (!p.lastName.trim()) {
+        stepErrors["personal.lastName"] = "Last Name is required";
+      }
+      if (!p.birthDate) {
+        stepErrors["personal.birthDate"] = "Birth Date is required";
+      }
+      if (p.height !== "" && p.height !== null && p.height !== undefined) {
+        const h = Number(p.height);
+        if (isNaN(h) || h <= 0 || h >= 10) {
+          stepErrors["personal.height"] = "Enter a valid height in ft (e.g. 5.8)";
+        }
+      }
+      if (
+        form.addresses.current.country === "India" &&
+        form.addresses.current.pincode &&
+        !/^\d{6}$/.test(form.addresses.current.pincode)
+      ) {
+        stepErrors["addresses.current.pincode"] = "PIN code must be 6 digits";
+      }
+      if (!form.addresses.talimKshetra) {
+        stepErrors["addresses.talimKshetra"] = "Talim Kshetra is required";
+      }
+      if (!form.addresses.submittedFromKshetra) {
+        stepErrors["addresses.submittedFromKshetra"] =
+          "Form Submitted from (Kshetra) is required";
+      }
+      if (form.referee.mobileNo) {
+        const refDigits = COUNTRY_RULES[form.referee.countryCode]?.digits || 10;
+        if (form.referee.mobileNo.length !== refDigits) {
+          stepErrors["referee.mobileNo"] = `Must be ${refDigits} digits for ${form.referee.countryCode}`;
+        }
+      }
     }
 
-    const c1 = form.contact.primary;
-    const expectedDigits = COUNTRY_RULES[c1.countryCode]?.digits || 10;
-    if (c1.mobileNo.length !== expectedDigits) {
-      return {
-        ok: false,
-        targetStep: 3,
-        message: `Primary mobile number must be ${expectedDigits} digits for ${c1.countryCode}.`,
-      };
+    if (targetStep === 2) {
+      form.familyMembers.forEach((fam: any, idx: number) => {
+        if (fam.mobileNo) {
+          const digits = COUNTRY_RULES[fam.countryCode]?.digits || 10;
+          if (fam.mobileNo.length !== digits) {
+            stepErrors[`familyMembers.${idx}.mobileNo`] = `Must be ${digits} digits for ${fam.countryCode}`;
+          }
+        }
+        if (fam.email && !EMAIL_REGEX.test(fam.email.trim())) {
+          stepErrors[`familyMembers.${idx}.email`] = "Enter a valid email address";
+        }
+      });
     }
-    return { ok: true as const };
+
+    if (targetStep === 3) {
+      const c1 = form.contact.primary;
+      const expected1 = COUNTRY_RULES[c1.countryCode]?.digits || 10;
+      if (!c1.mobileNo) {
+        stepErrors["contact.primary.mobileNo"] = "Primary mobile number is required";
+      } else if (c1.mobileNo.length !== expected1) {
+        stepErrors["contact.primary.mobileNo"] = `Must be ${expected1} digits for ${c1.countryCode}`;
+      }
+      if (c1.email && !EMAIL_REGEX.test(c1.email.trim())) {
+        stepErrors["contact.primary.email"] = "Enter a valid email address";
+      }
+
+      const c2 = form.contact.secondary;
+      const expected2 = COUNTRY_RULES[c2.countryCode]?.digits || 10;
+      if (c2.mobileNo && c2.mobileNo.length !== expected2) {
+        stepErrors["contact.secondary.mobileNo"] = `Must be ${expected2} digits for ${c2.countryCode}`;
+      }
+      if (c2.email && !EMAIL_REGEX.test(c2.email.trim())) {
+        stepErrors["contact.secondary.email"] = "Enter a valid email address";
+      }
+    }
+
+    if (targetStep === 4) {
+      form.satsang.utsavSeva.forEach((ut: any, idx: number) => {
+        if (ut.roleType === "Skilled" && !String(ut.skillDetails || "").trim()) {
+          stepErrors[`satsang.utsavSeva.${idx}.skillDetails`] =
+            "Skill Details is required when role is Skilled";
+        }
+      });
+    }
+
+    return stepErrors;
   };
 
-  const isStepValid = () => {
-    if (step === 0) {
-      const p = form.personal;
-      const rollNum = Number(form.rollNumber);
-      return Boolean(
-        form.talimBatch &&
-          String(form.rollNumber || "").trim() &&
-          Number.isInteger(rollNum) &&
-          rollNum >= 1 &&
-          p.firstName.trim() &&
-          p.middleName.trim() &&
-          p.lastName.trim() &&
-          p.birthDate &&
-          form.addresses.talimKshetra &&
-          form.addresses.submittedFromKshetra
+  const focusField = (fieldKey: string) => {
+    setTimeout(() => {
+      const wrapper = document.querySelector<HTMLElement>(
+        `[data-field="${fieldKey}"]`
       );
+      if (!wrapper) return;
+      wrapper.scrollIntoView({ behavior: "smooth", block: "center" });
+      const focusable = wrapper.querySelector<HTMLElement>(
+        "input, select, textarea, button"
+      );
+      focusable?.focus({ preventScroll: true });
+    }, 60);
+  };
+
+  const showValidationFailure = (
+    stepIdx: number,
+    stepErrs: Record<string, string>
+  ) => {
+    setStep(stepIdx);
+    setErrors(stepErrs);
+    const entries = Object.entries(stepErrs);
+    const preview = entries
+      .slice(0, 3)
+      .map(([, msg]) => msg)
+      .join(" • ");
+    const suffix =
+      entries.length > 3 ? ` (+${entries.length - 3} more)` : "";
+    toast.error(`${preview}${suffix}`, { duration: 4000 });
+    if (entries[0]?.[0]) {
+      focusField(entries[0][0]);
     }
-    if (step === 3) {
-      const c1 = form.contact.primary;
-      const expectedDigits = COUNTRY_RULES[c1.countryCode]?.digits || 10;
-      return c1.mobileNo.length === expectedDigits;
+  };
+
+  const validateAllSteps = (): boolean => {
+    for (let s = 0; s < STEPS.length; s++) {
+      const stepErrs = getStepErrors(s);
+      if (Object.keys(stepErrs).length > 0) {
+        showValidationFailure(s, stepErrs);
+        return false;
+      }
     }
+    setErrors({});
     return true;
+  };
+
+  const handleNextStep = () => {
+    const stepErrs = getStepErrors(step);
+    if (Object.keys(stepErrs).length > 0) {
+      showValidationFailure(step, stepErrs);
+      return;
+    }
+    setErrors({});
+    setStep((prev) => Math.min(STEPS.length - 1, prev + 1));
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
+
+  const handleStepTabClick = (idx: number) => {
+    if (isEditMode) {
+      setStep(idx);
+      return;
+    }
+    if (idx <= step) {
+      setStep(idx);
+      return;
+    }
+    for (let s = step; s < idx; s++) {
+      const stepErrs = getStepErrors(s);
+      if (Object.keys(stepErrs).length > 0) {
+        showValidationFailure(s, stepErrs);
+        return;
+      }
+    }
+    setErrors({});
+    setStep(idx);
   };
 
   const requestEditSave = () => {
     if (!hasChanges || submitting) return;
-    const check = validateRequiredSteps();
-    if (!check.ok) {
-      setStep(check.targetStep);
-      toast.error(check.message);
-      return;
-    }
+    if (!validateAllSteps()) return;
     setShowEditConfirm(true);
+  };
+
+  // Compress oversized images (> 1.5 MB) client-side so uploads stay fast and under Cloudinary/Vercel limits
+  const compressImageIfNeeded = async (file: File): Promise<File> => {
+    if (
+      !file.type.startsWith("image/") ||
+      file.type === "image/gif" ||
+      file.type === "image/svg+xml" ||
+      file.size <= 1.5 * 1024 * 1024
+    ) {
+      return file;
+    }
+
+    try {
+      const bitmap = await createImageBitmap(file);
+      const maxDim = 1600;
+      const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
+      const width = Math.max(1, Math.round(bitmap.width * scale));
+      const height = Math.max(1, Math.round(bitmap.height * scale));
+
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        bitmap.close();
+        return file;
+      }
+
+      ctx.drawImage(bitmap, 0, 0, width, height);
+      bitmap.close();
+
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, "image/jpeg", 0.85)
+      );
+      if (!blob || blob.size >= file.size) return file;
+
+      const baseName = file.name.replace(/\.[^.]+$/, "");
+      return new File([blob], `${baseName}.jpg`, { type: "image/jpeg" });
+    } catch {
+      return file;
+    }
   };
 
   // Deferred Cloudinary Upload Helper (runs only on final form submit)
@@ -1492,8 +1701,42 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
     if (!fileOrUrl) return "";
     if (typeof fileOrUrl === "string") return fileOrUrl;
 
+    const fileToUpload = await compressImageIfNeeded(fileOrUrl);
+    let directErrorMessage = "";
+
+    // 1. Try direct signed Cloudinary upload first (avoids Vercel/Next FormData body limits)
+    try {
+      const sigRes = await fetch(
+        `/api/upload?folder=${encodeURIComponent(folder)}`
+      );
+      if (sigRes.ok) {
+        const sig = await sigRes.json();
+        if (sig?.cloudName && sig?.apiKey && sig?.signature && sig?.timestamp) {
+          const cloudFd = new FormData();
+          cloudFd.append("file", fileToUpload);
+          cloudFd.append("api_key", String(sig.apiKey));
+          cloudFd.append("timestamp", String(sig.timestamp));
+          cloudFd.append("signature", String(sig.signature));
+          cloudFd.append("folder", String(sig.folder || folder));
+
+          const cloudRes = await fetch(
+            `https://api.cloudinary.com/v1_1/${sig.cloudName}/auto/upload`,
+            { method: "POST", body: cloudFd }
+          );
+          const cloudData = await cloudRes.json();
+          if (cloudRes.ok && cloudData?.secure_url) {
+            return cloudData.secure_url;
+          }
+          directErrorMessage = cloudData?.error?.message || "";
+        }
+      }
+    } catch {
+      // Fall back to server proxy upload below
+    }
+
+    // 2. Fallback: server proxy upload via /api/upload
     const fd = new FormData();
-    fd.append("file", fileOrUrl);
+    fd.append("file", fileToUpload);
     fd.append("folder", folder);
 
     const res = await fetch("/api/upload", {
@@ -1503,12 +1746,15 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
     const data = await res.json();
 
     if (!res.ok || !data?.url) {
-      throw new Error(data?.error || `Failed to upload ${fileOrUrl.name}`);
+      throw new Error(
+        data?.error || directErrorMessage || `Failed to upload ${fileOrUrl.name}`
+      );
     }
     return data.url;
   };
 
   const handleFinalSubmit = async () => {
+    if (!isEditMode && !validateAllSteps()) return;
     setSubmitting(true);
     try {
       const hasQueuedFiles =
@@ -1613,6 +1859,8 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
       setLookupQuery("");
       setApiAreas([]);
       setSelectedCountryIso("IN");
+      setErrors({});
+      setFormResetKey((k) => k + 1);
 
       if (needsLocationReset) {
         fetch("/api/locations?mode=states&countryIso=IN")
@@ -1643,8 +1891,15 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
     }
   };
 
+  const inputClass = (fieldKey: string, extra = "") =>
+    `w-full h-10 rounded-lg border px-3 text-sm focus:outline-none focus:ring-2 transition ${
+      errors[fieldKey]
+        ? "border-rose-500 ring-2 ring-rose-500/20 focus:border-rose-600 focus:ring-rose-500/20"
+        : "border-slate-300 focus:border-blue-600 focus:ring-blue-600/20"
+    } ${extra}`;
+
   return (
-    <div className="space-y-6">
+    <div key={formResetKey} className="space-y-6">
       {/* Top Page Title */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -1704,7 +1959,7 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
               <button
                 key={label}
                 type="button"
-                onClick={() => (isEditMode || idx <= step) && setStep(idx)}
+                onClick={() => handleStepTabClick(idx)}
                 className="flex flex-col gap-2 text-left group cursor-pointer"
               >
                 <div className="flex items-center gap-2">
@@ -1758,17 +2013,25 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
 
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
               {/* Talim Batch fetched from BatchStore and defaulted to Latest Batch */}
-              <div className="space-y-1.5">
+              <div data-field="talimBatch" className="space-y-1.5">
                 <label className="block text-xs font-medium text-slate-700">
-                  Talim Batch *
+                  Talim Batch <span className="text-rose-500">*</span>
                 </label>
                 <Select
                   value={form.talimBatch}
-                  onValueChange={(val) =>
-                    val && setForm({ ...form, talimBatch: val })
-                  }
+                  onValueChange={(val) => {
+                    if (!val) return;
+                    clearError("talimBatch");
+                    setForm({ ...form, talimBatch: val });
+                  }}
                 >
-                  <SelectTrigger className="h-10 w-full rounded-lg border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 cursor-pointer">
+                  <SelectTrigger
+                    className={`h-10 w-full rounded-lg bg-white px-3 text-sm font-medium text-slate-900 cursor-pointer ${
+                      errors["talimBatch"]
+                        ? "border-rose-500 ring-2 ring-rose-500/20"
+                        : "border-slate-300"
+                    }`}
+                  >
                     <SelectValue placeholder="Select Talim Batch">
                       {form.talimBatch
                         ? `Batch ${form.talimBatch}`
@@ -1804,12 +2067,17 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
                     )}
                   </SelectContent>
                 </Select>
+                {errors["talimBatch"] && (
+                  <p className="text-[11px] font-medium text-rose-600">
+                    {errors["talimBatch"]}
+                  </p>
+                )}
               </div>
 
               {/* Roll Number */}
-              <div className="space-y-1.5">
+              <div data-field="rollNumber" className="space-y-1.5">
                 <label className="block text-xs font-medium text-slate-700">
-                  Roll Number *
+                  Roll Number <span className="text-rose-500">*</span>
                 </label>
                 <input
                   type="number"
@@ -1817,85 +2085,112 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
                   required
                   placeholder="e.g. 101"
                   value={form.rollNumber}
-                  onChange={(e) =>
-                    setForm({ ...form, rollNumber: e.target.value })
-                  }
-                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
+                  onChange={(e) => {
+                    clearError("rollNumber");
+                    setForm({ ...form, rollNumber: e.target.value });
+                  }}
+                  className={inputClass("rollNumber")}
                 />
+                {errors["rollNumber"] && (
+                  <p className="text-[11px] font-medium text-rose-600">
+                    {errors["rollNumber"]}
+                  </p>
+                )}
               </div>
 
-              <div className="space-y-1.5">
+              <div data-field="personal.firstName" className="space-y-1.5">
                 <label className="block text-xs font-medium text-slate-700">
-                  First Name *
+                  First Name <span className="text-rose-500">*</span>
                 </label>
                 <input
                   type="text"
                   required
                   value={form.personal.firstName}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    clearError("personal.firstName");
                     setForm({
                       ...form,
                       personal: {
                         ...form.personal,
                         firstName: sanitizeName(e.target.value),
                       },
-                    })
-                  }
-                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
+                    });
+                  }}
+                  className={inputClass("personal.firstName")}
                 />
+                {errors["personal.firstName"] && (
+                  <p className="text-[11px] font-medium text-rose-600">
+                    {errors["personal.firstName"]}
+                  </p>
+                )}
               </div>
-              <div className="space-y-1.5">
+              <div data-field="personal.middleName" className="space-y-1.5">
                 <label className="block text-xs font-medium text-slate-700">
-                  Middle Name *
+                  Middle Name <span className="text-rose-500">*</span>
                 </label>
                 <input
                   type="text"
                   required
                   value={form.personal.middleName}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    clearError("personal.middleName");
                     setForm({
                       ...form,
                       personal: {
                         ...form.personal,
                         middleName: sanitizeName(e.target.value),
                       },
-                    })
-                  }
-                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
+                    });
+                  }}
+                  className={inputClass("personal.middleName")}
                 />
+                {errors["personal.middleName"] && (
+                  <p className="text-[11px] font-medium text-rose-600">
+                    {errors["personal.middleName"]}
+                  </p>
+                )}
               </div>
-              <div className="space-y-1.5">
+              <div data-field="personal.lastName" className="space-y-1.5">
                 <label className="block text-xs font-medium text-slate-700">
-                  Last Name *
+                  Last Name <span className="text-rose-500">*</span>
                 </label>
                 <input
                   type="text"
                   required
                   value={form.personal.lastName}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    clearError("personal.lastName");
                     setForm({
                       ...form,
                       personal: {
                         ...form.personal,
                         lastName: sanitizeName(e.target.value),
                       },
-                    })
-                  }
-                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
+                    });
+                  }}
+                  className={inputClass("personal.lastName")}
                 />
+                {errors["personal.lastName"] && (
+                  <p className="text-[11px] font-medium text-rose-600">
+                    {errors["personal.lastName"]}
+                  </p>
+                )}
               </div>
 
               {/* Simplified 3-Dropdown DOB Picker (Day / Month / Year) */}
               <FastDobPicker
                 label="Birth Date"
                 required
+                dataField="personal.birthDate"
+                error={errors["personal.birthDate"]}
                 value={form.personal.birthDate}
-                onChange={(iso) =>
+                onChange={(iso) => {
+                  clearError("personal.birthDate");
                   setForm({
                     ...form,
                     personal: { ...form.personal, birthDate: iso },
-                  })
-                }
+                  });
+                }}
               />
 
               <SmartDropdown
@@ -1976,7 +2271,7 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
                   <option value="MARRIED">MARRIED</option>
                 </select>
               </div>
-              <div className="space-y-1.5">
+              <div data-field="personal.height" className="space-y-1.5">
                 <label className="block text-xs font-medium text-slate-700">
                   Height (ft, e.g., 5.8)
                 </label>
@@ -1984,15 +2279,21 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
                   type="number"
                   step="0.01"
                   value={form.personal.height}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    clearError("personal.height");
                     setForm({
                       ...form,
                       personal: { ...form.personal, height: e.target.value },
-                    })
-                  }
+                    });
+                  }}
                   placeholder="5.8"
-                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
+                  className={inputClass("personal.height")}
                 />
+                {errors["personal.height"] && (
+                  <p className="text-[11px] font-medium text-rose-600">
+                    {errors["personal.height"]}
+                  </p>
+                )}
               </div>
 
               {/* Goggles / Vision Checkbox */}
@@ -2136,7 +2437,7 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
               />
 
               {/* 5. Pincode auto-filled by Area (or type 6 digits for reverse lookup) */}
-              <div className="space-y-1.5">
+              <div data-field="addresses.current.pincode" className="space-y-1.5">
                 <label className="flex items-center justify-between text-xs font-medium text-slate-700">
                   <span>Pincode / Postal Code</span>
                   {pincodeLoading && (
@@ -2150,9 +2451,17 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
                   maxLength={12}
                   placeholder="Auto or enter PIN"
                   value={form.addresses.current.pincode}
-                  onChange={(e) => handlePincodeChange(e.target.value)}
-                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
+                  onChange={(e) => {
+                    clearError("addresses.current.pincode");
+                    handlePincodeChange(e.target.value);
+                  }}
+                  className={inputClass("addresses.current.pincode")}
                 />
+                {errors["addresses.current.pincode"] && (
+                  <p className="text-[11px] font-medium text-rose-600">
+                    {errors["addresses.current.pincode"]}
+                  </p>
+                )}
               </div>
 
               <div className="space-y-1.5">
@@ -2325,9 +2634,14 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
                 category="KSHETRA"
                 options={masters.KSHETRA || []}
                 value={form.addresses.talimKshetra}
-                onChange={(val) => handleKshetraSelect(val, "talim")}
+                onChange={(val) => {
+                  clearError("addresses.talimKshetra");
+                  handleKshetraSelect(val, "talim");
+                }}
                 onOptionAdded={(item) => appendMaster("KSHETRA", item)}
                 required
+                dataField="addresses.talimKshetra"
+                error={errors["addresses.talimKshetra"]}
               />
               <div className="space-y-1.5">
                 <label className="block text-xs font-medium text-slate-700">
@@ -2392,9 +2706,14 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
                 category="KSHETRA"
                 options={masters.KSHETRA || []}
                 value={form.addresses.submittedFromKshetra}
-                onChange={(val) => handleKshetraSelect(val, "submitted")}
+                onChange={(val) => {
+                  clearError("addresses.submittedFromKshetra");
+                  handleKshetraSelect(val, "submitted");
+                }}
                 onOptionAdded={(item) => appendMaster("KSHETRA", item)}
                 required
+                dataField="addresses.submittedFromKshetra"
+                error={errors["addresses.submittedFromKshetra"]}
               />
               <div className="space-y-1.5">
                 <label className="block text-xs font-medium text-slate-700">
@@ -2501,18 +2820,22 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
                   label="Referee Mobile No."
                   countryCode={form.referee.countryCode}
                   mobileNo={form.referee.mobileNo}
-                  onCountryChange={(c) =>
+                  dataField="referee.mobileNo"
+                  error={errors["referee.mobileNo"]}
+                  onCountryChange={(c) => {
+                    clearError("referee.mobileNo");
                     setForm({
                       ...form,
                       referee: { ...form.referee, countryCode: c },
-                    })
-                  }
-                  onNumberChange={(n) =>
+                    });
+                  }}
+                  onNumberChange={(n) => {
+                    clearError("referee.mobileNo");
                     setForm({
                       ...form,
                       referee: { ...form.referee, mobileNo: n },
-                    })
-                  }
+                    });
+                  }}
                 />
               </div>
             </div>
@@ -2595,11 +2918,16 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
                     </div>
                     <button
                       type="button"
+                      disabled={lookupLoading}
                       onClick={handleLookupSevak}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-blue-700 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
                     >
-                      <Search className="w-3.5 h-3.5" />
-                      Fetch Details
+                      {lookupLoading ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Search className="w-3.5 h-3.5" />
+                      )}
+                      {lookupLoading ? "Searching..." : "Fetch Details"}
                     </button>
                   </div>
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
@@ -3255,25 +3583,31 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
                 </div>
 
                 {/* Constrained wrapper prevents Mobile Number input from overflowing grid */}
-                <div className="min-w-0 overflow-hidden">
+                <div className="min-w-0">
                   <PhoneInput
                     label="Mobile Number"
                     countryCode={fam.countryCode}
                     mobileNo={fam.mobileNo}
+                    dataField={`familyMembers.${idx}.mobileNo`}
+                    error={errors[`familyMembers.${idx}.mobileNo`]}
                     onCountryChange={(c) => {
-                      const next = [...form.familyMembers];
-                      next[idx].countryCode = c;
+                      clearError(`familyMembers.${idx}.mobileNo`);
+                      const next = form.familyMembers.map((item: any, i: number) =>
+                        i === idx ? { ...item, countryCode: c } : item
+                      );
                       setForm({ ...form, familyMembers: next });
                     }}
                     onNumberChange={(n) => {
-                      const next = [...form.familyMembers];
-                      next[idx].mobileNo = n;
+                      clearError(`familyMembers.${idx}.mobileNo`);
+                      const next = form.familyMembers.map((item: any, i: number) =>
+                        i === idx ? { ...item, mobileNo: n } : item
+                      );
                       setForm({ ...form, familyMembers: next });
                     }}
                   />
                 </div>
 
-                <div className="space-y-1.5 min-w-0">
+                <div data-field={`familyMembers.${idx}.email`} className="space-y-1.5 min-w-0">
                   <label className="block text-xs font-medium text-slate-700">
                     Email
                   </label>
@@ -3281,12 +3615,19 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
                     type="email"
                     value={fam.email}
                     onChange={(e) => {
-                      const next = [...form.familyMembers];
-                      next[idx].email = e.target.value;
+                      clearError(`familyMembers.${idx}.email`);
+                      const next = form.familyMembers.map((item: any, i: number) =>
+                        i === idx ? { ...item, email: e.target.value } : item
+                      );
                       setForm({ ...form, familyMembers: next });
                     }}
-                    className="w-full h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                    className={inputClass(`familyMembers.${idx}.email`, "bg-white")}
                   />
+                  {errors[`familyMembers.${idx}.email`] && (
+                    <p className="text-[11px] font-medium text-rose-600">
+                      {errors[`familyMembers.${idx}.email`]}
+                    </p>
+                  )}
                 </div>
 
                 {/* Simplified 3-dropdown Birth Date for Family Member */}
@@ -3411,34 +3752,39 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
                     required={i === 0}
                     countryCode={form.contact[slot].countryCode}
                     mobileNo={form.contact[slot].mobileNo}
-                    onCountryChange={(c) =>
+                    dataField={`contact.${slot}.mobileNo`}
+                    error={errors[`contact.${slot}.mobileNo`]}
+                    onCountryChange={(c) => {
+                      clearError(`contact.${slot}.mobileNo`);
                       setForm({
                         ...form,
                         contact: {
                           ...form.contact,
                           [slot]: { ...form.contact[slot], countryCode: c },
                         },
-                      })
-                    }
-                    onNumberChange={(n) =>
+                      });
+                    }}
+                    onNumberChange={(n) => {
+                      clearError(`contact.${slot}.mobileNo`);
                       setForm({
                         ...form,
                         contact: {
                           ...form.contact,
                           [slot]: { ...form.contact[slot], mobileNo: n },
                         },
-                      })
-                    }
+                      });
+                    }}
                   />
                 </div>
-                <div className="space-y-1.5">
+                <div data-field={`contact.${slot}.email`} className="space-y-1.5">
                   <label className="block text-xs font-medium text-slate-700">
                     Email ID
                   </label>
                   <input
                     type="email"
                     value={form.contact[slot].email}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      clearError(`contact.${slot}.email`);
                       setForm({
                         ...form,
                         contact: {
@@ -3448,10 +3794,15 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
                             email: e.target.value,
                           },
                         },
-                      })
-                    }
-                    className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
+                      });
+                    }}
+                    className={inputClass(`contact.${slot}.email`)}
                   />
+                  {errors[`contact.${slot}.email`] && (
+                    <p className="text-[11px] font-medium text-rose-600">
+                      {errors[`contact.${slot}.email`]}
+                    </p>
+                  )}
                 </div>
                 <div className="space-y-1.5">
                   <label className="block text-xs font-medium text-slate-700">
@@ -4169,8 +4520,11 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
                       <div className="md:col-span-3">
                         <GujaratiInput
                           label="Skill Details (Required) *"
+                          dataField={`satsang.utsavSeva.${idx}.skillDetails`}
+                          error={errors[`satsang.utsavSeva.${idx}.skillDetails`]}
                           value={ut.skillDetails}
                           onChange={(val) => {
+                            clearError(`satsang.utsavSeva.${idx}.skillDetails`);
                             const next = form.satsang.utsavSeva.map((item: any, i: number) =>
                               i === idx ? { ...item, skillDetails: val } : item
                             );
@@ -4597,9 +4951,8 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
           {step < STEPS.length - 1 && (
             <button
               type="button"
-              disabled={!isEditMode && !isStepValid()}
-              onClick={() => setStep(step + 1)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
+              onClick={handleNextStep}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-semibold text-white hover:bg-blue-700 transition cursor-pointer"
             >
               Next Step
               <ArrowRight className="w-4 h-4" />

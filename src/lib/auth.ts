@@ -21,11 +21,23 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
 
         await connectDB();
 
-        const escapedEmail = email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        const user = await User.findOne({
-          email: { $regex: new RegExp(`^${escapedEmail}$`, "i") },
+        // Fast indexed lowercase lookup; fallback to regex only for legacy mixed-case docs
+        let user: any = await User.findOne({
+          email,
           isActive: { $ne: false },
-        });
+        })
+          .select("name email role passwordHash")
+          .lean();
+
+        if (!user) {
+          const escapedEmail = email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          user = await User.findOne({
+            email: { $regex: new RegExp(`^${escapedEmail}$`, "i") },
+            isActive: { $ne: false },
+          })
+            .select("name email role passwordHash")
+            .lean();
+        }
 
         if (!user || !user.passwordHash) return null;
 

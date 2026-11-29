@@ -67,7 +67,7 @@ export async function POST(req: Request) {
 
     await RoomAllocationHistory.create({
       sevakId,
-      sevakName: `${sevak.personal.firstName} ${sevak.personal.lastName}`,
+      sevakName: `${sevak.personal?.firstName || ""} ${sevak.personal?.lastName || ""}`.trim(),
       sevakYtkId: sevak.ytkId,
       roomNumber: room.roomNumber,
       sleepingType,
@@ -142,7 +142,7 @@ export async function POST(req: Request) {
 
     await RoomAllocationHistory.create({
       sevakId: item.sevak._id,
-      sevakName: `${item.sevak.personal.firstName} ${item.sevak.personal.lastName}`,
+      sevakName: `${item.sevak.personal?.firstName || ""} ${item.sevak.personal?.lastName || ""}`.trim(),
       sevakYtkId: item.sevak.ytkId,
       roomNumber: item.room.roomNumber,
       sleepingType: item.sleepingType,

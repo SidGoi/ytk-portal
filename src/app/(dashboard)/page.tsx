@@ -5,19 +5,55 @@ import Sevak from "@/models/Sevak";
 import Room from "@/models/Room";
 import MasterItem from "@/models/MasterItem";
 import { DashboardSkeleton } from "@/components/ui/PageSkeletons";
+import { RegisteredSevakPieChart, type PieSlice } from "@/components/dashboard/RegisteredSevakPieChart";
 import { Users, UserCheck, Clock, BedDouble } from "lucide-react";
+
+const BATCH_COLORS = ["#2563eb", "#10b981", "#6366f1", "#f59e0b", "#ec4899", "#06b6d4"];
 
 async function DashboardMetrics() {
   await connection();
   await connectDB();
 
-  const [totalSevaks, arrivedSevaks, incompleteSevaks, totalRooms, totalMasters] = await Promise.all([
+  const [
+    totalSevaks,
+    arrivedSevaks,
+    notArrivedSevaks,
+    incompleteSevaks,
+    totalRooms,
+    totalMasters,
+    batchCounts,
+  ] = await Promise.all([
     Sevak.countDocuments(),
     Sevak.countDocuments({ status: "Arrived" }),
+    Sevak.countDocuments({ status: "Not Arrived" }),
     Sevak.countDocuments({ status: "Not Complete" }),
     Room.countDocuments({ isActive: true }),
     MasterItem.countDocuments({ isActive: true }),
+    Sevak.aggregate<{ _id: string | null; count: number }>([
+      { $group: { _id: "$talimBatch", count: { $sum: 1 } } },
+      { $sort: { count: -1 } },
+    ]),
   ]);
+
+  const otherStatusCount = Math.max(
+    0,
+    totalSevaks - arrivedSevaks - notArrivedSevaks - incompleteSevaks
+  );
+
+  const statusSlices: PieSlice[] = [
+    { label: "Arrived", count: arrivedSevaks, color: "#10b981" },
+    { label: "Not Arrived", count: notArrivedSevaks, color: "#2563eb" },
+    { label: "Not Complete", count: incompleteSevaks, color: "#f59e0b" },
+    ...(otherStatusCount > 0
+      ? [{ label: "Other", count: otherStatusCount, color: "#64748b" }]
+      : []),
+  ];
+
+  const batchSlices: PieSlice[] = batchCounts.map((item, idx) => ({
+    label: item._id ? `Batch ${item._id}` : "Unassigned Batch",
+    count: item.count,
+    color: BATCH_COLORS[idx % BATCH_COLORS.length],
+  }));
 
   const cards = [
     { label: "Total Registered Sevaks", value: totalSevaks, icon: Users, color: "text-blue-600 bg-blue-50" },
@@ -54,6 +90,12 @@ async function DashboardMetrics() {
           );
         })}
       </div>
+
+      <RegisteredSevakPieChart
+        totalSevaks={totalSevaks}
+        statusSlices={statusSlices}
+        batchSlices={batchSlices}
+      />
     </div>
   );
 }

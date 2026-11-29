@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { auth } from "@/lib/auth";
 import BatchStore from "@/models/BatchStore";
+import { sortBatchesLatestFirst } from "@/lib/batchUtils";
 
 export async function GET() {
   try {
@@ -13,9 +14,7 @@ export async function GET() {
       { upsert: true, new: true }
     ).lean();
 
-    const items = [...((store as any)?.items || [])].sort(
-      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-    );
+    const items = sortBatchesLatestFirst((store as any)?.items || []);
 
     return NextResponse.json({
       key: "YTK_BATCHES",
@@ -67,10 +66,7 @@ export async function POST(req: Request) {
       await existingStore.save();
     }
 
-    const items = [...existingStore.items].sort(
-      (a: any, b: any) =>
-        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-    );
+    const items = sortBatchesLatestFirst(existingStore.items || []);
 
     return NextResponse.json({
       key: "YTK_BATCHES",

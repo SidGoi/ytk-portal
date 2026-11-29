@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { sortBatchesLatestFirst } from "@/lib/batchUtils";
 
 export interface BatchItemOption {
   code: string;
@@ -35,9 +36,11 @@ export function BatchProvider({
   initialSelected?: string;
 }) {
   const router = useRouter();
-  const [batches, setBatches] = useState<BatchItemOption[]>(initialBatches);
+  const [batches, setBatches] = useState<BatchItemOption[]>(() =>
+    sortBatchesLatestFirst(initialBatches)
+  );
   const [selectedBatch, setSelectedBatch] = useState<string>(
-    initialSelected || initialBatches[0]?.code || "",
+    initialSelected || sortBatchesLatestFirst(initialBatches)[0]?.code || ""
   );
   const [loading, setLoading] = useState(false);
 
@@ -46,9 +49,9 @@ export function BatchProvider({
     fetch("/api/batches")
       .then((r) => r.json())
       .then((data) => {
-        const list: BatchItemOption[] = Array.isArray(data?.items)
-          ? data.items
-          : [];
+        const list: BatchItemOption[] = sortBatchesLatestFirst(
+          Array.isArray(data?.items) ? data.items : []
+        );
         setBatches(list);
         setSelectedBatch((curr) => {
           if (curr && list.some((b) => b.code === curr)) return curr;
@@ -88,9 +91,11 @@ export function BatchProvider({
   const data = await res.json();
   if (!Array.isArray(data?.items)) return null;
 
-  setBatches(data.items);
+  const sorted = sortBatchesLatestFirst(data.items as BatchItemOption[]);
+  setBatches(sorted);
   const createdCode = data.createdCode || `${year}${term}`;
-  setBatch(createdCode);
+  const latestCode = sorted[0]?.code || createdCode;
+  setBatch(latestCode);
   return createdCode;
 };
 

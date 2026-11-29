@@ -61,7 +61,7 @@ export function BatchSelector() {
         toast.error("Failed to create batch.");
         return;
       }
-      toast.success(`Batch ${code} created and activated!`, { duration: 2500 });
+      toast.success(`Batch ${code} created!`, { duration: 2500 });
       setIsOpen(false);
     } catch (err: any) {
       toast.error(err?.message || "Failed to create batch.");

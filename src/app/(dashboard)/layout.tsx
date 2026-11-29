@@ -7,6 +7,7 @@ import { Sidebar } from "@/components/layout/Sidebar";
 import { LoginToastListener } from "@/components/layout/LoginToastListener";
 import { BatchProvider } from "@/context/BatchContext";
 import { BatchSelector } from "@/components/layout/BatchSelector";
+import { sortBatchesLatestFirst } from "@/lib/batchUtils";
 
 async function DashboardShell({ children }: { children: React.ReactNode }) {
   // Await cookies() first so Next.js 16 Cache Components marks this Suspense boundary dynamic
@@ -21,16 +22,13 @@ async function DashboardShell({ children }: { children: React.ReactNode }) {
   const role = (session?.user as any)?.role;
   const savedBatchCode = cookieStore.get("ytk_active_batch")?.value || "";
 
-  const initialBatches = [...((store as any)?.items || [])]
-    .sort(
-      (a: any, b: any) =>
-        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-    )
-    .map((b: any) => ({
+  const initialBatches = sortBatchesLatestFirst((store as any)?.items || []).map(
+    (b: any) => ({
       code: String(b.code),
       year: Number(b.year),
       term: b.term as "F" | "S",
-    }));
+    })
+  );
 
   // Default to the latest batch (index 0) unless a valid saved cookie exists
   const activeBatchCode =

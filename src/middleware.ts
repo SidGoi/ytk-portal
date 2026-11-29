@@ -7,7 +7,7 @@ const { auth } = NextAuth(authConfig);
 export default auth((req) => {
   const { pathname } = req.nextUrl;
   const isLoggedIn = !!req.auth;
-  const role = (req.auth?.user as any)?.role;
+  const role = (req.auth?.user as { role?: string } | undefined)?.role;
 
   if (pathname.startsWith("/api/auth") || pathname === "/api/seed") {
     return NextResponse.next();
@@ -29,5 +29,7 @@ export default auth((req) => {
 });
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|api/upload).*)"],
+  matcher: [
+    "/((?!_next/static|_next/image|favicon.ico|api/upload|.*\\.(?:png|jpg|jpeg|svg|webp|ico)$).*)",
+  ],
 };

@@ -1,30 +1,60 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
 import { signOut } from "next-auth/react";
 import { toast } from "sonner";
 import { LogOut, Loader2 } from "lucide-react";
 
 export function SignOutButton({ collapsed = false }: { collapsed?: boolean }) {
-  const router = useRouter();
   const [signingOut, setSigningOut] = useState(false);
 
   useEffect(() => {
-    router.prefetch("/login");
-  }, [router]);
+    // Warm up /login document in browser cache for instant transition
+    fetch("/login", { method: "HEAD" }).catch(() => {});
+  }, []);
+
+  const clearSessionDirect = async () => {
+    const csrfRes = await fetch("/api/auth/csrf");
+    const csrfData = (await csrfRes.json().catch(() => ({}))) as {
+      csrfToken?: string;
+    };
+    if (csrfData?.csrfToken) {
+      await fetch("/api/auth/signout", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          csrfToken: csrfData.csrfToken,
+          callbackUrl: "/login",
+        }),
+      });
+    }
+  };
 
   const handleSignOut = async () => {
     if (signingOut) return;
     setSigningOut(true);
+
     try {
-      await signOut({ redirect: false });
+      let completed = false;
+      await Promise.race([
+        signOut({ redirect: false }).then(() => {
+          completed = true;
+        }),
+        new Promise((resolve) => setTimeout(resolve, 3500)),
+      ]);
+      if (!completed) {
+        await clearSessionDirect();
+      }
       toast.success("Signed out successfully.");
-      router.replace("/login");
-      router.refresh();
+      window.location.replace("/login");
     } catch {
-      setSigningOut(false);
-      toast.error("Failed to sign out. Please try again.");
+      try {
+        await clearSessionDirect();
+        window.location.replace("/login");
+      } catch {
+        setSigningOut(false);
+        toast.error("Failed to sign out. Please try again.");
+      }
     }
   };
 

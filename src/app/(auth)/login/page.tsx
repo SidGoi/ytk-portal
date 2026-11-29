@@ -70,21 +70,21 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-50 via-slate-100/80 to-blue-50/50 dark:from-black dark:via-[#0a0a0a] dark:to-[#111111] p-6">
-      <Card className="w-full max-w-md border-slate-200/80 shadow-xl rounded-2xl bg-white p-2 sm:p-4">
-        <CardHeader className="space-y-2.5 text-center px-6 pt-6 pb-4">
+    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-50 via-slate-100/80 to-blue-50/50 dark:from-black dark:via-[#0a0a0a] dark:to-[#111111] p-4 sm:p-6">
+      <Card className="w-full max-w-md border-slate-200/80 shadow-xl rounded-2xl bg-white p-1.5 sm:p-4">
+        <CardHeader className="space-y-2.5 text-center px-4 sm:px-6 pt-5 sm:pt-6 pb-4">
           <div className="mx-auto w-14 h-14 rounded-2xl bg-blue-600/10 text-blue-600 flex items-center justify-center mb-1 transition-transform duration-200 hover:scale-105">
             <UserCheck className="w-7 h-7 stroke-[2.2]" />
           </div>
-          <CardTitle className="text-2xl font-semibold -mb-1 text-slate-900">
+          <CardTitle className="text-xl sm:text-2xl font-semibold -mb-1 text-slate-900">
             Yuva Talim Kendra
           </CardTitle>
-          <CardDescription className="text-sm font-normal text-slate-500">
+          <CardDescription className="text-xs sm:text-sm font-normal text-slate-500">
             Satra Management &amp; Allocation Portal
           </CardDescription>
         </CardHeader>
 
-        <CardContent className="px-6 pb-6 pt-2">
+        <CardContent className="px-4 sm:px-6 pb-5 sm:pb-6 pt-2">
           {error && (
             <Alert
               variant="destructive"

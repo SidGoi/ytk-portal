@@ -10,8 +10,8 @@ interface PaginationProps {
 
 export function Pagination({ page, totalPages, totalItems, onPageChange }: PaginationProps) {
   return (
-    <div className="flex items-center justify-between border-t border-slate-200 bg-white px-4 py-3 text-xs text-slate-600 rounded-b-xl">
-      <div>
+    <div className="flex flex-col sm:flex-row items-center justify-between gap-2.5 border-t border-slate-200 bg-white px-4 py-3 text-xs text-slate-600 rounded-b-xl">
+      <div className="text-center sm:text-left">
         Showing page <span className="font-semibold text-slate-900">{page}</span> of{" "}
         <span className="font-semibold text-slate-900">{Math.max(totalPages, 1)}</span> ({totalItems} records)
       </div>

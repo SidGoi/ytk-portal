@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/db";
+import { auth } from "@/lib/auth";
 import User from "@/models/User";
 import MasterItem, { type IMasterValue } from "@/models/MasterItem";
 import { categoryFilter } from "@/lib/masterRegistry";
@@ -22,7 +23,16 @@ export async function GET() {
     }
 
     const existingSuperAdmin = await User.findOne({ role: "SUPER_ADMIN" });
-    if (!existingSuperAdmin) {
+    if (existingSuperAdmin) {
+      const session = await auth();
+      const role = (session?.user as { role?: string } | undefined)?.role;
+      if (role !== "SUPER_ADMIN") {
+        return NextResponse.json(
+          { error: "Forbidden: Super Admin session required after initial setup." },
+          { status: 403 }
+        );
+      }
+    } else {
       const passwordHash = await bcrypt.hash(process.env.MASTER_ADMIN_PASSWORD, 12);
       await User.create({
         name: "YTK Master Super Admin",
@@ -35,7 +45,7 @@ export async function GET() {
     await ensureMasterCollectionConsolidated();
 
     const groupedDefaults: Record<string, string[]> = {
-      TALIM_BATCH: ["2026-Second"],
+      TALIM_BATCH: ["2027F"],
       BLOOD_GROUP: ["A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-"],
       GENDER: ["Male", "Female"],
       MARITAL_STATUS: ["Single", "Married"],
@@ -91,10 +101,13 @@ export async function GET() {
       message: "Master Admin & Initial Masters Seeded Successfully",
       adminEmail: process.env.MASTER_ADMIN_EMAIL,
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Seed Error:", error);
     return NextResponse.json(
-      { success: false, error: error?.message || "Unknown server error" },
+      {
+        success: false,
+        error: error instanceof Error ? error.message : "Unknown server error",
+      },
       { status: 500 }
     );
   }

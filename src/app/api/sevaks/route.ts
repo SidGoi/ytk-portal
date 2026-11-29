@@ -308,6 +308,9 @@ function stripEmptyStrings(obj: unknown): unknown {
 
 export async function GET(req: Request) {
   try {
+    const session = await auth();
+    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
     await connectDB();
     const { searchParams } = new URL(req.url);
     const page = Math.max(1, Number(searchParams.get("page") || 1));

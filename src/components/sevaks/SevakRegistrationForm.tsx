@@ -1036,12 +1036,34 @@ const serializeFormForCompare = (val: any): string => {
   return JSON.stringify(normalizeNode(val));
 };
 
-export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
+export interface PublicRegistrationReceipt {
+  ytkId: string;
+  rollNumber: number;
+  talimBatch: string;
+  fullName: string;
+}
+
+export function SevakRegistrationForm({
+  initialData,
+  publicToken,
+  lockedBatch,
+  suggestedRollNumber,
+  preloadedMasters,
+  onPublicSuccess,
+}: {
+  initialData?: any;
+  publicToken?: string;
+  lockedBatch?: string;
+  suggestedRollNumber?: number;
+  preloadedMasters?: Record<string, any[]>;
+  onPublicSuccess?: (receipt: PublicRegistrationReceipt) => void;
+}) {
   const isEditMode = Boolean(initialData?._id);
+  const isPublicMode = Boolean(publicToken);
   const router = useRouter();
   const { batches, selectedBatch } = useBatch();
   const [batchOptions, setBatchOptions] = useState<string[]>(() =>
-    batches.map((b) => b.code)
+    lockedBatch ? [lockedBatch] : batches.map((b) => b.code)
   );
 
   const [step, setStep] = useState(0);
@@ -1091,19 +1113,25 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
   >({});
 
   // Master data cache
-  const [masters, setMasters] = useState<Record<string, any[]>>({});
+  const [masters, setMasters] = useState<Record<string, any[]>>(
+    () => preloadedMasters || {}
+  );
   const [lookupQuery, setLookupQuery] = useState("");
 
   const activeBatchCode =
-    selectedBatch || batches[0]?.code || batchOptions[0] || "";
+    lockedBatch || selectedBatch || batches[0]?.code || batchOptions[0] || "";
 
   // Complete 6-Step Form State
-  const [form, setForm] = useState<any>(() =>
-    normalizeFormData(
+  const [form, setForm] = useState<any>(() => {
+    const base = normalizeFormData(
       initialData,
-      initialData?.talimBatch || selectedBatch || batches[0]?.code || ""
-    )
-  );
+      initialData?.talimBatch || lockedBatch || selectedBatch || batches[0]?.code || ""
+    );
+    if (!initialData && suggestedRollNumber && !base.rollNumber) {
+      base.rollNumber = String(suggestedRollNumber);
+    }
+    return base;
+  });
   const [initialSnapshot, setInitialSnapshot] = useState<string>(() =>
     initialData?._id
       ? serializeFormForCompare(
@@ -1119,8 +1147,9 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
     : true;
   const hydratedEditRef = useRef(false);
 
-  // Automatically sync Create-mode talimBatch with the top-right global BatchSelector
+  // Automatically sync Create-mode talimBatch with the top-right global BatchSelector (skip when lockedBatch is provided)
   useEffect(() => {
+    if (lockedBatch) return;
     if (batches.length > 0) {
       const codes = batches.map((b) => b.code);
       setBatchOptions(codes);
@@ -1151,7 +1180,7 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
         })
         .catch(() => {});
     }
-  }, [batches, selectedBatch, isEditMode]);
+  }, [batches, selectedBatch, isEditMode, lockedBatch]);
 
   // Fetch Degrees from Free Open API (Datamuse Academic/Degree Topics) merged with Indian Degrees
   useEffect(() => {
@@ -1292,8 +1321,9 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
     hydrateLocations();
   }, [isEditMode, initialData, apiCountries]);
 
-  // Load initial master lists
+  // Load initial master lists (skip API calls when preloadedMasters are provided in public mode)
   useEffect(() => {
+    if (preloadedMasters) return;
     const categories = [
       "CASTE",
       "CATEGORY",
@@ -1316,7 +1346,7 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
           .then((data) => [cat, Array.isArray(data) ? data : []])
       )
     ).then((entries) => setMasters(Object.fromEntries(entries)));
-  }, []);
+  }, [preloadedMasters]);
 
   const appendMaster = (cat: string, item: any) => {
     setMasters((prev) => ({ ...prev, [cat]: [...(prev[cat] || []), item] }));
@@ -1705,10 +1735,12 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
         stepErrors["talimBatch"] =
           "Please select or create a Talim Batch from the top-right dropdown";
       }
-      if (!rollStr) {
-        stepErrors["rollNumber"] = "Roll Number is required";
-      } else if (!Number.isInteger(rollNum) || rollNum < 1) {
-        stepErrors["rollNumber"] = "Roll Number must be a positive whole number";
+      if (!isPublicMode) {
+        if (!rollStr) {
+          stepErrors["rollNumber"] = "Roll Number is required";
+        } else if (!Number.isInteger(rollNum) || rollNum < 1) {
+          stepErrors["rollNumber"] = "Roll Number must be a positive whole number";
+        }
       }
       if (!p.firstName.trim()) {
         stepErrors["personal.firstName"] = "First Name is required";
@@ -1935,11 +1967,16 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
     const fileToUpload = await compressImageIfNeeded(fileOrUrl);
     let directErrorMessage = "";
 
+    const uploadSigUrl = publicToken
+      ? `/api/public/upload?token=${encodeURIComponent(publicToken)}&folder=${encodeURIComponent(folder)}`
+      : `/api/upload?folder=${encodeURIComponent(folder)}`;
+    const uploadPostUrl = publicToken
+      ? `/api/public/upload?token=${encodeURIComponent(publicToken)}`
+      : "/api/upload";
+
     // 1. Try direct signed Cloudinary upload first (avoids Vercel/Next FormData body limits)
     try {
-      const sigRes = await fetch(
-        `/api/upload?folder=${encodeURIComponent(folder)}`
-      );
+      const sigRes = await fetch(uploadSigUrl);
       if (sigRes.ok) {
         const sig = await sigRes.json();
         if (sig?.cloudName && sig?.apiKey && sig?.signature && sig?.timestamp) {
@@ -1965,12 +2002,15 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
       // Fall back to server proxy upload below
     }
 
-    // 2. Fallback: server proxy upload via /api/upload
+    // 2. Fallback: server proxy upload
     const fd = new FormData();
     fd.append("file", fileToUpload);
     fd.append("folder", folder);
+    if (publicToken) {
+      fd.append("token", publicToken);
+    }
 
-    const res = await fetch("/api/upload", {
+    const res = await fetch(uploadPostUrl, {
       method: "POST",
       body: fd,
     });
@@ -2028,7 +2068,7 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
       const payload = {
         ...form,
         talimBatch: effectiveBatch,
-        rollNumber: Number(form.rollNumber),
+        rollNumber: isPublicMode ? undefined : Number(form.rollNumber),
         personal: {
           ...form.personal,
           sevakPhotoUrl,
@@ -2055,8 +2095,12 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
         },
       };
 
-      const url = isEditMode ? `/api/sevaks/${savedSevakId}` : "/api/sevaks";
-      const method = isEditMode ? "PATCH" : "POST";
+      const url = isPublicMode && publicToken
+        ? `/api/public/register/${encodeURIComponent(publicToken)}`
+        : isEditMode
+        ? `/api/sevaks/${savedSevakId}`
+        : "/api/sevaks";
+      const method = isEditMode && !isPublicMode ? "PATCH" : "POST";
 
       const res = await fetch(url, {
         method,
@@ -2067,6 +2111,20 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
 
       if (!res.ok || !saved?._id) {
         toast.error(saved?.error || "Failed to save Sevak record.");
+        return;
+      }
+
+      if (isPublicMode && onPublicSuccess) {
+        toast.success(
+          `Registration submitted! YTK ID: ${saved.ytkId} (Roll #${saved.rollNumber})`,
+          { duration: 4000 }
+        );
+        onPublicSuccess({
+          ytkId: String(saved.ytkId || ""),
+          rollNumber: Number(saved.rollNumber || 0),
+          talimBatch: String(saved.talimBatch || effectiveBatch),
+          fullName: String(saved.fullName || ""),
+        });
         return;
       }
 
@@ -2089,7 +2147,7 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
 
       // Reset form back to blank fields on Stage 1 for next registration
       const defaultBatch =
-        selectedBatch || batches[0]?.code || batchOptions[0] || "";
+        lockedBatch || selectedBatch || batches[0]?.code || batchOptions[0] || "";
       const needsLocationReset =
         selectedCountryIso !== "IN" ||
         form.addresses.current.state !== "Gujarat";
@@ -2157,7 +2215,11 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
           <div>
             <div className="flex items-center gap-2.5">
               <h1 className="text-xl font-bold text-slate-900">
-                {isEditMode ? "Edit Sevak Profile" : "New registration"}
+                {isEditMode
+                  ? "Edit Sevak Profile"
+                  : isPublicMode
+                  ? "Sevak Self-Registration"
+                  : "New registration"}
               </h1>
               {isEditMode && initialData?.ytkId && (
                 <span className="rounded-lg bg-blue-50 px-2.5 py-0.5 text-xs font-mono font-bold text-blue-700">
@@ -2261,19 +2323,29 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
               {/* Roll Number */}
               <div data-field="rollNumber" className="space-y-1.5">
                 <label className="block text-xs font-medium text-slate-700">
-                  Roll Number <span className="text-rose-500">*</span>
+                  Roll Number {!isPublicMode && <span className="text-rose-500">*</span>}
+                  {isPublicMode && (
+                    <span className="ml-1.5 text-[10px] font-semibold text-blue-600">
+                      (Auto-assigned)
+                    </span>
+                  )}
                 </label>
                 <input
                   type="number"
                   min={1}
-                  required
-                  placeholder="e.g. 101"
+                  required={!isPublicMode}
+                  readOnly={isPublicMode}
+                  placeholder={isPublicMode ? "Auto-assigned" : "e.g. 101"}
                   value={form.rollNumber}
                   onChange={(e) => {
+                    if (isPublicMode) return;
                     clearError("rollNumber");
                     setForm({ ...form, rollNumber: e.target.value });
                   }}
-                  className={inputClass("rollNumber")}
+                  className={inputClass(
+                    "rollNumber",
+                    isPublicMode ? "bg-slate-50 text-slate-500 cursor-not-allowed" : ""
+                  )}
                 />
                 {errors["rollNumber"] && (
                   <p className="text-[11px] font-medium text-rose-600">
@@ -2378,6 +2450,7 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
               />
 
               <SmartDropdown
+                allowCreate={!isPublicMode}
                 label="Caste"
                 category="CASTE"
                 options={masters.CASTE || []}
@@ -2391,6 +2464,7 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
                 onOptionAdded={(item) => appendMaster("CASTE", item)}
               />
               <SmartDropdown
+                allowCreate={!isPublicMode}
                 label="Category"
                 category="CATEGORY"
                 options={masters.CATEGORY || []}
@@ -2404,6 +2478,7 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
                 onOptionAdded={(item) => appendMaster("CATEGORY", item)}
               />
               <SmartDropdown
+                allowCreate={!isPublicMode}
                 label="Blood Group"
                 category="BLOOD_GROUP"
                 options={masters.BLOOD_GROUP || []}
@@ -2697,6 +2772,7 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
             {/* Current Kshetra Group (Editable Sant Nirdeshak, Nirdeshak, Mandir) */}
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4 pt-2 border-t border-slate-100">
               <SmartDropdown
+                allowCreate={!isPublicMode}
                 label="Current Kshetra"
                 category="KSHETRA"
                 options={masters.KSHETRA || []}
@@ -2813,6 +2889,7 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
             {/* Talim Kshetra & Submitted From Kshetra */}
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4 pt-2 border-t border-slate-100">
               <SmartDropdown
+                allowCreate={!isPublicMode}
                 label="Talim Kshetra"
                 category="KSHETRA"
                 options={masters.KSHETRA || []}
@@ -2885,6 +2962,7 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
               </div>
 
               <SmartDropdown
+                allowCreate={!isPublicMode}
                 label="Form Submitted from (Kshetra)"
                 category="KSHETRA"
                 options={masters.KSHETRA || []}
@@ -3059,9 +3137,10 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
                 ))}
               </div>
 
-              {/* 1. YTK Sevak Lookup */}
+              {/* 1. YTK Sevak Lookup (portal only; hidden for public applicants to protect directory PII) */}
               {form.inspiredBy.ytkSevak.selected && (
                 <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                  {!isPublicMode ? (
                   <div className="flex flex-wrap items-end gap-3">
                     <div className="space-y-1">
                       <label className="text-[11px] font-medium text-slate-600">
@@ -3087,7 +3166,7 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
                         <option value="Mobile Number">Mobile Number</option>
                       </select>
                     </div>
-                    <div className="flex-1 min-w-[200px] space-y-1">
+                    <div className="flex-1 min-w-0 w-full sm:min-w-[200px] space-y-1">
                       <label className="text-[11px] font-medium text-slate-600">
                         Enter {form.inspiredBy.ytkSevak.lookupMode}
                       </label>
@@ -3113,6 +3192,55 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
                       {lookupLoading ? "Searching..." : "Fetch Details"}
                     </button>
                   </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <input
+                        type="text"
+                        placeholder="Inspiring YTK Sevak Name"
+                        value={form.inspiredBy.ytkSevak.name || ""}
+                        onChange={(e) =>
+                          setForm({
+                            ...form,
+                            inspiredBy: {
+                              ...form.inspiredBy,
+                              ytkSevak: { ...form.inspiredBy.ytkSevak, name: e.target.value },
+                            },
+                          })
+                        }
+                        className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                      />
+                      <input
+                        type="text"
+                        placeholder="YTK ID (Optional)"
+                        value={form.inspiredBy.ytkSevak.ytkId || ""}
+                        onChange={(e) =>
+                          setForm({
+                            ...form,
+                            inspiredBy: {
+                              ...form.inspiredBy,
+                              ytkSevak: { ...form.inspiredBy.ytkSevak, ytkId: e.target.value },
+                            },
+                          })
+                        }
+                        className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                      />
+                      <input
+                        type="text"
+                        placeholder="City / Village (Optional)"
+                        value={form.inspiredBy.ytkSevak.city || ""}
+                        onChange={(e) =>
+                          setForm({
+                            ...form,
+                            inspiredBy: {
+                              ...form.inspiredBy,
+                              ytkSevak: { ...form.inspiredBy.ytkSevak, city: e.target.value },
+                            },
+                          })
+                        }
+                        className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                      />
+                    </div>
+                  )}
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
                     <div>
                       <span className="text-slate-400 block">YTK ID</span>
@@ -3510,6 +3638,7 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
                       />
                     </div>
                     <SmartDropdown
+                allowCreate={!isPublicMode}
                       label="Specialization"
                       category="EMPLOYMENT_SPECIALIZATION"
                       options={masters.EMPLOYMENT_SPECIALIZATION || []}
@@ -4098,6 +4227,7 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <SmartDropdown
+                allowCreate={!isPublicMode}
                         label="Chhatralaya Name"
                         category="CHHATRALAYA"
                         options={masters.CHHATRALAYA || []}
@@ -4260,6 +4390,7 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <SmartDropdown
+                allowCreate={!isPublicMode}
                         label="Vidyamandir Name"
                         category="VIDYAMANDIR"
                         options={masters.VIDYAMANDIR || []}
@@ -4373,6 +4504,7 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
                   className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end p-3 rounded-xl bg-slate-50 border border-slate-200"
                 >
                   <SmartDropdown
+                allowCreate={!isPublicMode}
                     label="Activity"
                     category="KARYAKAR_ACTIVITY"
                     options={masters.KARYAKAR_ACTIVITY || []}
@@ -4391,6 +4523,7 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
                     }
                   />
                   <SmartDropdown
+                allowCreate={!isPublicMode}
                     label="Designation"
                     category="DESIGNATION"
                     options={masters.DESIGNATION || []}
@@ -4771,6 +4904,7 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                       <SmartDropdown
+                allowCreate={!isPublicMode}
                         label="Achievement Category"
                         category="ACHIEVEMENT"
                         options={masters.ACHIEVEMENT || []}
@@ -4838,6 +4972,7 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
               <SmartDropdown
+                allowCreate={!isPublicMode}
                 label="Preferred Language for Communication"
                 category="PREFERRED_LANGUAGE"
                 options={masters.PREFERRED_LANGUAGE || []}
@@ -4913,6 +5048,7 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
 
                   <div className="max-w-md">
                     <SmartDropdown
+                allowCreate={!isPublicMode}
                       label="Language Name"
                       category="LANGUAGE"
                       options={masters.LANGUAGE || []}
@@ -5000,7 +5136,7 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
       )}
 
       {/* Wizard Footer Controls */}
-      <div className="flex items-center justify-between pt-2">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2">
         <button
           type="button"
           disabled={step === 0 || submitting}
@@ -5011,7 +5147,7 @@ export function SevakRegistrationForm({ initialData }: { initialData?: any }) {
           Previous
         </button>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           {step < STEPS.length - 1 && (
             <button
               type="button"

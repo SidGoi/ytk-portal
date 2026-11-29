@@ -67,10 +67,10 @@ export default function DashboardLayout({
     <Suspense
       fallback={
         <div className="min-h-screen flex bg-slate-50 dark:bg-black">
-          <div className="w-64 shrink-0 border-r border-slate-200 dark:border-[#262626] bg-white dark:bg-[#111111] hidden sm:block" />
-          <div className="flex-1 flex flex-col">
-            <div className="h-16 bg-white dark:bg-[#111111] border-b border-slate-200 dark:border-[#262626]" />
-            <div className="p-6 max-w-7xl w-full mx-auto space-y-4 animate-pulse">
+          <div className="w-64 shrink-0 border-r border-slate-200 dark:border-[#262626] bg-white dark:bg-[#111111] hidden md:block" />
+          <div className="flex-1 flex flex-col min-w-0">
+            <div className="h-14 sm:h-16 bg-white dark:bg-[#111111] border-b border-slate-200 dark:border-[#262626]" />
+            <div className="p-3 sm:p-6 max-w-7xl w-full mx-auto space-y-4 animate-pulse">
               <div className="h-8 w-48 bg-slate-200/70 dark:bg-[#222222] rounded-xl" />
               <div className="h-32 bg-white dark:bg-[#111111] rounded-2xl border border-slate-200/80 dark:border-[#262626]" />
             </div>

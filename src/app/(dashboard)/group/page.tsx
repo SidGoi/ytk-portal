@@ -235,7 +235,7 @@ export default function GroupAllocationPage() {
               const found = sessions.find((s) => s._id === e.target.value);
               setActiveSession(found || null);
             }}
-            className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold"
+            className="w-full sm:w-auto max-w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold"
           >
             {sessions.map((s) => (
               <option key={s._id} value={s._id}>
@@ -247,7 +247,7 @@ export default function GroupAllocationPage() {
       </div>
 
       {/* 1. Group Configuration & Criteria Engine */}
-      <form onSubmit={handleGenerate} className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-5">
+      <form onSubmit={handleGenerate} className="bg-white p-4 sm:p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-5">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <SmartDropdown
             label="Group Name"

@@ -887,7 +887,7 @@ export function MasterDataHub() {
                 </div>
               )}
 
-              <div className="flex-1 min-w-[200px] space-y-1">
+              <div className="flex-1 min-w-0 w-full sm:min-w-[200px] space-y-1">
                 <Label className="text-[11px] font-semibold text-slate-600">
                   New {activeCategory.label} Name <span className="text-rose-500">*</span>
                 </Label>
@@ -986,7 +986,7 @@ export function MasterDataHub() {
           {/* Filter & List Card */}
           <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
             <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
-              <div className="relative flex-1 min-w-[200px] max-w-sm">
+              <div className="relative flex-1 min-w-0 w-full sm:min-w-[200px] sm:max-w-sm">
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
                 <Input
                   value={searchQuery}
@@ -1002,7 +1002,7 @@ export function MasterDataHub() {
                     value={parentFilter}
                     onValueChange={(v) => setParentFilter(v || "ALL")}
                   >
-                    <SelectTrigger className="h-9 min-w-[160px] rounded-xl border-slate-200 text-xs">
+                    <SelectTrigger className="h-9 min-w-[130px] sm:min-w-[160px] rounded-xl border-slate-200 text-xs">
                       <SelectValue placeholder={`All ${activeCategory.parentLabel}s`}>
                         {parentFilter === "ALL"
                           ? `All ${activeCategory.parentLabel}s`
@@ -1361,7 +1361,7 @@ export function MasterDataHub() {
                     className="h-8 rounded-lg border-slate-300 text-xs uppercase font-mono"
                   />
                 </div>
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div className="space-y-1">
                     <Label className="text-[11px] font-medium text-slate-600">
                       Start Date

@@ -1663,7 +1663,7 @@ export default function RoomManagementPage() {
           {/* Room Selector & Filter Bar */}
           <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 space-y-3">
             <div className="flex flex-wrap items-end justify-between gap-3">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 flex-1 min-w-[260px]">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 flex-1 min-w-0 w-full sm:min-w-[260px]">
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                     Filter by Floor
@@ -1800,7 +1800,7 @@ export default function RoomManagementPage() {
                     value={selectedLeaderSevakId}
                     onChange={(e) => setSelectedLeaderSevakId(e.target.value)}
                     disabled={activeRoomwiseOccupants.length === 0 || savingLeader}
-                    className="h-8 rounded-lg border border-slate-300 bg-white px-2.5 text-xs min-w-[200px]"
+                    className="h-8 rounded-lg border border-slate-300 bg-white px-2.5 text-xs min-w-0 w-full sm:w-auto sm:min-w-[200px]"
                   >
                     <option value="">-- No Active Leader --</option>
                     {activeRoomwiseOccupants.map((occ) => (
@@ -1928,7 +1928,7 @@ export default function RoomManagementPage() {
                 {selectedBatch ? `(Batch ${selectedBatch})` : "(All Batches)"}
               </div>
               <div className="flex flex-wrap items-center gap-2.5">
-                <div className="relative flex-1 min-w-[200px] max-w-xs">
+                <div className="relative flex-1 min-w-0 w-full sm:min-w-[200px] sm:max-w-xs">
                   <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
                   <input
                     type="text"
@@ -2061,7 +2061,7 @@ export default function RoomManagementPage() {
                 {selectedBatch ? `(Batch ${selectedBatch})` : "(All Batches)"}
               </div>
               <div className="flex flex-wrap items-center gap-2.5">
-                <div className="relative flex-1 min-w-[200px] max-w-xs">
+                <div className="relative flex-1 min-w-0 w-full sm:min-w-[200px] sm:max-w-xs">
                   <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
                   <input
                     type="text"

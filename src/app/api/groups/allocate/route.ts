@@ -10,6 +10,9 @@ import { ExamSchedule } from "@/models/Exam";
 import { runGroupAllocationEngine } from "@/lib/engines/groupAllocator";
 
 export async function GET(req: Request) {
+  const session = await auth();
+  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
   await connectDB();
   const { searchParams } = new URL(req.url);
   const batch = (searchParams.get("batch") || "").trim();

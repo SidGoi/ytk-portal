@@ -34,6 +34,9 @@ function isAdminRole(role?: string) {
 
 export async function GET(req: Request) {
   try {
+    const session = await auth();
+    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
     await connectDB();
     await ensureMasterCollectionConsolidated();
 

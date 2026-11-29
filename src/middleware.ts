@@ -9,7 +9,28 @@ export default auth((req) => {
   const isLoggedIn = !!req.auth;
   const role = (req.auth?.user as { role?: string } | undefined)?.role;
 
-  if (pathname.startsWith("/api/auth") || pathname === "/api/seed") {
+  // Public authentication, self-registration invite portal, and geo lookup endpoints
+  if (
+    pathname.startsWith("/api/auth") ||
+    pathname.startsWith("/api/public") ||
+    pathname === "/api/locations" ||
+    pathname === "/api/seed" ||
+    pathname.startsWith("/register/")
+  ) {
+    return NextResponse.next();
+  }
+
+  // Reject unauthenticated API requests cleanly with 401 JSON
+  if (pathname.startsWith("/api/")) {
+    if (!isLoggedIn) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    if (
+      (pathname === "/api/user" || pathname === "/api/users") &&
+      role !== "SUPER_ADMIN"
+    ) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
     return NextResponse.next();
   }
 

@@ -1379,7 +1379,7 @@ export default function ExamModulePage() {
           if (!open) setPrintExam(null);
         }}
       >
-        <DialogContent className="sm:max-w-4xl max-h-[88vh] overflow-y-auto rounded-2xl p-6">
+        <DialogContent className="sm:max-w-4xl max-h-[88dvh] overflow-y-auto rounded-2xl p-4 sm:p-6">
           {printExam && (
             <>
               <DialogHeader className="print:hidden">
@@ -1448,7 +1448,8 @@ export default function ExamModulePage() {
                         </div>
                       </div>
 
-                      <table className="w-full text-left border border-slate-200 rounded-lg overflow-hidden">
+                      <div className="overflow-x-auto rounded-lg border border-slate-200">
+                        <table className="w-full text-left border-collapse">
                         <thead className="bg-slate-50 text-[11px] uppercase text-slate-600 border-b border-slate-200">
                           <tr>
                             <th className="py-2 px-3">Roll</th>
@@ -1488,7 +1489,8 @@ export default function ExamModulePage() {
                             );
                           })}
                         </tbody>
-                      </table>
+                        </table>
+                      </div>
                     </>
                   );
                 })()}

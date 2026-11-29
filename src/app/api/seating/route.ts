@@ -6,9 +6,12 @@ import Sevak from "@/models/Sevak";
 import { ExamSchedule } from "@/models/Exam";
 import { runAutoSeatingAllocation } from "@/lib/engines/seatingAllocator";
 
-export async function GET() {
+export async function GET(req: Request) {
   await connectDB();
-  const layouts = await ClassroomLayout.find().populate("talimBatch", "name").sort({ createdAt: -1 }).lean();
+  const { searchParams } = new URL(req.url);
+  const batch = (searchParams.get("batch") || "").trim();
+  const filter = batch ? { talimBatch: batch } : {};
+  const layouts = await ClassroomLayout.find(filter).sort({ createdAt: -1 }).lean();
   return NextResponse.json(layouts);
 }
 
@@ -65,6 +68,11 @@ export async function POST(req: Request) {
       ExamSchedule.find({ talimBatch: layout.talimBatch }).lean(),
     ]);
 
+    const normalizedSevaks = (sevaks as any[]).map((sv) => ({
+      ...sv,
+      rollNo: sv.rollNumber ?? sv.rollNo ?? 0,
+    }));
+
     // Compute average exam marks per Sevak
     const marksSum: Record<string, { total: number; count: number }> = {};
     for (const ex of exams as any[]) {
@@ -82,13 +90,13 @@ export async function POST(req: Request) {
 
     const updatedSeats = runAutoSeatingAllocation({
       seats: body.seats || layout.seats,
-      sevaks,
+      sevaks: normalizedSevaks,
       negativeRestrictions: body.negativeRestrictions || [],
       selectedCriteria: body.selectedCriteria || [],
       marksAverageMap,
     });
 
-    layout.seats = updatedSeats;
+    layout.set("seats", updatedSeats);
     layout.negativeRestrictions = body.negativeRestrictions || [];
     layout.activeCriteria = body.selectedCriteria || [];
     layout.history.push({

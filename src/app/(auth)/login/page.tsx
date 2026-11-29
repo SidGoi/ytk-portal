@@ -18,10 +18,8 @@ export default function LoginPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
-  // Reset state and prefetch dashboard bundle for instant post-login transition
+  // Prefetch dashboard bundle for instant post-login transition
   useEffect(() => {
-    setLoading(false);
-    setError("");
     router.prefetch("/");
   }, [router]);
 
@@ -72,7 +70,7 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-50 via-slate-100/80 to-blue-50/50 p-6">
+    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-50 via-slate-100/80 to-blue-50/50 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 p-6">
       <Card className="w-full max-w-md border-slate-200/80 shadow-xl rounded-2xl bg-white p-2 sm:p-4">
         <CardHeader className="space-y-2.5 text-center px-6 pt-6 pb-4">
           <div className="mx-auto w-14 h-14 rounded-2xl bg-blue-600/10 text-blue-600 flex items-center justify-center mb-1 transition-transform duration-200 hover:scale-105">

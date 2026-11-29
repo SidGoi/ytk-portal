@@ -9,10 +9,12 @@ import ClassroomLayout from "@/models/Classroom";
 import { ExamSchedule } from "@/models/Exam";
 import { runGroupAllocationEngine } from "@/lib/engines/groupAllocator";
 
-export async function GET() {
+export async function GET(req: Request) {
   await connectDB();
-  const sessions = await GroupSession.find()
-    .populate("talimBatch", "name")
+  const { searchParams } = new URL(req.url);
+  const batch = (searchParams.get("batch") || "").trim();
+  const filter = batch ? { talimBatch: batch } : {};
+  const sessions = await GroupSession.find(filter)
     .populate("groupNameMaster", "name")
     .sort({ createdAt: -1 })
     .lean();
@@ -29,20 +31,53 @@ export async function POST(req: Request) {
 
   // 1. GENERATE NEW GROUP ALLOCATION SESSION
   if (body.action === "GENERATE") {
-    const [groupMaster, sevaks, roomAllocs, layouts, exams, pastSessions] = await Promise.all([
-      MasterItem.findById(body.groupNameMaster),
-      Sevak.find({ talimBatch: body.talimBatch, status: { $ne: "Not Complete" } })
-        .populate("addresses.current.cityVillage", "name")
-        .populate("addresses.talimKshetra", "name")
-        .populate("other.preferredLanguage", "name")
-        .lean(),
+    const batchCode = String(body.talimBatch || "").trim().toUpperCase();
+    if (!batchCode) {
+      return NextResponse.json(
+        { error: "Select an active Talim Batch from the top bar" },
+        { status: 400 }
+      );
+    }
+
+    const [
+      groupCatDoc,
+      sevaks,
+      roomAllocs,
+      layouts,
+      exams,
+      pastSessions,
+      kshetraCatDoc,
+      langCatDoc,
+    ] = await Promise.all([
+      MasterItem.findOne({ "items._id": body.groupNameMaster }).lean(),
+      Sevak.find({ talimBatch: batchCode, status: { $ne: "Not Complete" } }).lean(),
       RoomAllocation.find().lean(),
-      ClassroomLayout.find({ talimBatch: body.talimBatch }).lean(),
-      ExamSchedule.find({ talimBatch: body.talimBatch }).lean(),
-      GroupSession.find({ talimBatch: body.talimBatch }).lean(),
+      ClassroomLayout.find({ talimBatch: batchCode }).lean(),
+      ExamSchedule.find({ talimBatch: batchCode }).lean(),
+      GroupSession.find({ talimBatch: batchCode }).lean(),
+      MasterItem.findOne({ $or: [{ categoryKey: "KSHETRA" }, { category: "KSHETRA" }] })
+        .select("items")
+        .lean(),
+      MasterItem.findOne({
+        $or: [{ categoryKey: "PREFERRED_LANGUAGE" }, { category: "PREFERRED_LANGUAGE" }],
+      })
+        .select("items")
+        .lean(),
     ]);
 
+    const kshetraItems =
+      (kshetraCatDoc as { items?: Array<{ _id: unknown; name: string }> } | null)?.items || [];
+    const langItems =
+      (langCatDoc as { items?: Array<{ _id: unknown; name: string }> } | null)?.items || [];
+
+    const groupMaster = (
+      (groupCatDoc as { items?: Array<{ _id: unknown; name: string }> } | null)?.items || []
+    ).find((it) => String(it._id) === String(body.groupNameMaster));
+
     if (!groupMaster) return NextResponse.json({ error: "Select a valid Group Name" }, { status: 400 });
+
+    const kshetraMap = new Map((kshetraItems as any[]).map((k) => [String(k._id), k.name]));
+    const langMap = new Map((langItems as any[]).map((l) => [String(l._id), l.name]));
 
     // Map room, seat, marks & historical groupmates per Sevak
     const roomBySevak = new Map<string, string>(
@@ -81,18 +116,28 @@ export async function POST(req: Request) {
 
     const enrichedSevaks = (sevaks as any[]).map((sv) => {
       const mStat = marksTotals.get(sv._id.toString());
-      const seatInfo = seatByRoll.get(sv.rollNo);
+      const rollVal = sv.rollNumber ?? sv.rollNo ?? 0;
+      const seatInfo = seatByRoll.get(rollVal);
+      const cityVal = sv.addresses?.current?.cityVillage;
+      const kshetraVal = sv.addresses?.talimKshetra;
+      const langVal = sv.other?.preferredLanguage;
       return {
         sevakId: sv._id,
-        rollNo: sv.rollNo,
+        rollNo: rollVal,
         ytkId: sv.ytkId,
-        fullName: `${sv.personal.firstName} ${sv.personal.lastName}`.trim(),
-        city: sv.addresses?.current?.cityVillage?.name || "",
-        kshetra: sv.addresses?.talimKshetra?.name || "",
+        fullName: `${sv.personal?.firstName || ""} ${sv.personal?.lastName || ""}`.trim(),
+        city: typeof cityVal === "string" ? cityVal : cityVal?.name || "",
+        kshetra:
+          typeof kshetraVal === "object" && kshetraVal !== null
+            ? kshetraVal.name || ""
+            : kshetraMap.get(String(kshetraVal || "")) || String(kshetraVal || ""),
         roomNumber: roomBySevak.get(sv._id.toString()) || "",
         seatId: seatInfo?.seatId || "",
         seatRow: seatInfo?.rowLabel || "",
-        preferredLanguage: sv.other?.preferredLanguage?.name || "",
+        preferredLanguage:
+          typeof langVal === "object" && langVal !== null
+            ? langVal.name || ""
+            : langMap.get(String(langVal || "")) || String(langVal || ""),
         raviSabha: sv.addresses?.current?.mandir || "",
         chhatralaya: sv.satsang?.chhatralayas?.[0]?.name?.toString() || "",
         avgMarks: mStat ? mStat.sum / mStat.cnt : 50,
@@ -109,7 +154,7 @@ export async function POST(req: Request) {
     });
 
     const created = await GroupSession.create({
-      talimBatch: body.talimBatch,
+      talimBatch: batchCode,
       groupNameMaster: body.groupNameMaster,
       groupBaseName: groupMaster.name,
       maxMembersPerGroup: Number(body.maxMembersPerGroup),

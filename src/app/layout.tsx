@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
-import { Fredoka, Noto_Sans_Gujarati } from "next/font/google";
+import { Poppins, Noto_Sans_Gujarati } from "next/font/google";
 import { Toaster } from "@/components/ui/sonner";
+import { ThemeProvider } from "@/components/providers/ThemeProvider";
 import "./globals.css";
 
-const fredoka = Fredoka({
+const poppins = Poppins({
   subsets: ["latin"],
-  weight: ["300", "400", "500", "600", "700"],
-  variable: "--font-fredoka",
+  weight: ["300", "400", "500", "600", "700", "800"],
+  variable: "--font-poppins",
   display: "swap",
 });
 
@@ -32,23 +33,25 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${fredoka.variable} ${notoGujarati.variable}`}
+      className={`${poppins.variable} ${notoGujarati.variable}`}
     >
       <body
-        className={`${fredoka.className} antialiased bg-slate-50 text-slate-900`}
+        className={`${poppins.className} font-sans antialiased bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100`}
+        style={{ fontFamily: "var(--font-poppins), var(--font-gujarati), sans-serif" }}
       >
-        {children}
-        <Toaster
-          theme="light"
-          position="bottom-right"
-          duration={2500}
-          richColors
-          toastOptions={{
-            style: {
-              fontFamily: "var(--font-fredoka), sans-serif",
-            },
-          }}
-        />
+        <ThemeProvider>
+          {children}
+          <Toaster
+            position="bottom-right"
+            duration={2500}
+            richColors
+            toastOptions={{
+              style: {
+                fontFamily: "var(--font-poppins), var(--font-gujarati), sans-serif",
+              },
+            }}
+          />
+        </ThemeProvider>
       </body>
     </html>
   );

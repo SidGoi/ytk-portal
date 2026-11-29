@@ -22,7 +22,7 @@ const SeatSchema = new Schema(
 const ClassroomLayoutSchema = new Schema(
   {
     name: { type: String, required: true, trim: true }, // e.g., "Main Sabhagruh Hall"
-    talimBatch: { type: Schema.Types.ObjectId, ref: "MasterItem", required: true },
+    talimBatch: { type: String, required: true, index: true },
     sectionsCount: { type: Number, required: true, min: 1, default: 2 },
     rows: [
       {
@@ -44,5 +44,8 @@ const ClassroomLayoutSchema = new Schema(
   { timestamps: true }
 );
 
-export default mongoose.models.ClassroomLayout ||
-  mongoose.model("ClassroomLayout", ClassroomLayoutSchema);
+if (mongoose.models.ClassroomLayout) {
+  delete mongoose.models.ClassroomLayout;
+}
+
+export default mongoose.model("ClassroomLayout", ClassroomLayoutSchema);

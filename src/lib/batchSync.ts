@@ -284,5 +284,63 @@ export async function syncMastersToBatchStore() {
     { upsert: true, new: true }
   );
 
+  await ensureBatchMongoViews(persisted.map((b) => b.code)).catch((err) => {
+    console.warn("ensureBatchMongoViews warning:", err);
+  });
+
   return persisted;
+}
+
+const VIEW_DEFINITIONS: Array<{ suffix: string; source: string }> = [
+  { suffix: "sevaks", source: "sevaks" },
+  { suffix: "exams", source: "examschedules" },
+  { suffix: "exam_marks", source: "exammarks" },
+  { suffix: "classrooms", source: "classroomlayouts" },
+  { suffix: "room_allocations", source: "roomallocations" },
+  { suffix: "room_history", source: "roomallocationhistories" },
+  { suffix: "room_leaders", source: "roomleaderhistories" },
+  { suffix: "groups", source: "groupsessions" },
+];
+
+/**
+ * Maintains live per-batch MongoDB Views (e.g., batch_2027F_sevaks)
+ * so every batch's data is visibly separated and queryable inside MongoDB.
+ */
+export async function ensureBatchMongoViews(activeBatchCodes: string[]) {
+  const db = mongoose.connection?.db;
+  if (!db) return;
+
+  const cleanCodes = Array.from(
+    new Set(
+      activeBatchCodes
+        .map((c) => String(c || "").trim().toUpperCase())
+        .filter((c) => /^[A-Z0-9_-]+$/.test(c))
+    )
+  );
+
+  const existingCols = await db.listCollections().toArray();
+  const existingNames = new Set(existingCols.map((c) => c.name));
+  const desiredViewNames = new Set<string>();
+
+  for (const code of cleanCodes) {
+    for (const def of VIEW_DEFINITIONS) {
+      const viewName = `batch_${code}_${def.suffix}`;
+      desiredViewNames.add(viewName);
+      if (!existingNames.has(viewName) && existingNames.has(def.source)) {
+        await db
+          .createCollection(viewName, {
+            viewOn: def.source,
+            pipeline: [{ $match: { talimBatch: code } }],
+          })
+          .catch(() => {});
+      }
+    }
+  }
+
+  // Drop stale views for removed batches
+  for (const col of existingCols) {
+    if (col.type === "view" && col.name.startsWith("batch_") && !desiredViewNames.has(col.name)) {
+      await db.dropCollection(col.name).catch(() => {});
+    }
+  }
 }

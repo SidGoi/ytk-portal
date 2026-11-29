@@ -63,8 +63,8 @@ export function BatchSelector() {
       }
       toast.success(`Batch ${code} created!`, { duration: 2500 });
       setIsOpen(false);
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to create batch.");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to create batch.");
     } finally {
       setSaving(false);
     }
@@ -79,7 +79,7 @@ export function BatchSelector() {
         </div>
 
         <Select value={selectedBatch || "ALL"} onValueChange={handleSelectChange}>
-          <SelectTrigger className="h-9 min-w-[165px] rounded-xl border-slate-200 bg-blue-50/50 hover:bg-blue-50 text-xs font-semibold text-slate-800 cursor-pointer transition focus:ring-blue-600">
+          <SelectTrigger className="h-9 min-w-[115px] sm:min-w-[165px] rounded-xl border-slate-200 bg-blue-50/50 hover:bg-blue-50 text-xs font-semibold text-slate-800 cursor-pointer transition focus:ring-blue-600">
             <SelectValue placeholder="Select Batch">
               {selectedBatch ? `Batch ${selectedBatch}` : "All Batches"}
             </SelectValue>

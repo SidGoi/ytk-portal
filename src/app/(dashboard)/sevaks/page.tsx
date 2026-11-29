@@ -7,6 +7,7 @@ import { useBatch } from "@/context/BatchContext";
 import { Pagination } from "@/components/ui/Pagination";
 import { TableRowsSkeleton } from "@/components/ui/PageSkeletons";
 import { FilterSelect, type FilterOption } from "@/components/ui/FilterSelect";
+import { ShareRegistrationLinkButton } from "@/components/sevaks/ShareRegistrationLinkButton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -28,8 +29,6 @@ import {
   RotateCcw,
   Hash,
 } from "lucide-react";
-
-const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
 
 interface NamedValue {
   _id?: string;
@@ -77,7 +76,6 @@ interface SevakRow {
 interface FilterMeta {
   totalInBatch: number;
   rollRange: { min: number; max: number } | null;
-  alphabetCounts: Record<string, number>;
   statusCounts: Record<string, number>;
   cities: FilterOption[];
   cityAreas: FilterOption[];
@@ -93,7 +91,6 @@ interface FilterMeta {
 interface FilterState {
   search: string;
   roll: string;
-  startsWith: string;
   city: string;
   cityArea: string;
   district: string;
@@ -112,7 +109,6 @@ interface FilterState {
 const INITIAL_FILTERS: FilterState = {
   search: "",
   roll: "",
-  startsWith: "",
   city: "",
   cityArea: "",
   district: "",
@@ -172,7 +168,6 @@ export default function SevakDirectoryPage() {
     if (selectedBatch) params.set("batch", selectedBatch);
     if (debouncedText.search.trim()) params.set("search", debouncedText.search.trim());
     if (debouncedText.roll.trim()) params.set("roll", debouncedText.roll.trim());
-    if (filters.startsWith) params.set("startsWith", filters.startsWith);
     if (filters.city) params.set("city", filters.city);
     if (filters.cityArea) params.set("cityArea", filters.cityArea);
     if (filters.district) params.set("district", filters.district);
@@ -193,7 +188,6 @@ export default function SevakDirectoryPage() {
     selectedBatch,
     debouncedText.search,
     debouncedText.roll,
-    filters.startsWith,
     filters.city,
     filters.cityArea,
     filters.district,
@@ -310,7 +304,6 @@ export default function SevakDirectoryPage() {
     const chips: { key: keyof FilterState; label: string; value: string }[] = [];
     if (filters.search.trim()) chips.push({ key: "search", label: "Search", value: filters.search.trim() });
     if (filters.roll.trim()) chips.push({ key: "roll", label: "Roll No", value: filters.roll.trim() });
-    if (filters.startsWith) chips.push({ key: "startsWith", label: "Starts With", value: filters.startsWith });
     if (filters.city) chips.push({ key: "city", label: "City", value: filters.city });
     if (filters.cityArea) chips.push({ key: "cityArea", label: "City Area", value: filters.cityArea });
     if (filters.status) chips.push({ key: "status", label: "Status", value: filters.status });
@@ -432,15 +425,18 @@ export default function SevakDirectoryPage() {
             )}
           </div>
           <p className="text-xs text-slate-500 mt-0.5">
-            Filter and manage registered Sevaks by roll number, name alphabet, city area, kshetra, room, and profile attributes.
+            Filter and manage registered Sevaks by roll number, city area, kshetra, room, and profile attributes.
           </p>
         </div>
-        <Link href="/sevaks/register">
-          <Button className="rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs cursor-pointer">
-            <UserPlus className="w-4 h-4 mr-1.5" />
-            New Registration
-          </Button>
-        </Link>
+        <div className="flex items-center flex-wrap gap-2">
+          <ShareRegistrationLinkButton />
+          <Link href="/sevaks/register">
+            <Button className="rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs cursor-pointer">
+              <UserPlus className="w-4 h-4 mr-1.5" />
+              New Registration
+            </Button>
+          </Link>
+        </div>
       </div>
 
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs">
@@ -582,47 +578,6 @@ export default function SevakDirectoryPage() {
                 )}
               </button>
             </div>
-          </div>
-
-          {/* Name Starting Alphabet A-Z Strip */}
-          <div className="flex flex-wrap items-center gap-1 pt-0.5">
-            <span className="text-[11px] font-medium text-slate-500 mr-1.5">
-              Name A–Z:
-            </span>
-            <button
-              type="button"
-              onClick={() => updateFilter("startsWith", "")}
-              className={`h-6 px-2 rounded-md text-[11px] font-medium transition cursor-pointer ${
-                !filters.startsWith
-                  ? "bg-blue-600 text-white shadow-2xs"
-                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-              }`}
-            >
-              All
-            </button>
-            {ALPHABET.map((letter) => {
-              const count = meta?.alphabetCounts?.[letter] ?? null;
-              const isSelected = filters.startsWith === letter;
-              const isDisabled = count === 0 && !isSelected;
-              return (
-                <button
-                  key={letter}
-                  type="button"
-                  disabled={isDisabled}
-                  title={count !== null ? `${letter}: ${count} Sevak(s)` : letter}
-                  onClick={() => updateFilter("startsWith", isSelected ? "" : letter)}
-                  className={`h-6 min-w-6 px-1.5 rounded-md text-[11px] font-medium transition ${
-                    isSelected
-                      ? "bg-blue-600 text-white shadow-2xs cursor-pointer"
-                      : isDisabled
-                      ? "bg-slate-50 text-slate-300 cursor-not-allowed"
-                      : "bg-slate-100 text-slate-700 hover:bg-blue-50 hover:text-blue-700 cursor-pointer"
-                  }`}
-                >
-                  {letter}
-                </button>
-              );
-            })}
           </div>
 
           {/* Expandable Other Filters Panel */}

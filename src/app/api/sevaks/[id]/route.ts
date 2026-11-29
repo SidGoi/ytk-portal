@@ -4,6 +4,9 @@ import { auth } from "@/lib/auth";
 import Sevak from "@/models/Sevak";
 
 export async function GET(_: Request, { params }: { params: Promise<{ id: string }> }) {
+  const session = await auth();
+  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
   await connectDB();
   const { id } = await params;
   const sevak = await Sevak.findById(id).lean();

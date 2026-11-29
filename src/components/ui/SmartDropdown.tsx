@@ -14,6 +14,7 @@ interface SmartDropdownProps {
   required?: boolean;
   error?: string;
   dataField?: string;
+  allowCreate?: boolean;
 }
 
 export function SmartDropdown({
@@ -27,6 +28,7 @@ export function SmartDropdown({
   required,
   error,
   dataField,
+  allowCreate = true,
 }: SmartDropdownProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -151,7 +153,7 @@ export function SmartDropdown({
               const target = filtered[highlightIdx] || filtered[0];
               if (target) {
                 selectItem(target._id);
-              } else if (query.trim()) {
+              } else if (allowCreate && query.trim()) {
                 openAddModal(query.trim());
               }
             } else if (e.key === "Escape") {
@@ -238,23 +240,25 @@ export function SmartDropdown({
             )}
           </div>
 
-          <div className="border-t border-slate-100 mt-1 pt-1">
-            <button
-              type="button"
-              onMouseDown={(e) => {
-                e.preventDefault();
-                openAddModal(query.trim());
-              }}
-              className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-semibold text-blue-600 hover:bg-blue-50 cursor-pointer flex items-center gap-1.5"
-            >
-              <Plus className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">
-                {query.trim()
-                  ? `Add "${query.trim()}" to ${label}`
-                  : `Add New ${label}`}
-              </span>
-            </button>
-          </div>
+          {allowCreate && (
+            <div className="border-t border-slate-100 mt-1 pt-1">
+              <button
+                type="button"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  openAddModal(query.trim());
+                }}
+                className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-semibold text-blue-600 hover:bg-blue-50 cursor-pointer flex items-center gap-1.5"
+              >
+                <Plus className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">
+                  {query.trim()
+                    ? `Add "${query.trim()}" to ${label}`
+                    : `Add New ${label}`}
+                </span>
+              </button>
+            </div>
+          )}
         </div>
       )}
 

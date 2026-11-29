@@ -235,16 +235,15 @@ export default function SevakDirectoryPage() {
   }, [queryString, requestKey, selectedBatch, refreshTick]);
 
   useEffect(() => {
-    fetch("/api/masters/KSHETRA")
+    fetch("/api/masters?categoryKey=KSHETRA&includeUsage=0")
       .then((r) => r.json())
-      .then((items) => {
-        if (Array.isArray(items)) {
-          const map: Record<string, string> = {};
-          for (const item of items) {
-            if (item?._id && item?.name) map[String(item._id)] = item.name;
-          }
-          setKshetraMap(map);
+      .then((res) => {
+        const items = Array.isArray(res?.items) ? res.items : Array.isArray(res) ? res : [];
+        const map: Record<string, string> = {};
+        for (const item of items) {
+          if (item?._id && item?.name) map[String(item._id)] = item.name;
         }
+        setKshetraMap(map);
       })
       .catch(() => {});
   }, []);

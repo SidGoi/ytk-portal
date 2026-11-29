@@ -31,31 +31,44 @@ export async function POST(req: Request) {
 
   // 1. GENERATE NEW GROUP ALLOCATION SESSION
   if (body.action === "GENERATE") {
-<<<<<<< HEAD
-    const [groupCatDoc, sevaks, roomAllocs, layouts, exams, pastSessions] = await Promise.all([
-      MasterItem.findOne({ "items._id": body.groupNameMaster }).lean(),
-      Sevak.find({ talimBatch: body.talimBatch, status: { $ne: "Not Complete" } })
-        .populate("addresses.current.cityVillage", "name")
-        .populate("addresses.talimKshetra", "name")
-        .populate("other.preferredLanguage", "name")
-        .lean(),
-=======
     const batchCode = String(body.talimBatch || "").trim().toUpperCase();
     if (!batchCode) {
-      return NextResponse.json({ error: "Select an active Talim Batch from the top bar" }, { status: 400 });
+      return NextResponse.json(
+        { error: "Select an active Talim Batch from the top bar" },
+        { status: 400 }
+      );
     }
 
-    const [groupMaster, sevaks, roomAllocs, layouts, exams, pastSessions, kshetraItems, langItems] = await Promise.all([
-      MasterItem.findById(body.groupNameMaster),
+    const [
+      groupCatDoc,
+      sevaks,
+      roomAllocs,
+      layouts,
+      exams,
+      pastSessions,
+      kshetraCatDoc,
+      langCatDoc,
+    ] = await Promise.all([
+      MasterItem.findOne({ "items._id": body.groupNameMaster }).lean(),
       Sevak.find({ talimBatch: batchCode, status: { $ne: "Not Complete" } }).lean(),
->>>>>>> abae1a511e0daf7aacbfc5d4a9b1fc04218cbe43
       RoomAllocation.find().lean(),
       ClassroomLayout.find({ talimBatch: batchCode }).lean(),
       ExamSchedule.find({ talimBatch: batchCode }).lean(),
       GroupSession.find({ talimBatch: batchCode }).lean(),
-      MasterItem.find({ category: "KSHETRA" }).select("name").lean(),
-      MasterItem.find({ category: "PREFERRED_LANGUAGE" }).select("name").lean(),
+      MasterItem.findOne({ $or: [{ categoryKey: "KSHETRA" }, { category: "KSHETRA" }] })
+        .select("items")
+        .lean(),
+      MasterItem.findOne({
+        $or: [{ categoryKey: "PREFERRED_LANGUAGE" }, { category: "PREFERRED_LANGUAGE" }],
+      })
+        .select("items")
+        .lean(),
     ]);
+
+    const kshetraItems =
+      (kshetraCatDoc as { items?: Array<{ _id: unknown; name: string }> } | null)?.items || [];
+    const langItems =
+      (langCatDoc as { items?: Array<{ _id: unknown; name: string }> } | null)?.items || [];
 
     const groupMaster = (
       (groupCatDoc as { items?: Array<{ _id: unknown; name: string }> } | null)?.items || []

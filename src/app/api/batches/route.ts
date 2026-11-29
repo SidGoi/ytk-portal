@@ -4,34 +4,21 @@ import mongoose from "mongoose";
 import { connectDB } from "@/lib/db";
 import { auth } from "@/lib/auth";
 import BatchStore from "@/models/BatchStore";
-<<<<<<< HEAD
 import MasterItem, { type IMasterValue } from "@/models/MasterItem";
 import { categoryFilter } from "@/lib/masterRegistry";
+import { sortBatchesLatestFirst } from "@/lib/batchUtils";
 import {
   ensureBatchesSyncedToMasters,
   parseBatchInfo,
   syncMastersToBatchStore,
 } from "@/lib/batchSync";
-=======
-import { sortBatchesLatestFirst } from "@/lib/batchUtils";
->>>>>>> abae1a511e0daf7aacbfc5d4a9b1fc04218cbe43
 
 export async function GET() {
   try {
     await connectDB();
-<<<<<<< HEAD
     await ensureBatchesSyncedToMasters();
-    const items = await syncMastersToBatchStore();
-=======
-
-    const store = await BatchStore.findOneAndUpdate(
-      { key: "YTK_BATCHES" },
-      { $setOnInsert: { key: "YTK_BATCHES", items: [] } },
-      { upsert: true, new: true }
-    ).lean();
-
-    const items = sortBatchesLatestFirst((store as any)?.items || []);
->>>>>>> abae1a511e0daf7aacbfc5d4a9b1fc04218cbe43
+    const synced = await syncMastersToBatchStore();
+    const items = sortBatchesLatestFirst(synced || []);
 
     return NextResponse.json({
       key: "YTK_BATCHES",
@@ -75,7 +62,6 @@ export async function POST(req: Request) {
       });
     }
 
-<<<<<<< HEAD
     const existingItem = (batchDoc.items || []).find((it: IMasterValue) => {
       const parsed = parseBatchInfo(it.name || "", it.code, it.metadata);
       return (
@@ -113,16 +99,14 @@ export async function POST(req: Request) {
     batchDoc.markModified("items");
     await batchDoc.save();
 
-    const items = await syncMastersToBatchStore();
+    const synced = await syncMastersToBatchStore();
+    const items = sortBatchesLatestFirst(synced || []);
 
     await BatchStore.findOneAndUpdate(
       { key: "YTK_BATCHES" },
       { $setOnInsert: { key: "YTK_BATCHES", items } },
       { upsert: true }
     );
-=======
-    const items = sortBatchesLatestFirst(existingStore.items || []);
->>>>>>> abae1a511e0daf7aacbfc5d4a9b1fc04218cbe43
 
     revalidatePath("/");
     revalidatePath("/masters");
@@ -135,9 +119,7 @@ export async function POST(req: Request) {
       items,
     });
   } catch (error: unknown) {
-    console.error("POST /api/batches error:", error);
-    const message =
-      error instanceof Error ? error.message : "Server error while creating batch";
+    const message = error instanceof Error ? error.message : "Failed to create batch";
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }

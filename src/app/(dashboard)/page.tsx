@@ -16,25 +16,24 @@ const BATCH_COLORS = ["#2563eb", "#10b981", "#6366f1", "#f59e0b", "#ec4899", "#0
 
 async function DashboardMetrics() {
   await connection();
-<<<<<<< HEAD
-  await connectDB();
-  await ensureBatchesSyncedToMasters();
-=======
   const [cookieStore] = await Promise.all([cookies(), connectDB()]);
+  await ensureBatchesSyncedToMasters();
 
   const savedBatchCode = cookieStore.get("ytk_active_batch")?.value || "";
   const store = await BatchStore.findOne({ key: "YTK_BATCHES" }).select("items").lean();
-  const sortedBatches = sortBatchesLatestFirst((store as any)?.items || []);
+  const sortedBatches = sortBatchesLatestFirst(
+    (store as { items?: Array<{ code: string; year: number; term: "F" | "S" }> } | null)?.items ||
+      []
+  );
 
   const activeBatch =
     savedBatchCode === "ALL"
       ? ""
-      : savedBatchCode && sortedBatches.some((b: any) => b.code === savedBatchCode)
+      : savedBatchCode && sortedBatches.some((b) => b.code === savedBatchCode)
       ? savedBatchCode
       : sortedBatches[0]?.code || "";
 
   const sevakFilter = activeBatch ? { talimBatch: activeBatch } : {};
->>>>>>> abae1a511e0daf7aacbfc5d4a9b1fc04218cbe43
 
   const [
     totalSevaks,

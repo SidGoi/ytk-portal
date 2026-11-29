@@ -371,14 +371,28 @@ export async function GET(req: Request) {
   }
 
   const needMasters = includeMeta || Boolean(kshetra || bloodGroup || caste || category);
-  const masterItems: MasterDoc[] = needMasters
-    ? ((await MasterItem.find({
-        category: { $in: ["KSHETRA", "BLOOD_GROUP", "CASTE", "CATEGORY"] },
-        isActive: true,
-      })
-        .select("_id category name")
-        .lean()) as unknown as MasterDoc[])
-    : [];
+  let masterItems: MasterDoc[] = [];
+  if (needMasters) {
+    const cats = ["KSHETRA", "BLOOD_GROUP", "CASTE", "CATEGORY"];
+    const catDocs = (await MasterItem.find({
+      $or: [{ categoryKey: { $in: cats } }, { category: { $in: cats } }],
+    })
+      .select("categoryKey category items")
+      .lean()) as unknown as Array<{
+      categoryKey?: string;
+      category?: string;
+      items?: Array<{ _id: unknown; name: string; isActive?: boolean }>;
+    }>;
+
+    for (const doc of catDocs) {
+      const cat = String(doc.categoryKey || doc.category || "").toUpperCase();
+      if (!cat) continue;
+      for (const item of doc.items || []) {
+        if (item.isActive === false) continue;
+        masterItems.push({ _id: item._id, category: cat, name: item.name });
+      }
+    }
+  }
 
   if (kshetra) {
     andClauses.push(

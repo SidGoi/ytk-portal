@@ -126,13 +126,20 @@ export default function ExamModulePage() {
   useEffect(() => {
     const controller = new AbortController();
     Promise.all([
-      fetch("/api/masters/EXAM_TYPE", { signal: controller.signal }).then((r) => r.json()),
+      fetch("/api/masters?categoryKey=EXAM_TYPE&includeUsage=0", {
+        signal: controller.signal,
+      }).then((r) => r.json()),
       fetch(`/api/exam?batch=${encodeURIComponent(selectedBatch)}`, {
         signal: controller.signal,
       }).then((r) => r.json()),
     ])
       .then(([typesRes, examRes]) => {
-        setExamTypes(Array.isArray(typesRes) ? typesRes : []);
+        const typeItems = Array.isArray(typesRes?.items)
+          ? typesRes.items
+          : Array.isArray(typesRes)
+          ? typesRes
+          : [];
+        setExamTypes(typeItems);
         setExams(Array.isArray(examRes?.schedules) ? examRes.schedules : []);
         setLoadedKey(requestKey);
       })

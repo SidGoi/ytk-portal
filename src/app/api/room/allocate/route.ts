@@ -276,6 +276,11 @@ export async function POST(req: Request) {
     const selectedCriteria = Array.isArray(body.selectedCriteria)
       ? body.selectedCriteria.map(String)
       : [];
+    const excludedRoomIds = new Set(
+      Array.isArray(body.excludedRoomIds)
+        ? body.excludedRoomIds.map((id) => String(id).trim()).filter(Boolean)
+        : []
+    );
     const reshuffleAll = Boolean(body.reshuffleAll);
     const talimBatch = String(body.talimBatch || "").trim();
 
@@ -301,6 +306,15 @@ export async function POST(req: Request) {
     if (allRooms.length === 0) {
       return NextResponse.json(
         { error: "No active rooms configured. Please add rooms first." },
+        { status: 400 }
+      );
+    }
+    const eligibleRooms = allRooms.filter(
+      (r) => !excludedRoomIds.has(r._id.toString())
+    );
+    if (eligibleRooms.length === 0) {
+      return NextResponse.json(
+        { error: "All active rooms are excluded. Please keep at least one room available for auto allocation." },
         { status: 400 }
       );
     }
@@ -396,7 +410,7 @@ export async function POST(req: Request) {
 
     const plan = runAutoRoomAllocation({
       sevaks: unallocatedSevaks,
-      rooms: allRooms,
+      rooms: eligibleRooms,
       existingAllocations: currentAllocations.map((a) => ({
         roomId: a.roomId,
         sleepingType: a.sleepingType,

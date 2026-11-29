@@ -29,8 +29,8 @@ export async function POST(req: Request) {
 
   // 1. GENERATE NEW GROUP ALLOCATION SESSION
   if (body.action === "GENERATE") {
-    const [groupMaster, sevaks, roomAllocs, layouts, exams, pastSessions] = await Promise.all([
-      MasterItem.findById(body.groupNameMaster),
+    const [groupCatDoc, sevaks, roomAllocs, layouts, exams, pastSessions] = await Promise.all([
+      MasterItem.findOne({ "items._id": body.groupNameMaster }).lean(),
       Sevak.find({ talimBatch: body.talimBatch, status: { $ne: "Not Complete" } })
         .populate("addresses.current.cityVillage", "name")
         .populate("addresses.talimKshetra", "name")
@@ -41,6 +41,10 @@ export async function POST(req: Request) {
       ExamSchedule.find({ talimBatch: body.talimBatch }).lean(),
       GroupSession.find({ talimBatch: body.talimBatch }).lean(),
     ]);
+
+    const groupMaster = (
+      (groupCatDoc as { items?: Array<{ _id: unknown; name: string }> } | null)?.items || []
+    ).find((it) => String(it._id) === String(body.groupNameMaster));
 
     if (!groupMaster) return NextResponse.json({ error: "Select a valid Group Name" }, { status: 400 });
 

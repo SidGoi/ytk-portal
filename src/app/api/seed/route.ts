@@ -1,8 +1,14 @@
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
+import mongoose from "mongoose";
 import { connectDB } from "@/lib/db";
 import User from "@/models/User";
-import MasterItem from "@/models/MasterItem";
+import MasterItem, { type IMasterValue } from "@/models/MasterItem";
+import { categoryFilter } from "@/lib/masterRegistry";
+import {
+  ensureBatchesSyncedToMasters,
+  ensureMasterCollectionConsolidated,
+} from "@/lib/batchSync";
 
 export async function GET() {
   try {
@@ -26,27 +32,59 @@ export async function GET() {
       });
     }
 
-    const defaultMasters = [
-      { category: "TALIM_BATCH", name: "2026-Second" },
-      { category: "EXAM_TYPE", name: "Annual Test" },
-      { category: "EXAM_TYPE", name: "Revision Test" },
-      { category: "EXAM_TYPE", name: "Subject-wise Test" },
-      { category: "BLOOD_GROUP", name: "A+" },
-      { category: "BLOOD_GROUP", name: "B+" },
-      { category: "BLOOD_GROUP", name: "O+" },
-      { category: "BLOOD_GROUP", name: "AB+" },
-      { category: "LANGUAGE", name: "Gujarati" },
-      { category: "LANGUAGE", name: "Hindi" },
-      { category: "LANGUAGE", name: "English" },
-    ];
+    await ensureMasterCollectionConsolidated();
 
-    for (const item of defaultMasters) {
-      await MasterItem.updateOne(
-        { category: item.category, name: item.name },
-        { $setOnInsert: item },
-        { upsert: true }
+    const groupedDefaults: Record<string, string[]> = {
+      TALIM_BATCH: ["2026-Second"],
+      BLOOD_GROUP: ["A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-"],
+      GENDER: ["Male", "Female"],
+      MARITAL_STATUS: ["Single", "Married"],
+      LANGUAGE: ["Gujarati", "Hindi", "English"],
+      PREFERRED_LANGUAGE: ["Gujarati", "Hindi", "English"],
+      EXAM_TYPE: ["Annual Test", "Revision Test", "Subject-wise Test"],
+      FLOOR: ["Ground Floor", "First Floor", "Second Floor"],
+      SIDE_WING: ["Left Wing", "Right Wing"],
+      SLEEPING_TYPE: ["Bed", "Bedding"],
+    };
+
+    for (const [catKey, names] of Object.entries(groupedDefaults)) {
+      let catDoc = await MasterItem.findOne(categoryFilter(catKey));
+      if (!catDoc) {
+        catDoc = new MasterItem({
+          categoryKey: catKey,
+          category: catKey,
+          items: [],
+        });
+      }
+      const existingNorms = new Set(
+        (catDoc.items || []).map((it: IMasterValue) =>
+          (it.normalizedName || it.name || "").trim().toLowerCase()
+        )
       );
+      let changed = false;
+      for (const name of names) {
+        if (!existingNorms.has(name.toLowerCase())) {
+          catDoc.items.push({
+            _id: new mongoose.Types.ObjectId(),
+            name,
+            normalizedName: name.toLowerCase(),
+            code: "",
+            parentId: null,
+            metadata: {},
+            isActive: true,
+            sortOrder: 0,
+            createdBy: "seed",
+            updatedBy: "seed",
+          });
+          changed = true;
+        }
+      }
+      if (changed || catDoc.isNew) {
+        await catDoc.save();
+      }
     }
+
+    await ensureBatchesSyncedToMasters();
 
     return NextResponse.json({
       success: true,

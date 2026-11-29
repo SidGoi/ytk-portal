@@ -6,6 +6,7 @@ import Room from "@/models/Room";
 import MasterItem from "@/models/MasterItem";
 import { DashboardSkeleton } from "@/components/ui/PageSkeletons";
 import { RegisteredSevakPieChart, type PieSlice } from "@/components/dashboard/RegisteredSevakPieChart";
+import { ensureBatchesSyncedToMasters } from "@/lib/batchSync";
 import { Users, UserCheck, Clock, BedDouble } from "lucide-react";
 
 const BATCH_COLORS = ["#2563eb", "#10b981", "#6366f1", "#f59e0b", "#ec4899", "#06b6d4"];
@@ -13,6 +14,7 @@ const BATCH_COLORS = ["#2563eb", "#10b981", "#6366f1", "#f59e0b", "#ec4899", "#0
 async function DashboardMetrics() {
   await connection();
   await connectDB();
+  await ensureBatchesSyncedToMasters();
 
   const [
     totalSevaks,
@@ -20,7 +22,7 @@ async function DashboardMetrics() {
     notArrivedSevaks,
     incompleteSevaks,
     totalRooms,
-    totalMasters,
+    masterAgg,
     batchCounts,
   ] = await Promise.all([
     Sevak.countDocuments(),
@@ -28,12 +30,18 @@ async function DashboardMetrics() {
     Sevak.countDocuments({ status: "Not Arrived" }),
     Sevak.countDocuments({ status: "Not Complete" }),
     Room.countDocuments({ isActive: true }),
-    MasterItem.countDocuments({ isActive: true }),
+    MasterItem.aggregate<{ total: number }>([
+      { $unwind: "$items" },
+      { $match: { "items.isActive": { $ne: false } } },
+      { $count: "total" },
+    ]),
     Sevak.aggregate<{ _id: string | null; count: number }>([
       { $group: { _id: "$talimBatch", count: { $sum: 1 } } },
       { $sort: { count: -1 } },
     ]),
   ]);
+
+  const totalMasters = masterAgg[0]?.total ?? 0;
 
   const otherStatusCount = Math.max(
     0,

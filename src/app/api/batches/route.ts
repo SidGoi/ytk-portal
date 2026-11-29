@@ -1,32 +1,31 @@
 import { NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
+import mongoose from "mongoose";
 import { connectDB } from "@/lib/db";
 import { auth } from "@/lib/auth";
 import BatchStore from "@/models/BatchStore";
+import MasterItem, { type IMasterValue } from "@/models/MasterItem";
+import { categoryFilter } from "@/lib/masterRegistry";
+import {
+  ensureBatchesSyncedToMasters,
+  parseBatchInfo,
+  syncMastersToBatchStore,
+} from "@/lib/batchSync";
 
 export async function GET() {
   try {
     await connectDB();
-
-    const store = await BatchStore.findOneAndUpdate(
-      { key: "YTK_BATCHES" },
-      { $setOnInsert: { key: "YTK_BATCHES", items: [] } },
-      { upsert: true, new: true }
-    ).lean();
-
-    const items = [...((store as any)?.items || [])].sort(
-      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-    );
+    await ensureBatchesSyncedToMasters();
+    const items = await syncMastersToBatchStore();
 
     return NextResponse.json({
       key: "YTK_BATCHES",
       latestBatch: items[0]?.code || "",
       items,
     });
-  } catch (error: any) {
-    return NextResponse.json(
-      { error: error?.message || "Failed to load batches" },
-      { status: 500 }
-    );
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Failed to load batches";
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }
 
@@ -47,30 +46,68 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Valid year is required" }, { status: 400 });
     }
 
-    const existingStore = await BatchStore.findOneAndUpdate(
-      { key: "YTK_BATCHES" },
-      { $setOnInsert: { key: "YTK_BATCHES", items: [] } },
-      { upsert: true, new: true }
-    );
+    const actor =
+      (session.user?.email as string) || (session.user?.name as string) || "Admin";
 
-    const alreadyExists = existingStore.items.some(
-      (item: any) => item.code.toUpperCase() === code
-    );
+    await ensureBatchesSyncedToMasters();
 
-    if (!alreadyExists) {
-      existingStore.items.push({
-        code,
-        year,
-        term,
-        createdAt: new Date(),
+    let batchDoc = await MasterItem.findOne(categoryFilter("TALIM_BATCH"));
+    if (!batchDoc) {
+      batchDoc = new MasterItem({
+        categoryKey: "TALIM_BATCH",
+        category: "TALIM_BATCH",
+        items: [],
       });
-      await existingStore.save();
     }
 
-    const items = [...existingStore.items].sort(
-      (a: any, b: any) =>
-        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    const existingItem = (batchDoc.items || []).find((it: IMasterValue) => {
+      const parsed = parseBatchInfo(it.name || "", it.code, it.metadata);
+      return (
+        (it.name || "").trim().toUpperCase() === code ||
+        (it.code || "").trim().toUpperCase() === code ||
+        parsed.batchCode.toUpperCase() === code
+      );
+    });
+
+    if (existingItem) {
+      existingItem.isActive = true;
+      existingItem.code = code;
+      existingItem.metadata = {
+        ...(existingItem.metadata || {}),
+        batchCode: code,
+        year,
+        term,
+      };
+      existingItem.updatedBy = actor;
+    } else {
+      batchDoc.items.push({
+        _id: new mongoose.Types.ObjectId(),
+        name: code,
+        normalizedName: code.toLowerCase(),
+        code,
+        parentId: null,
+        metadata: { batchCode: code, year, term, isCurrent: false },
+        isActive: true,
+        sortOrder: 0,
+        createdBy: actor,
+        updatedBy: actor,
+      });
+    }
+
+    batchDoc.markModified("items");
+    await batchDoc.save();
+
+    const items = await syncMastersToBatchStore();
+
+    await BatchStore.findOneAndUpdate(
+      { key: "YTK_BATCHES" },
+      { $setOnInsert: { key: "YTK_BATCHES", items } },
+      { upsert: true }
     );
+
+    revalidatePath("/");
+    revalidatePath("/masters");
+    revalidatePath("/sevaks/register");
 
     return NextResponse.json({
       key: "YTK_BATCHES",
@@ -78,11 +115,10 @@ export async function POST(req: Request) {
       createdCode: code,
       items,
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("POST /api/batches error:", error);
-    return NextResponse.json(
-      { error: error?.message || "Server error while creating batch" },
-      { status: 500 }
-    );
+    const message =
+      error instanceof Error ? error.message : "Server error while creating batch";
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }

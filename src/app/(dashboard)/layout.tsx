@@ -10,51 +10,25 @@ import { BatchProvider } from "@/context/BatchContext";
 import { BatchSelector } from "@/components/layout/BatchSelector";
 import { sortBatchesLatestFirst } from "@/lib/batchUtils";
 
-interface BatchStoreLean {
-  items?: {
-    code: string;
-    year: number;
-    term: "F" | "S" | string;
-  }[];
-}
-
 async function DashboardShell({ children }: { children: React.ReactNode }) {
   // Defer to request time before cookies/auth/Mongoose calls touch timestamps during prerendering.
   await connection();
   const cookieStore = await cookies();
   const [session, syncedBatches] = await Promise.all([
     auth(),
-<<<<<<< HEAD
-    connectDB().then(() =>
-      BatchStore.findOne({ key: "YTK_BATCHES" })
-        .select("items")
-        .lean<BatchStoreLean | null>()
-    ),
-=======
     connectDB().then(async () => {
       await ensureBatchesSyncedToMasters();
       return syncMastersToBatchStore();
     }),
->>>>>>> 515f948dd0b82918f469078773b50d6172a11cc1
   ]);
   const role = (session?.user as { role?: string } | undefined)?.role;
   const savedBatchCode = cookieStore.get("ytk_active_batch")?.value || "";
 
-<<<<<<< HEAD
-  const initialBatches = sortBatchesLatestFirst(store?.items || []).map(
-    (b) => ({
-      code: String(b.code),
-      year: Number(b.year),
-      term: b.term as "F" | "S",
-    })
-  );
-=======
   const initialBatches = sortBatchesLatestFirst(syncedBatches || []).map((b) => ({
     code: String(b.code),
     year: Number(b.year),
     term: b.term as "F" | "S",
   }));
->>>>>>> 515f948dd0b82918f469078773b50d6172a11cc1
 
   // Default to the latest batch (index 0) unless a valid saved cookie exists (or "ALL" was chosen)
   const activeBatchCode =

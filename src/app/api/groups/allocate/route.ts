@@ -76,25 +76,32 @@ export async function POST(req: Request) {
 
     if (!groupMaster) return NextResponse.json({ error: "Select a valid Group Name" }, { status: 400 });
 
-    const kshetraMap = new Map((kshetraItems as any[]).map((k) => [String(k._id), k.name]));
-    const langMap = new Map((langItems as any[]).map((l) => [String(l._id), l.name]));
+    const kshetraMap = new Map(kshetraItems.map((k) => [String(k._id), k.name]));
+    const langMap = new Map(langItems.map((l) => [String(l._id), l.name]));
 
     // Map room, seat, marks & historical groupmates per Sevak
     const roomBySevak = new Map<string, string>(
-      (roomAllocs as any[]).map((r) => [r.sevakId.toString(), r.roomNumber])
+      (roomAllocs as unknown as Array<{ sevakId: unknown; roomNumber: string }>).map((r) => [
+        String(r.sevakId),
+        r.roomNumber,
+      ])
     );
 
     const seatByRoll = new Map<number, { seatId: string; rowLabel: string }>();
-    for (const lay of layouts as any[]) {
+    for (const lay of layouts as unknown as Array<{
+      seats?: Array<{ assignedRollNo?: number; seatId: string; rowLabel: string }>;
+    }>) {
       for (const s of lay.seats || []) {
         if (s.assignedRollNo) seatByRoll.set(s.assignedRollNo, { seatId: s.seatId, rowLabel: s.rowLabel });
       }
     }
 
     const marksTotals = new Map<string, { sum: number; cnt: number }>();
-    for (const ex of exams as any[]) {
+    for (const ex of exams as unknown as Array<{
+      marksEntries?: Array<{ sevakId: unknown; marks: number }>;
+    }>) {
       for (const m of ex.marksEntries || []) {
-        const sid = m.sevakId.toString();
+        const sid = String(m.sevakId);
         const cur = marksTotals.get(sid) || { sum: 0, cnt: 0 };
         cur.sum += m.marks;
         cur.cnt += 1;
@@ -103,7 +110,9 @@ export async function POST(req: Request) {
     }
 
     const pastGroupmatesMap = new Map<number, Set<number>>();
-    for (const ps of pastSessions as any[]) {
+    for (const ps of pastSessions as unknown as Array<{
+      groups?: Array<{ members?: Array<{ rollNo: number }> }>;
+    }>) {
       for (const g of ps.groups || []) {
         for (const m1 of g.members || []) {
           if (!pastGroupmatesMap.has(m1.rollNo)) pastGroupmatesMap.set(m1.rollNo, new Set());
@@ -114,24 +123,39 @@ export async function POST(req: Request) {
       }
     }
 
-    const enrichedSevaks = (sevaks as any[]).map((sv) => {
-      const mStat = marksTotals.get(sv._id.toString());
+    type NamedOrStr = string | { name?: string } | null | undefined;
+    const enrichedSevaks = (
+      sevaks as unknown as Array<{
+        _id: unknown;
+        rollNumber?: number;
+        rollNo?: number;
+        ytkId?: string;
+        personal?: { firstName?: string; lastName?: string };
+        addresses?: {
+          current?: { cityVillage?: NamedOrStr; mandir?: string };
+          talimKshetra?: NamedOrStr;
+        };
+        other?: { preferredLanguage?: NamedOrStr };
+        satsang?: { chhatralayas?: Array<{ name?: unknown }> };
+      }>
+    ).map((sv) => {
+      const mStat = marksTotals.get(String(sv._id));
       const rollVal = sv.rollNumber ?? sv.rollNo ?? 0;
       const seatInfo = seatByRoll.get(rollVal);
       const cityVal = sv.addresses?.current?.cityVillage;
       const kshetraVal = sv.addresses?.talimKshetra;
       const langVal = sv.other?.preferredLanguage;
       return {
-        sevakId: sv._id,
+        sevakId: String(sv._id),
         rollNo: rollVal,
-        ytkId: sv.ytkId,
+        ytkId: sv.ytkId || "",
         fullName: `${sv.personal?.firstName || ""} ${sv.personal?.lastName || ""}`.trim(),
         city: typeof cityVal === "string" ? cityVal : cityVal?.name || "",
         kshetra:
           typeof kshetraVal === "object" && kshetraVal !== null
             ? kshetraVal.name || ""
             : kshetraMap.get(String(kshetraVal || "")) || String(kshetraVal || ""),
-        roomNumber: roomBySevak.get(sv._id.toString()) || "",
+        roomNumber: roomBySevak.get(String(sv._id)) || "",
         seatId: seatInfo?.seatId || "",
         seatRow: seatInfo?.rowLabel || "",
         preferredLanguage:

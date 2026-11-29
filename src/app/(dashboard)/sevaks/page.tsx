@@ -17,19 +17,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-<<<<<<< HEAD
-import { UserPlus, Search, Pencil, Trash2, Loader2, X, Filter } from "lucide-react";
-
-interface MasterItemOption {
-  _id: string;
-  name: string;
-}
-
-interface RoomOption {
-  _id: string;
-  roomNumber: string;
-  floor: string;
-=======
 import {
   UserPlus,
   Search,
@@ -47,16 +34,17 @@ const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
 interface NamedValue {
   _id?: string;
   name?: string;
->>>>>>> 515f948dd0b82918f469078773b50d6172a11cc1
+}
+
+interface RoomOption {
+  _id: string;
+  roomNumber: string;
+  floor: string;
 }
 
 interface SevakRow {
   _id: string;
-<<<<<<< HEAD
-  ytkId: string;
-=======
   ytkId?: string;
->>>>>>> 515f948dd0b82918f469078773b50d6172a11cc1
   rollNumber?: number;
   rollNo?: number;
   status: string;
@@ -69,30 +57,21 @@ interface SevakRow {
   };
   addresses?: {
     current?: {
-<<<<<<< HEAD
-      cityVillage?: string | { name?: string };
-    };
-    talimKshetra?: string | { _id?: string; name?: string };
-=======
       cityVillage?: string | NamedValue;
       cityArea?: string | NamedValue;
     };
     talimKshetra?: string | NamedValue;
->>>>>>> 515f948dd0b82918f469078773b50d6172a11cc1
   };
   contact?: {
     primary?: {
       mobileNo?: string;
     };
   };
-<<<<<<< HEAD
   roomAllocation?: {
     roomId?: string;
     roomNumber: string;
     sleepingType: string;
   } | null;
-}
-=======
 }
 
 interface FilterMeta {
@@ -120,6 +99,7 @@ interface FilterState {
   district: string;
   taluka: string;
   kshetra: string;
+  room: string;
   bloodGroup: string;
   caste: string;
   category: string;
@@ -138,6 +118,7 @@ const INITIAL_FILTERS: FilterState = {
   district: "",
   taluka: "",
   kshetra: "",
+  room: "",
   bloodGroup: "",
   caste: "",
   category: "",
@@ -146,30 +127,12 @@ const INITIAL_FILTERS: FilterState = {
   status: "",
   sort: "roll_asc",
 };
->>>>>>> 515f948dd0b82918f469078773b50d6172a11cc1
 
 export default function SevakDirectoryPage() {
   const { selectedBatch } = useBatch();
   const [sevaks, setSevaks] = useState<SevakRow[]>([]);
-<<<<<<< HEAD
-  const [kshetras, setKshetras] = useState<MasterItemOption[]>([]);
   const [kshetraMap, setKshetraMap] = useState<Record<string, string>>({});
-  const [cities, setCities] = useState<string[]>([]);
   const [rooms, setRooms] = useState<RoomOption[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-  const [total, setTotal] = useState(0);
-
-  // Filters
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
-  const [kshetraFilter, setKshetraFilter] = useState("");
-  const [cityFilter, setCityFilter] = useState("");
-  const [roomFilter, setRoomFilter] = useState("");
-  const [sortBy, setSortBy] = useState("newest");
-=======
-  const [kshetraMap, setKshetraMap] = useState<Record<string, string>>({});
   const [pageState, setPageState] = useState<{ batch: string; page: number }>({
     batch: selectedBatch,
     page: 1,
@@ -182,7 +145,6 @@ export default function SevakDirectoryPage() {
   const [showMoreFilters, setShowMoreFilters] = useState(false);
   const [meta, setMeta] = useState<FilterMeta | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
->>>>>>> 515f948dd0b82918f469078773b50d6172a11cc1
 
   const [deleteTarget, setDeleteTarget] = useState<{
     id: string;
@@ -192,85 +154,6 @@ export default function SevakDirectoryPage() {
   const [deleting, setDeleting] = useState(false);
   const metaLoadedBatchRef = useRef<string | null>(null);
 
-<<<<<<< HEAD
-  const fetchSevaks = useCallback(async () => {
-    const params = new URLSearchParams();
-    params.set("page", String(page));
-    if (selectedBatch) params.set("batch", selectedBatch);
-    if (search.trim()) params.set("search", search.trim());
-    if (statusFilter) params.set("status", statusFilter);
-    if (kshetraFilter) params.set("kshetra", kshetraFilter);
-    if (cityFilter) params.set("city", cityFilter);
-    if (roomFilter) params.set("room", roomFilter);
-    if (sortBy) params.set("sort", sortBy);
-
-    const res = await fetch(`/api/sevaks?${params.toString()}`);
-    if (!res.ok) throw new Error("Failed to load Sevaks");
-    return (await res.json()) as {
-      sevaks?: SevakRow[];
-      totalPages?: number;
-      total?: number;
-      cities?: string[];
-    };
-  }, [page, selectedBatch, search, statusFilter, kshetraFilter, cityFilter, roomFilter, sortBy]);
-
-  const reloadSevaks = useCallback(async () => {
-    setLoading(true);
-    try {
-      const data = await fetchSevaks();
-      setSevaks(data.sevaks || []);
-      setTotalPages(data.totalPages || 1);
-      setTotal(data.total || 0);
-      if (Array.isArray(data.cities)) setCities(data.cities);
-    } catch {
-      toast.error("Failed to load Sevaks.");
-    } finally {
-      setLoading(false);
-    }
-  }, [fetchSevaks]);
-
-  useEffect(() => {
-    let active = true;
-    fetchSevaks()
-      .then((data) => {
-        if (!active) return;
-        setSevaks(data.sevaks || []);
-        setTotalPages(data.totalPages || 1);
-        setTotal(data.total || 0);
-        if (Array.isArray(data.cities)) setCities(data.cities);
-      })
-      .catch(() => {
-        if (active) toast.error("Failed to load Sevaks.");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [fetchSevaks]);
-
-  useEffect(() => {
-    let active = true;
-    Promise.all([
-      fetch("/api/masters/KSHETRA").then((r) => (r.ok ? r.json() : [])),
-      fetch("/api/room").then((r) => (r.ok ? r.json() : [])),
-    ])
-      .then(([kshetraItems, roomItems]) => {
-        if (!active) return;
-        if (Array.isArray(kshetraItems)) {
-          const valid = (kshetraItems as MasterItemOption[]).filter(
-            (i) => i?._id && i?.name
-          );
-          setKshetras(valid);
-          const map: Record<string, string> = {};
-          for (const item of valid) map[String(item._id)] = item.name;
-          setKshetraMap(map);
-        }
-        if (Array.isArray(roomItems)) {
-          setRooms(roomItems as RoomOption[]);
-        }
-=======
   const page = pageState.batch === selectedBatch ? pageState.page : 1;
   const setPage = (newPage: number) =>
     setPageState({ batch: selectedBatch, page: newPage });
@@ -295,6 +178,7 @@ export default function SevakDirectoryPage() {
     if (filters.district) params.set("district", filters.district);
     if (filters.taluka) params.set("taluka", filters.taluka);
     if (filters.kshetra) params.set("kshetra", filters.kshetra);
+    if (filters.room) params.set("room", filters.room);
     if (filters.bloodGroup) params.set("bloodGroup", filters.bloodGroup);
     if (filters.caste) params.set("caste", filters.caste);
     if (filters.category) params.set("category", filters.category);
@@ -314,6 +198,7 @@ export default function SevakDirectoryPage() {
     filters.district,
     filters.taluka,
     filters.kshetra,
+    filters.room,
     filters.bloodGroup,
     filters.caste,
     filters.category,
@@ -366,43 +251,37 @@ export default function SevakDirectoryPage() {
   }, [queryString, requestKey, selectedBatch, refreshTick]);
 
   useEffect(() => {
-    fetch("/api/masters?categoryKey=KSHETRA&includeUsage=0")
-      .then((r) => r.json())
-      .then((res) => {
-        const items = Array.isArray(res?.items) ? res.items : Array.isArray(res) ? res : [];
+    let active = true;
+    Promise.all([
+      fetch("/api/masters?categoryKey=KSHETRA&includeUsage=0").then((r) =>
+        r.ok ? r.json() : []
+      ),
+      fetch("/api/room").then((r) => (r.ok ? r.json() : [])),
+    ])
+      .then(([kshetraRes, roomItems]) => {
+        if (!active) return;
+        const items = Array.isArray(kshetraRes?.items)
+          ? kshetraRes.items
+          : Array.isArray(kshetraRes)
+          ? kshetraRes
+          : [];
         const map: Record<string, string> = {};
         for (const item of items) {
           if (item?._id && item?.name) map[String(item._id)] = item.name;
         }
         setKshetraMap(map);
->>>>>>> 515f948dd0b82918f469078773b50d6172a11cc1
+
+        if (Array.isArray(roomItems)) {
+          setRooms(roomItems as RoomOption[]);
+        }
       })
       .catch(() => {});
+
     return () => {
       active = false;
     };
   }, []);
 
-<<<<<<< HEAD
-  const hasActiveFilters = Boolean(
-    search.trim() ||
-      statusFilter ||
-      kshetraFilter ||
-      cityFilter ||
-      roomFilter ||
-      sortBy !== "newest"
-  );
-
-  const clearAllFilters = () => {
-    setSearch("");
-    setStatusFilter("");
-    setKshetraFilter("");
-    setCityFilter("");
-    setRoomFilter("");
-    setSortBy("newest");
-    setPage(1);
-  };
-=======
   const filteredCityAreas = useMemo(() => {
     const allAreas = meta?.cityAreas || [];
     if (!filters.city) return allAreas;
@@ -415,6 +294,7 @@ export default function SevakDirectoryPage() {
   const advancedActiveCount = useMemo(() => {
     return [
       filters.kshetra,
+      filters.room,
       filters.district,
       filters.taluka,
       filters.bloodGroup,
@@ -433,6 +313,15 @@ export default function SevakDirectoryPage() {
     if (filters.city) chips.push({ key: "city", label: "City", value: filters.city });
     if (filters.cityArea) chips.push({ key: "cityArea", label: "City Area", value: filters.cityArea });
     if (filters.status) chips.push({ key: "status", label: "Status", value: filters.status });
+    if (filters.room) {
+      const roomLbl =
+        filters.room === "UNALLOCATED"
+          ? "Unallocated"
+          : rooms.find((r) => r._id === filters.room)?.roomNumber
+          ? `Room ${rooms.find((r) => r._id === filters.room)?.roomNumber}`
+          : filters.room;
+      chips.push({ key: "room", label: "Room", value: roomLbl });
+    }
     if (filters.kshetra) {
       const lbl =
         meta?.kshetras.find((k) => k.value === filters.kshetra)?.label ||
@@ -470,10 +359,9 @@ export default function SevakDirectoryPage() {
       });
     }
     return chips;
-  }, [filters, meta, kshetraMap]);
+  }, [filters, meta, kshetraMap, rooms]);
 
   const hasAnyFilter = activeChips.length > 0 || filters.sort !== "roll_asc";
->>>>>>> 515f948dd0b82918f469078773b50d6172a11cc1
 
   const updateStatus = async (id: string, status: string, prevStatus: string) => {
     if (status === prevStatus) return;
@@ -500,12 +388,8 @@ export default function SevakDirectoryPage() {
       setSevaks((prev) =>
         prev.map((s) => (s._id === id ? { ...s, status: prevStatus } : s))
       );
-<<<<<<< HEAD
-      toast.error(err instanceof Error ? err.message : "Failed to update status.");
-=======
       const message = err instanceof Error ? err.message : "Failed to update status.";
       toast.error(message);
->>>>>>> 515f948dd0b82918f469078773b50d6172a11cc1
     }
   };
 
@@ -523,11 +407,7 @@ export default function SevakDirectoryPage() {
       }
       toast.success(`${deleteTarget.name} deleted successfully.`);
       setDeleteTarget(null);
-<<<<<<< HEAD
-      reloadSevaks();
-=======
       setRefreshTick((t) => t + 1);
->>>>>>> 515f948dd0b82918f469078773b50d6172a11cc1
     } catch {
       toast.error("Failed to delete Sevak.");
     } finally {
@@ -551,12 +431,7 @@ export default function SevakDirectoryPage() {
             )}
           </div>
           <p className="text-xs text-slate-500 mt-0.5">
-<<<<<<< HEAD
-            {selectedBatch ? `Batch ${selectedBatch}` : "All Batches"} • {total} Sevak
-            {total === 1 ? "" : "s"} found
-=======
-            Filter and manage registered Sevaks by roll number, name alphabet, city area, kshetra, and profile attributes.
->>>>>>> 515f948dd0b82918f469078773b50d6172a11cc1
+            Filter and manage registered Sevaks by roll number, name alphabet, city area, kshetra, room, and profile attributes.
           </p>
         </div>
         <Link href="/sevaks/register">
@@ -568,119 +443,6 @@ export default function SevakDirectoryPage() {
       </div>
 
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs">
-<<<<<<< HEAD
-        {/* Multi-Filter Toolbar */}
-        <div className="p-4 border-b border-slate-200 space-y-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="relative flex-1 min-w-[220px]">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-              <Input
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  setPage(1);
-                }}
-                placeholder="Search YTK ID, Roll No, Name, Mobile, City..."
-                className="pl-9 h-9 text-xs"
-              />
-            </div>
-
-            <select
-              value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value);
-                setPage(1);
-              }}
-              className="h-9 rounded-lg border border-slate-300 px-3 text-xs bg-white"
-            >
-              <option value="">All Statuses</option>
-              <option value="Arrived">Arrived</option>
-              <option value="Not Arrived">Not Arrived</option>
-              <option value="Not Complete">Not Complete</option>
-            </select>
-
-            <select
-              value={kshetraFilter}
-              onChange={(e) => {
-                setKshetraFilter(e.target.value);
-                setPage(1);
-              }}
-              className="h-9 rounded-lg border border-slate-300 px-3 text-xs bg-white max-w-[180px]"
-            >
-              <option value="">All Kshetras</option>
-              {kshetras.map((k) => (
-                <option key={k._id} value={k._id}>
-                  {k.name}
-                </option>
-              ))}
-            </select>
-
-            <select
-              value={cityFilter}
-              onChange={(e) => {
-                setCityFilter(e.target.value);
-                setPage(1);
-              }}
-              className="h-9 rounded-lg border border-slate-300 px-3 text-xs bg-white max-w-[180px]"
-            >
-              <option value="">All Cities / Villages</option>
-              {cities.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-
-            <select
-              value={roomFilter}
-              onChange={(e) => {
-                setRoomFilter(e.target.value);
-                setPage(1);
-              }}
-              className="h-9 rounded-lg border border-slate-300 px-3 text-xs bg-white max-w-[170px]"
-            >
-              <option value="">All Rooms</option>
-              <option value="UNALLOCATED">Unallocated (No Room)</option>
-              {rooms.map((r) => (
-                <option key={r._id} value={r._id}>
-                  Room {r.roomNumber} ({r.floor})
-                </option>
-              ))}
-            </select>
-
-            <select
-              value={sortBy}
-              onChange={(e) => {
-                setSortBy(e.target.value);
-                setPage(1);
-              }}
-              className="h-9 rounded-lg border border-slate-300 px-3 text-xs bg-white"
-            >
-              <option value="newest">Sort: Newest First</option>
-              <option value="rollAsc">Sort: Roll No (Asc)</option>
-              <option value="rollDesc">Sort: Roll No (Desc)</option>
-              <option value="nameAsc">Sort: Name (A - Z)</option>
-            </select>
-
-            {hasActiveFilters && (
-              <button
-                type="button"
-                onClick={clearAllFilters}
-                className="inline-flex items-center gap-1 h-9 px-3 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-medium text-slate-600 cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-                Clear
-              </button>
-            )}
-          </div>
-
-          {hasActiveFilters && (
-            <div className="flex items-center gap-1.5 text-[11px] text-slate-500">
-              <Filter className="w-3 h-3 text-blue-600" />
-              <span>
-                Showing {total} matching Sevak{total === 1 ? "" : "s"}
-              </span>
-=======
         {/* Primary Filters Bar */}
         <div className="p-4 border-b border-slate-200 space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 items-center">
@@ -873,6 +635,25 @@ export default function SevakDirectoryPage() {
                 onChange={(val) => updateFilter("kshetra", val)}
               />
 
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  Room Allocation
+                </label>
+                <select
+                  value={filters.room}
+                  onChange={(e) => updateFilter("room", e.target.value)}
+                  className="w-full h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-700 cursor-pointer"
+                >
+                  <option value="">All Rooms</option>
+                  <option value="UNALLOCATED">Unallocated (No Room)</option>
+                  {rooms.map((r) => (
+                    <option key={r._id} value={r._id}>
+                      Room {r.roomNumber} ({r.floor})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               <FilterSelect
                 label="District"
                 placeholder="All Districts"
@@ -1014,7 +795,6 @@ export default function SevakDirectoryPage() {
                 <RotateCcw className="w-3 h-3" />
                 Clear all
               </button>
->>>>>>> 515f948dd0b82918f469078773b50d6172a11cc1
             </div>
           )}
         </div>
@@ -1027,12 +807,8 @@ export default function SevakDirectoryPage() {
                 <th className="py-3 px-4">Photo</th>
                 <th className="py-3 px-4">YTK ID</th>
                 <th className="py-3 px-4">Full Name</th>
-<<<<<<< HEAD
-                <th className="py-3 px-4">City / Kshetra</th>
-                <th className="py-3 px-4">Room</th>
-=======
                 <th className="py-3 px-4">City / Area / Kshetra</th>
->>>>>>> 515f948dd0b82918f469078773b50d6172a11cc1
+                <th className="py-3 px-4">Room</th>
                 <th className="py-3 px-4">Mobile</th>
                 <th className="py-3 px-4">Sevak Status</th>
                 <th className="py-3 px-4 text-right">Actions</th>
@@ -1043,13 +819,7 @@ export default function SevakDirectoryPage() {
                 <TableRowsSkeleton rows={5} cols={9} />
               ) : sevaks.length === 0 ? (
                 <tr>
-<<<<<<< HEAD
-                  <td colSpan={9} className="py-8 text-center text-slate-400">
-                    {hasActiveFilters
-                      ? "No Sevaks match the selected filters."
-                      : "No Sevaks registered yet. Click \"New Registration\" to add the first Sevak."}
-=======
-                  <td colSpan={8} className="py-10 text-center text-slate-400">
+                  <td colSpan={9} className="py-10 text-center text-slate-400">
                     {activeChips.length > 0 ? (
                       <div className="space-y-2">
                         <p>No Sevaks match the selected filters.</p>
@@ -1068,7 +838,6 @@ export default function SevakDirectoryPage() {
                         No Sevaks registered yet. Click &ldquo;New Registration&rdquo; to add the first Sevak.
                       </>
                     )}
->>>>>>> 515f948dd0b82918f469078773b50d6172a11cc1
                   </td>
                 </tr>
               ) : (

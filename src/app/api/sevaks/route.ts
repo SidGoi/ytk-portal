@@ -4,19 +4,7 @@ import { connectDB } from "@/lib/db";
 import { auth } from "@/lib/auth";
 import Sevak from "@/models/Sevak";
 import MasterItem from "@/models/MasterItem";
-<<<<<<< HEAD
 import { RoomAllocation } from "@/models/RoomAllocation";
-
-interface SessionUser {
-  role?: string;
-}
-
-interface AllocationSummary {
-  sevakId: { toString(): string };
-  roomId?: { toString(): string };
-  roomNumber: string;
-  sleepingType: string;
-=======
 
 type MongoCondition = Record<string, unknown>;
 
@@ -31,6 +19,13 @@ interface FacetItem {
   label: string;
   count: number;
   extra?: string;
+}
+
+interface AllocationSummary {
+  sevakId: { toString(): string };
+  roomId?: { toString(): string };
+  roomNumber: string;
+  sleepingType: string;
 }
 
 interface SevakFacetDoc {
@@ -160,8 +155,10 @@ function buildMixedMasterCondition(
 function buildSortSpec(sortParam: string, hasBatch: boolean): Record<string, 1 | -1> {
   switch (sortParam) {
     case "roll_desc":
-      return { rollNumber: -1, createdAt: -1 };
+    case "rollDesc":
+      return { rollNumber: -1, ytkId: -1, createdAt: -1 };
     case "name_asc":
+    case "nameAsc":
       return { "personal.firstName": 1, "personal.lastName": 1, rollNumber: 1 };
     case "name_desc":
       return { "personal.firstName": -1, "personal.lastName": -1, rollNumber: 1 };
@@ -170,7 +167,8 @@ function buildSortSpec(sortParam: string, hasBatch: boolean): Record<string, 1 |
     case "newest":
       return { createdAt: -1 };
     case "roll_asc":
-      return { rollNumber: 1, createdAt: -1 };
+    case "rollAsc":
+      return { rollNumber: 1, ytkId: 1, createdAt: -1 };
     default:
       return hasBatch ? { rollNumber: 1, createdAt: -1 } : { createdAt: -1 };
   }
@@ -290,7 +288,6 @@ async function computeFilterMeta(batch: string, masterItems: MasterDoc[]) {
     categories: sortByLabel(Array.from(categoriesMap.values())),
     maritalStatuses: sortByLabel(Array.from(maritalMap.values())),
   };
->>>>>>> 515f948dd0b82918f469078773b50d6172a11cc1
 }
 
 // Recursively remove empty strings "" so optional ObjectId refs don't throw CastError
@@ -300,11 +297,7 @@ function stripEmptyStrings(obj: unknown): unknown {
   }
   if (obj && typeof obj === "object") {
     const cleaned: Record<string, unknown> = {};
-<<<<<<< HEAD
-    for (const [key, val] of Object.entries(obj)) {
-=======
     for (const [key, val] of Object.entries(obj as Record<string, unknown>)) {
->>>>>>> 515f948dd0b82918f469078773b50d6172a11cc1
       if (val === "") continue;
       cleaned[key] = stripEmptyStrings(val);
     }
@@ -313,105 +306,200 @@ function stripEmptyStrings(obj: unknown): unknown {
   return obj;
 }
 
-function escapeRegex(str: string): string {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
 export async function GET(req: Request) {
-<<<<<<< HEAD
   try {
     await connectDB();
     const { searchParams } = new URL(req.url);
     const page = Math.max(1, Number(searchParams.get("page") || 1));
-    const limit = Math.min(100, Number(searchParams.get("limit") || 20));
+    const limit = Math.min(100, Math.max(1, Number(searchParams.get("limit") || 20)));
     const search = (searchParams.get("search") || "").trim();
     const status = (searchParams.get("status") || "").trim();
     const batch = (searchParams.get("batch") || "").trim();
-    const kshetra = (searchParams.get("kshetra") || "").trim();
+    const roll = (searchParams.get("roll") || "").trim();
+    const rollFrom = (searchParams.get("rollFrom") || "").trim();
+    const rollTo = (searchParams.get("rollTo") || "").trim();
+    const startsWith = (searchParams.get("startsWith") || "").trim();
     const city = (searchParams.get("city") || "").trim();
+    const cityArea = (searchParams.get("cityArea") || "").trim();
+    const district = (searchParams.get("district") || "").trim();
+    const taluka = (searchParams.get("taluka") || "").trim();
+    const kshetra = (searchParams.get("kshetra") || "").trim();
+    const bloodGroup = (searchParams.get("bloodGroup") || "").trim();
+    const caste = (searchParams.get("caste") || "").trim();
+    const category = (searchParams.get("category") || "").trim();
+    const maritalStatus = (searchParams.get("maritalStatus") || "").trim();
+    const hasGoggles = (searchParams.get("hasGoggles") || "").trim();
     const room = (searchParams.get("room") || "").trim();
-    const sort = (searchParams.get("sort") || "newest").trim();
+    const sort = (searchParams.get("sort") || "").trim();
+    const includeMeta = searchParams.get("includeMeta") === "1";
 
-    const andConditions: Record<string, unknown>[] = [];
-    if (batch) andConditions.push({ talimBatch: batch });
-    if (status) andConditions.push({ status });
+    const andClauses: MongoCondition[] = [];
+    if (batch) andClauses.push({ talimBatch: batch });
+    if (status) andClauses.push({ status });
 
-    if (search) {
-      const escaped = escapeRegex(search);
-      const searchOr: Record<string, unknown>[] = [
-        { ytkId: { $regex: escaped, $options: "i" } },
-        { "personal.firstName": { $regex: escaped, $options: "i" } },
-        { "personal.middleName": { $regex: escaped, $options: "i" } },
-        { "personal.lastName": { $regex: escaped, $options: "i" } },
-        { "contact.primary.mobileNo": { $regex: escaped, $options: "i" } },
-        { "addresses.current.cityVillage": { $regex: escaped, $options: "i" } },
-      ];
-      const numericSearch = Number(search);
-      if (!Number.isNaN(numericSearch) && Number.isInteger(numericSearch)) {
-        searchOr.push({ rollNumber: numericSearch });
+    const rollCondition = parseRollFilter(roll, rollFrom, rollTo);
+    if (rollCondition) {
+      if ("rollNumber" in rollCondition || "$or" in rollCondition) {
+        andClauses.push(rollCondition);
+      } else {
+        andClauses.push({ rollNumber: rollCondition });
       }
-      andConditions.push({ $or: searchOr });
     }
 
-    if (kshetra) {
-      const kshetraOr: Record<string, unknown>[] = [
-        { "addresses.talimKshetra": kshetra },
-        { "addresses.talimKshetra._id": kshetra },
-        { "addresses.talimKshetra.name": kshetra },
-      ];
-      if (mongoose.Types.ObjectId.isValid(kshetra)) {
-        kshetraOr.push({
-          "addresses.talimKshetra": new mongoose.Types.ObjectId(kshetra),
-        });
-        const master = await MasterItem.findById(kshetra).select("name").lean<{ name?: string } | null>();
-        if (master?.name) {
-          kshetraOr.push({ "addresses.talimKshetra": master.name });
-          kshetraOr.push({ "addresses.talimKshetra.name": master.name });
-        }
-      }
-      andConditions.push({ $or: kshetraOr });
+    if (/^[A-Za-z]$/.test(startsWith)) {
+      andClauses.push({
+        "personal.firstName": { $regex: `^${escapeRegex(startsWith)}`, $options: "i" },
+      });
     }
 
     if (city) {
       const cityRegex = { $regex: `^${escapeRegex(city)}$`, $options: "i" };
-      andConditions.push({
+      andClauses.push({
         $or: [
           { "addresses.current.cityVillage": cityRegex },
           { "addresses.current.cityVillage.name": cityRegex },
         ],
       });
     }
+    if (cityArea) {
+      andClauses.push({
+        "addresses.current.cityArea": { $regex: `^${escapeRegex(cityArea)}$`, $options: "i" },
+      });
+    }
+    if (district) {
+      andClauses.push({
+        "addresses.current.district": { $regex: `^${escapeRegex(district)}$`, $options: "i" },
+      });
+    }
+    if (taluka) {
+      andClauses.push({
+        "addresses.current.taluka": { $regex: `^${escapeRegex(taluka)}$`, $options: "i" },
+      });
+    }
+    if (maritalStatus) {
+      andClauses.push({
+        "personal.maritalStatus": { $regex: `^${escapeRegex(maritalStatus)}$`, $options: "i" },
+      });
+    }
+    if (hasGoggles === "true") {
+      andClauses.push({ "personal.hasGoggles": true });
+    } else if (hasGoggles === "false") {
+      andClauses.push({ "personal.hasGoggles": { $ne: true } });
+    }
 
     if (room) {
       if (room === "UNALLOCATED") {
         const allocatedIds = await RoomAllocation.distinct("sevakId");
-        andConditions.push({ _id: { $nin: allocatedIds } });
+        andClauses.push({ _id: { $nin: allocatedIds } });
       } else {
         const roomFilter = mongoose.Types.ObjectId.isValid(room)
           ? { $or: [{ roomId: room }, { roomNumber: room }] }
           : { roomNumber: room };
         const roomSevakIds = await RoomAllocation.find(roomFilter).distinct("sevakId");
-        andConditions.push({ _id: { $in: roomSevakIds } });
+        andClauses.push({ _id: { $in: roomSevakIds } });
       }
     }
 
-    const query: Record<string, unknown> =
-      andConditions.length > 0 ? { $and: andConditions } : {};
+    const needMasters = includeMeta || Boolean(kshetra || bloodGroup || caste || category);
+    const masterItems: MasterDoc[] = [];
+    if (needMasters) {
+      const cats = ["KSHETRA", "BLOOD_GROUP", "CASTE", "CATEGORY"];
+      const catDocs = (await MasterItem.find({
+        $or: [{ categoryKey: { $in: cats } }, { category: { $in: cats } }],
+      })
+        .select("categoryKey category items")
+        .lean()) as unknown as Array<{
+        categoryKey?: string;
+        category?: string;
+        items?: Array<{ _id: unknown; name: string; isActive?: boolean }>;
+      }>;
 
-    let sortObj: Record<string, 1 | -1> = { createdAt: -1 };
-    if (sort === "rollAsc") sortObj = { rollNumber: 1, ytkId: 1 };
-    else if (sort === "rollDesc") sortObj = { rollNumber: -1, ytkId: -1 };
-    else if (sort === "nameAsc") sortObj = { "personal.firstName": 1, "personal.lastName": 1 };
+      for (const doc of catDocs) {
+        const cat = String(doc.categoryKey || doc.category || "").toUpperCase();
+        if (!cat) continue;
+        for (const item of doc.items || []) {
+          if (item.isActive === false) continue;
+          masterItems.push({ _id: item._id, category: cat, name: item.name });
+        }
+      }
+    }
 
+    if (kshetra) {
+      andClauses.push(
+        buildMixedMasterCondition(
+          "addresses.talimKshetra",
+          kshetra,
+          masterItems.filter((m) => m.category === "KSHETRA")
+        )
+      );
+    }
+    if (bloodGroup) {
+      andClauses.push(
+        buildMixedMasterCondition(
+          "personal.bloodGroup",
+          bloodGroup,
+          masterItems.filter((m) => m.category === "BLOOD_GROUP")
+        )
+      );
+    }
+    if (caste) {
+      andClauses.push(
+        buildMixedMasterCondition(
+          "personal.caste",
+          caste,
+          masterItems.filter((m) => m.category === "CASTE")
+        )
+      );
+    }
+    if (category) {
+      andClauses.push(
+        buildMixedMasterCondition(
+          "personal.category",
+          category,
+          masterItems.filter((m) => m.category === "CATEGORY")
+        )
+      );
+    }
+
+    if (search) {
+      const tokens = search.split(/\s+/).filter(Boolean);
+      const buildTokenOr = (tok: string) => {
+        const rx = { $regex: escapeRegex(tok), $options: "i" };
+        const clauses: MongoCondition[] = [
+          { ytkId: rx },
+          { "personal.firstName": rx },
+          { "personal.middleName": rx },
+          { "personal.lastName": rx },
+          { "contact.primary.mobileNo": rx },
+          { "addresses.current.cityVillage": rx },
+          { "addresses.current.cityArea": rx },
+        ];
+        if (/^\d+$/.test(tok)) {
+          clauses.push({ rollNumber: Number(tok) });
+        }
+        return { $or: clauses };
+      };
+      if (tokens.length === 1) {
+        andClauses.push(buildTokenOr(tokens[0]));
+      } else if (tokens.length > 1) {
+        andClauses.push({ $and: tokens.map(buildTokenOr) });
+      }
+    }
+
+    const query: MongoCondition =
+      andClauses.length === 0 ? {} : andClauses.length === 1 ? andClauses[0] : { $and: andClauses };
+    const sortSpec = buildSortSpec(sort, Boolean(batch));
     const cityBaseQuery = batch ? { talimBatch: batch } : {};
-    const [sevaks, total, rawCities] = await Promise.all([
+
+    const [sevaks, total, rawCities, meta] = await Promise.all([
       Sevak.find(query)
-        .sort(sortObj)
+        .sort(sortSpec)
         .skip((page - 1) * limit)
         .limit(limit)
-        .lean<{ _id: { toString(): string } }[]>(),
+        .lean<Array<{ _id: { toString(): string } } & Record<string, unknown>>>(),
       Sevak.countDocuments(query),
       Sevak.distinct("addresses.current.cityVillage", cityBaseQuery),
+      includeMeta ? computeFilterMeta(batch, masterItems) : Promise.resolve(undefined),
     ]);
 
     const sevakIds = sevaks.map((s) => s._id.toString());
@@ -449,6 +537,7 @@ export async function GET(req: Request) {
       page,
       totalPages: Math.ceil(total / limit) || 1,
       cities: Array.from(new Set(cities)),
+      ...(meta ? { meta } : {}),
     });
   } catch (err: unknown) {
     console.error("GET /api/sevaks error:", err);
@@ -457,189 +546,6 @@ export async function GET(req: Request) {
       { status: 500 }
     );
   }
-=======
-  await connectDB();
-  const { searchParams } = new URL(req.url);
-  const page = Math.max(1, Number(searchParams.get("page") || 1));
-  const limit = Math.min(100, Math.max(1, Number(searchParams.get("limit") || 20)));
-  const search = (searchParams.get("search") || "").trim();
-  const status = (searchParams.get("status") || "").trim();
-  const batch = (searchParams.get("batch") || "").trim();
-  const roll = (searchParams.get("roll") || "").trim();
-  const rollFrom = (searchParams.get("rollFrom") || "").trim();
-  const rollTo = (searchParams.get("rollTo") || "").trim();
-  const startsWith = (searchParams.get("startsWith") || "").trim();
-  const city = (searchParams.get("city") || "").trim();
-  const cityArea = (searchParams.get("cityArea") || "").trim();
-  const district = (searchParams.get("district") || "").trim();
-  const taluka = (searchParams.get("taluka") || "").trim();
-  const kshetra = (searchParams.get("kshetra") || "").trim();
-  const bloodGroup = (searchParams.get("bloodGroup") || "").trim();
-  const caste = (searchParams.get("caste") || "").trim();
-  const category = (searchParams.get("category") || "").trim();
-  const maritalStatus = (searchParams.get("maritalStatus") || "").trim();
-  const hasGoggles = (searchParams.get("hasGoggles") || "").trim();
-  const sort = (searchParams.get("sort") || "").trim();
-  const includeMeta = searchParams.get("includeMeta") === "1";
-
-  const andClauses: MongoCondition[] = [];
-  if (batch) andClauses.push({ talimBatch: batch });
-  if (status) andClauses.push({ status });
-
-  const rollCondition = parseRollFilter(roll, rollFrom, rollTo);
-  if (rollCondition) {
-    if ("rollNumber" in rollCondition || "$or" in rollCondition) {
-      andClauses.push(rollCondition);
-    } else {
-      andClauses.push({ rollNumber: rollCondition });
-    }
-  }
-
-  if (/^[A-Za-z]$/.test(startsWith)) {
-    andClauses.push({
-      "personal.firstName": { $regex: `^${escapeRegex(startsWith)}`, $options: "i" },
-    });
-  }
-
-  if (city) {
-    andClauses.push({
-      "addresses.current.cityVillage": { $regex: `^${escapeRegex(city)}$`, $options: "i" },
-    });
-  }
-  if (cityArea) {
-    andClauses.push({
-      "addresses.current.cityArea": { $regex: `^${escapeRegex(cityArea)}$`, $options: "i" },
-    });
-  }
-  if (district) {
-    andClauses.push({
-      "addresses.current.district": { $regex: `^${escapeRegex(district)}$`, $options: "i" },
-    });
-  }
-  if (taluka) {
-    andClauses.push({
-      "addresses.current.taluka": { $regex: `^${escapeRegex(taluka)}$`, $options: "i" },
-    });
-  }
-  if (maritalStatus) {
-    andClauses.push({
-      "personal.maritalStatus": { $regex: `^${escapeRegex(maritalStatus)}$`, $options: "i" },
-    });
-  }
-  if (hasGoggles === "true") {
-    andClauses.push({ "personal.hasGoggles": true });
-  } else if (hasGoggles === "false") {
-    andClauses.push({ "personal.hasGoggles": { $ne: true } });
-  }
-
-  const needMasters = includeMeta || Boolean(kshetra || bloodGroup || caste || category);
-  let masterItems: MasterDoc[] = [];
-  if (needMasters) {
-    const cats = ["KSHETRA", "BLOOD_GROUP", "CASTE", "CATEGORY"];
-    const catDocs = (await MasterItem.find({
-      $or: [{ categoryKey: { $in: cats } }, { category: { $in: cats } }],
-    })
-      .select("categoryKey category items")
-      .lean()) as unknown as Array<{
-      categoryKey?: string;
-      category?: string;
-      items?: Array<{ _id: unknown; name: string; isActive?: boolean }>;
-    }>;
-
-    for (const doc of catDocs) {
-      const cat = String(doc.categoryKey || doc.category || "").toUpperCase();
-      if (!cat) continue;
-      for (const item of doc.items || []) {
-        if (item.isActive === false) continue;
-        masterItems.push({ _id: item._id, category: cat, name: item.name });
-      }
-    }
-  }
-
-  if (kshetra) {
-    andClauses.push(
-      buildMixedMasterCondition(
-        "addresses.talimKshetra",
-        kshetra,
-        masterItems.filter((m) => m.category === "KSHETRA")
-      )
-    );
-  }
-  if (bloodGroup) {
-    andClauses.push(
-      buildMixedMasterCondition(
-        "personal.bloodGroup",
-        bloodGroup,
-        masterItems.filter((m) => m.category === "BLOOD_GROUP")
-      )
-    );
-  }
-  if (caste) {
-    andClauses.push(
-      buildMixedMasterCondition(
-        "personal.caste",
-        caste,
-        masterItems.filter((m) => m.category === "CASTE")
-      )
-    );
-  }
-  if (category) {
-    andClauses.push(
-      buildMixedMasterCondition(
-        "personal.category",
-        category,
-        masterItems.filter((m) => m.category === "CATEGORY")
-      )
-    );
-  }
-
-  if (search) {
-    const tokens = search.split(/\s+/).filter(Boolean);
-    const buildTokenOr = (tok: string) => {
-      const rx = { $regex: escapeRegex(tok), $options: "i" };
-      const clauses: MongoCondition[] = [
-        { ytkId: rx },
-        { "personal.firstName": rx },
-        { "personal.middleName": rx },
-        { "personal.lastName": rx },
-        { "contact.primary.mobileNo": rx },
-        { "addresses.current.cityVillage": rx },
-        { "addresses.current.cityArea": rx },
-      ];
-      if (/^\d+$/.test(tok)) {
-        clauses.push({ rollNumber: Number(tok) });
-      }
-      return { $or: clauses };
-    };
-    if (tokens.length === 1) {
-      andClauses.push(buildTokenOr(tokens[0]));
-    } else if (tokens.length > 1) {
-      andClauses.push({ $and: tokens.map(buildTokenOr) });
-    }
-  }
-
-  const query: MongoCondition =
-    andClauses.length === 0 ? {} : andClauses.length === 1 ? andClauses[0] : { $and: andClauses };
-  const sortSpec = buildSortSpec(sort, Boolean(batch));
-
-  const [sevaks, total, meta] = await Promise.all([
-    Sevak.find(query)
-      .sort(sortSpec)
-      .skip((page - 1) * limit)
-      .limit(limit)
-      .lean(),
-    Sevak.countDocuments(query),
-    includeMeta ? computeFilterMeta(batch, masterItems) : Promise.resolve(undefined),
-  ]);
-
-  return NextResponse.json({
-    sevaks,
-    total,
-    page,
-    totalPages: Math.ceil(total / limit) || 1,
-    ...(meta ? { meta } : {}),
-  });
->>>>>>> 515f948dd0b82918f469078773b50d6172a11cc1
 }
 
 export async function POST(req: Request) {
@@ -648,8 +554,6 @@ export async function POST(req: Request) {
     if (!session) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-    const role = (session.user as SessionUser | undefined)?.role;
-    void role;
 
     await connectDB();
     const rawBody = await req.json();
@@ -662,14 +566,10 @@ export async function POST(req: Request) {
 
     // Generate sequential YTK ID for this batch: e.g., YTK2026F001
     const prefix = `YTK${batchCode}`;
-    const lastSevak = (await Sevak.findOne({ ytkId: { $regex: `^${prefix}` } })
+    const lastSevak = await Sevak.findOne({ ytkId: { $regex: `^${prefix}` } })
       .sort({ ytkId: -1 })
       .select("ytkId")
-<<<<<<< HEAD
       .lean<{ ytkId?: string } | null>();
-=======
-      .lean()) as { ytkId?: string } | null;
->>>>>>> 515f948dd0b82918f469078773b50d6172a11cc1
 
     let nextSeq = 1;
     if (lastSevak?.ytkId) {
@@ -688,28 +588,15 @@ export async function POST(req: Request) {
     return NextResponse.json(created, { status: 201 });
   } catch (err: unknown) {
     console.error("POST /api/sevaks error:", err);
-<<<<<<< HEAD
-    if (
-      typeof err === "object" &&
-      err !== null &&
-      "code" in err &&
-      (err as { code?: number }).code === 11000
-    ) {
-=======
     const mongoErr = err as { code?: number; message?: string };
     if (mongoErr?.code === 11000) {
->>>>>>> 515f948dd0b82918f469078773b50d6172a11cc1
       return NextResponse.json(
         { error: "A Sevak with this Roll Number or YTK ID already exists in this Talim Batch." },
         { status: 400 }
       );
     }
     return NextResponse.json(
-<<<<<<< HEAD
-      { error: err instanceof Error ? err.message : "Failed to save Sevak registration." },
-=======
       { error: mongoErr?.message || "Failed to save Sevak registration." },
->>>>>>> 515f948dd0b82918f469078773b50d6172a11cc1
       { status: 500 }
     );
   }

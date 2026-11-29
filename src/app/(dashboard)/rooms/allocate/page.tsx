@@ -1,12 +1,8 @@
 "use client";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import * as XLSX from "xlsx";
-<<<<<<< HEAD
 import { format } from "date-fns";
 import { toast } from "sonner";
-=======
-import { addDays, addMonths } from "date-fns";
->>>>>>> 515f948dd0b82918f469078773b50d6172a11cc1
 import { useBatch } from "@/context/BatchContext";
 import { ROOM_ALLOCATION_CRITERIA } from "@/lib/engines/roomAllocator";
 import { Pagination } from "@/components/ui/Pagination";
@@ -106,7 +102,6 @@ type DefaultSleepingMode = "AUTO" | "Bed" | "Bedding";
 
 export default function RoomManagementPage() {
   const { selectedBatch } = useBatch();
-<<<<<<< HEAD
   const [tab, setTab] = useState<TabId>("master");
   const [rooms, setRooms] = useState<RoomRow[]>([]);
   const [sevaks, setSevaks] = useState<SevakSummary[]>([]);
@@ -115,13 +110,6 @@ export default function RoomManagementPage() {
   const [floorOptions, setFloorOptions] = useState<string[]>([]);
   const [sideOptions, setSideOptions] = useState<string[]>(DEFAULT_SIDES);
   const [configOptions, setConfigOptions] = useState<string[]>([]);
-=======
-  const [tab, setTab] = useState<"master" | "allocate" | "leader" | "history">("master");
-  const [rooms, setRooms] = useState<any[]>([]);
-  const [sevaks, setSevaks] = useState<any[]>([]);
-  const [allocHistory, setAllocHistory] = useState<any[]>([]);
-  const [leaderHistory, setLeaderHistory] = useState<any[]>([]);
->>>>>>> 515f948dd0b82918f469078773b50d6172a11cc1
   const [page, setPage] = useState(1);
   const [allocHistoryPage, setAllocHistoryPage] = useState(1);
   const [leaderHistoryPage, setLeaderHistoryPage] = useState(1);
@@ -164,7 +152,6 @@ export default function RoomManagementPage() {
   const [allocModeFilter, setAllocModeFilter] = useState("");
   const [allocTypeFilter, setAllocTypeFilter] = useState("");
 
-<<<<<<< HEAD
   const [leaderSearch, setLeaderSearch] = useState("");
   const [leaderRoomFilter, setLeaderRoomFilter] = useState("");
   const [leaderStatusFilter, setLeaderStatusFilter] = useState<"" | "ACTIVE" | "ENDED">("");
@@ -202,20 +189,6 @@ export default function RoomManagementPage() {
     }
     return collected.sort((a, b) => (a.rollNumber || 0) - (b.rollNumber || 0));
   }, []);
-=======
-  const refreshAll = useCallback(async () => {
-    const [rRes, sRes, ahRes, lhRes] = await Promise.all([
-      fetch("/api/rooms").then((r) => r.json()),
-      fetch(`/api/sevaks?page=1&limit=100&batch=${encodeURIComponent(selectedBatch)}`).then((r) => r.json()),
-      fetch("/api/rooms/allocate").then((r) => r.json()),
-      fetch("/api/rooms/leader").then((r) => r.json()),
-    ]);
-    setRooms(Array.isArray(rRes) ? rRes : []);
-    setSevaks(sRes.sevaks || []);
-    setAllocHistory(Array.isArray(ahRes) ? ahRes : []);
-    setLeaderHistory(Array.isArray(lhRes) ? lhRes : []);
-  }, [selectedBatch]);
->>>>>>> 515f948dd0b82918f469078773b50d6172a11cc1
 
   const loadRoomBundle = useCallback(async () => {
     const batchParam = selectedBatch ? `?batch=${encodeURIComponent(selectedBatch)}` : "";
@@ -637,7 +610,6 @@ export default function RoomManagementPage() {
   };
 
   const handleAutoAllocate = async () => {
-<<<<<<< HEAD
     if (allocatingAuto) return;
     setAllocatingAuto(true);
     try {
@@ -665,28 +637,6 @@ export default function RoomManagementPage() {
       toast.error("Network error during automatic allocation.");
     } finally {
       setAllocatingAuto(false);
-=======
-    const startDate = new Date().toISOString();
-    const endDate = computeEndDate(startDate, autoDuration);
-    const res = await fetch("/api/rooms/allocate", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        mode: "Automatic",
-        selectedCriteria,
-        durationLabel: autoDuration,
-        startDate,
-        endDate,
-        reshuffleAll,
-        talimBatch: selectedBatch,
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) alert(data.error);
-    else {
-      alert(`Automatically allocated ${data.allocatedCount} Sevaks.`);
-      refreshAll();
->>>>>>> 515f948dd0b82918f469078773b50d6172a11cc1
     }
   };
 

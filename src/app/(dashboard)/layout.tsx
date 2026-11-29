@@ -23,14 +23,7 @@ async function DashboardShell({ children }: { children: React.ReactNode }) {
   const role = (session?.user as { role?: string } | undefined)?.role;
   const savedBatchCode = cookieStore.get("ytk_active_batch")?.value || "";
 
-<<<<<<< HEAD
-  const initialBatches = (syncedBatches || []).map((b) => ({
-=======
-  const storeItems =
-    (store as { items?: Array<{ code: string; year: number; term: "F" | "S" }> } | null)?.items ||
-    [];
-  const initialBatches = sortBatchesLatestFirst(storeItems).map((b) => ({
->>>>>>> abae1a511e0daf7aacbfc5d4a9b1fc04218cbe43
+  const initialBatches = sortBatchesLatestFirst(syncedBatches || []).map((b) => ({
     code: String(b.code),
     year: Number(b.year),
     term: b.term as "F" | "S",

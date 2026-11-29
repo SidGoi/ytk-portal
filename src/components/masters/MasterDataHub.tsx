@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
+import * as XLSX from "xlsx";
 import { toast } from "sonner";
 import {
   MASTER_GROUPS,
@@ -32,15 +33,13 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
-  BulkImportDialog,
-  type ParentOption,
-} from "@/components/masters/BulkImportDialog";
-import {
   Database,
   Plus,
   Search,
-  Upload,
-  Pencil,
+  Download,
+  FileSpreadsheet,
+  ClipboardEdit,
+  Printer,
   Trash2,
   Loader2,
   FolderTree,
@@ -48,7 +47,15 @@ import {
   Calendar,
   AlertTriangle,
   Star,
+  CheckCircle2,
+  CircleSlash,
 } from "lucide-react";
+
+interface ParentOption {
+  _id: string;
+  name: string;
+  code?: string;
+}
 
 interface MasterUsage {
   sevakCount: number;
@@ -108,7 +115,6 @@ export function MasterDataHub() {
   const quickInputRef = useRef<HTMLInputElement>(null);
 
   // Dialogs
-  const [bulkOpen, setBulkOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<MasterRow | null>(null);
   const [editName, setEditName] = useState("");
   const [editCode, setEditCode] = useState("");
@@ -126,6 +132,9 @@ export function MasterDataHub() {
   const [deleting, setDeleting] = useState(false);
 
   const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [exportingAll, setExportingAll] = useState(false);
+  const [exportingKey, setExportingKey] = useState<string | null>(null);
+  const [printOpen, setPrintOpen] = useState(false);
 
   const activeCategory: MasterDefinition = useMemo(
     () =>
@@ -456,6 +465,202 @@ export function MasterDataHub() {
     }
   };
 
+  const buildCategoryRowsForExport = (
+    cat: MasterDefinition,
+    sourceRows: MasterRow[]
+  ) =>
+    sourceRows.map((row) => {
+      const base: Record<string, string | number | boolean> = {
+        Name: row.name,
+        Code: row.code || "",
+      };
+      if (cat.parentCategory) {
+        base[cat.parentLabel || "ParentName"] = row.parent?.name || "";
+      }
+      base["Status"] = row.isActive ? "Active" : "Inactive";
+      base["SortOrder"] = row.sortOrder ?? 0;
+      base["LinkedSevaks"] = row.usage?.sevakCount ?? 0;
+
+      if (cat.key === "TALIM_BATCH") {
+        const meta = row.metadata || {};
+        base["BatchCode"] =
+          typeof meta.batchCode === "string" ? meta.batchCode : row.code || "";
+        base["StartDate"] =
+          typeof meta.startDate === "string" ? meta.startDate : "";
+        base["EndDate"] = typeof meta.endDate === "string" ? meta.endDate : "";
+        base["IsCurrent"] = Boolean(meta.isCurrent) ? "Yes" : "No";
+      }
+      return base;
+    });
+
+  const handleExportCategoryExcel = () => {
+    if (items.length === 0) {
+      toast.info(`No ${activeCategory.label} records to export.`);
+      return;
+    }
+
+    const rows = buildCategoryRowsForExport(activeCategory, items);
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, activeCategory.label.slice(0, 31));
+    XLSX.writeFile(wb, `${activeCategory.key.toLowerCase()}_masters.xlsx`);
+    toast.success(`Exported ${rows.length} ${activeCategory.label} record(s) to Excel.`);
+  };
+
+  const handleExportSingleRowExcel = (row: MasterRow) => {
+    const rows = buildCategoryRowsForExport(activeCategory, [row]);
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, activeCategory.label.slice(0, 31));
+    const safeName = row.name.replace(/[^a-zA-Z0-9_-]+/g, "_").toLowerCase();
+    XLSX.writeFile(
+      wb,
+      `${activeCategory.key.toLowerCase()}_${safeName || "item"}.xlsx`
+    );
+    toast.success(`Downloaded "${row.name}" in Excel.`);
+  };
+
+  const handleExportSingleCategoryByKey = async (cat: MasterDefinition) => {
+    setExportingKey(cat.key);
+    try {
+      const res = await fetch(
+        `/api/masters?categoryKey=${encodeURIComponent(cat.key)}&status=all&includeUsage=0`,
+        { cache: "no-store" }
+      );
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || "Failed to export category");
+
+      const catItems: MasterRow[] = Array.isArray(data?.items) ? data.items : [];
+      if (catItems.length === 0) {
+        toast.info(`No ${cat.label} records to export.`);
+        return;
+      }
+
+      const rows = catItems.map((row) => {
+        const base: Record<string, string | number> = {
+          Name: row.name,
+          Code: row.code || "",
+        };
+        if (cat.parentCategory) {
+          base[cat.parentLabel || "ParentName"] = row.parent?.name || "";
+        }
+        base["Status"] = row.isActive ? "Active" : "Inactive";
+        base["SortOrder"] = row.sortOrder ?? 0;
+
+        if (cat.key === "TALIM_BATCH") {
+          const meta = row.metadata || {};
+          base["BatchCode"] =
+            typeof meta.batchCode === "string" ? meta.batchCode : row.code || "";
+          base["StartDate"] =
+            typeof meta.startDate === "string" ? meta.startDate : "";
+          base["EndDate"] = typeof meta.endDate === "string" ? meta.endDate : "";
+          base["IsCurrent"] = Boolean(meta.isCurrent) ? "Yes" : "No";
+        }
+        return base;
+      });
+
+      const ws = XLSX.utils.json_to_sheet(rows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, cat.label.slice(0, 31));
+      XLSX.writeFile(wb, `${cat.key.toLowerCase()}_masters.xlsx`);
+      toast.success(`Exported ${rows.length} ${cat.label} record(s) to Excel.`);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to export Excel");
+    } finally {
+      setExportingKey(null);
+    }
+  };
+
+  const handleExportAllExcel = async () => {
+    setExportingAll(true);
+    try {
+      const res = await fetch("/api/masters?export=all", { cache: "no-store" });
+      const data = await res.json();
+      if (!res.ok || !Array.isArray(data?.categories)) {
+        throw new Error(data?.error || "Failed to export master data");
+      }
+
+      const wb = XLSX.utils.book_new();
+      const summaryRows: Array<Record<string, string | number>> = [];
+      const allDataRows: Array<Record<string, string | number>> = [];
+      const usedSheetNames = new Set<string>(["Summary", "All_Master_Data"]);
+
+      const sortedCats = [...data.categories].sort((a, b) =>
+        String(a.categoryKey).localeCompare(String(b.categoryKey))
+      );
+
+      for (const cat of sortedCats) {
+        const catItems: Array<MasterRow & { parentName?: string }> = Array.isArray(
+          cat.items
+        )
+          ? cat.items
+          : [];
+        const def = MASTER_REGISTRY.find((d) => d.key === cat.categoryKey);
+        const label = def?.label || cat.categoryKey;
+        const activeCnt = catItems.filter((it) => it.isActive !== false).length;
+
+        summaryRows.push({
+          CategoryKey: cat.categoryKey,
+          Category: label,
+          Group: def?.group || "Other",
+          ActiveCount: activeCnt,
+          TotalCount: catItems.length,
+        });
+
+        if (catItems.length === 0) continue;
+
+        let sheetName =
+          label.replace(/[\\/?*[\]:]/g, " ").slice(0, 28).trim() ||
+          cat.categoryKey;
+        let suffix = 1;
+        while (usedSheetNames.has(sheetName)) {
+          sheetName = `${sheetName.slice(0, 25)}_${suffix++}`;
+        }
+        usedSheetNames.add(sheetName);
+
+        const sheetRows = catItems.map((it) => {
+          allDataRows.push({
+            CategoryKey: cat.categoryKey,
+            Category: label,
+            Group: def?.group || "Other",
+            Name: it.name,
+            Code: it.code || "",
+            ParentName: it.parentName || "",
+            Status: it.isActive !== false ? "Active" : "Inactive",
+            SortOrder: it.sortOrder ?? 0,
+          });
+          return {
+            Name: it.name,
+            Code: it.code || "",
+            ...(def?.parentCategory
+              ? { [def.parentLabel || "ParentName"]: it.parentName || "" }
+              : {}),
+            Status: it.isActive !== false ? "Active" : "Inactive",
+            SortOrder: it.sortOrder ?? 0,
+          };
+        });
+        const ws = XLSX.utils.json_to_sheet(sheetRows);
+        XLSX.utils.book_append_sheet(wb, ws, sheetName);
+      }
+
+      const summarySheet = XLSX.utils.json_to_sheet(summaryRows);
+      const allDataSheet = XLSX.utils.json_to_sheet(allDataRows);
+      const categorySheets = wb.SheetNames;
+      wb.Sheets["Summary"] = summarySheet;
+      wb.Sheets["All_Master_Data"] = allDataSheet;
+      wb.SheetNames = ["Summary", "All_Master_Data", ...categorySheets];
+
+      XLSX.writeFile(wb, "ytk_all_masters.xlsx");
+      toast.success(
+        `Downloaded all Master Data (${allDataRows.length} records) in Excel.`
+      );
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to export all data");
+    } finally {
+      setExportingAll(false);
+    }
+  };
+
   const totalActiveAll = Object.values(summaryCounts).reduce(
     (acc, c) => acc + (c?.active || 0),
     0
@@ -474,6 +679,26 @@ export function MasterDataHub() {
             Centralized configuration for all dropdowns, hierarchical locations, and Satra batches ({totalActiveAll} active records).
           </p>
         </div>
+
+        <Button
+          type="button"
+          variant="outline"
+          disabled={exportingAll}
+          onClick={handleExportAllExcel}
+          className="rounded-xl text-xs font-medium cursor-pointer"
+        >
+          {exportingAll ? (
+            <>
+              <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+              Exporting...
+            </>
+          ) : (
+            <>
+              <FileSpreadsheet className="w-3.5 h-3.5 mr-1.5 text-emerald-600" />
+              Export All (.xlsx)
+            </>
+          )}
+        </Button>
       </div>
 
       {/* Two-Pane Layout */}
@@ -503,32 +728,53 @@ export function MasterDataHub() {
                     const isSelected = cat.key === activeCategory.key;
                     const counts = summaryCounts[cat.key];
                     return (
-                      <button
+                      <div
                         key={cat.key}
-                        type="button"
-                        onClick={() => handleSelectCategory(cat.key)}
-                        className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-left text-xs transition cursor-pointer ${
+                        className={`group flex items-center gap-1 rounded-xl pr-1 transition ${
                           isSelected
-                            ? "bg-blue-50 text-blue-700 font-semibold"
-                            : "text-slate-600 hover:bg-slate-50 hover:text-slate-900 font-medium"
+                            ? "bg-blue-50 text-blue-700"
+                            : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
                         }`}
                       >
-                        <span className="truncate flex items-center gap-1.5">
-                          {cat.parentCategory && (
-                            <FolderTree className="w-3 h-3 shrink-0 text-slate-400" />
-                          )}
-                          <span className="truncate">{cat.label}</span>
-                        </span>
-                        <span
-                          className={`text-[10px] px-1.5 py-0.5 rounded-md tabular-nums ${
-                            isSelected
-                              ? "bg-blue-100 text-blue-700"
-                              : "bg-slate-100 text-slate-500"
+                        <button
+                          type="button"
+                          onClick={() => handleSelectCategory(cat.key)}
+                          className={`flex-1 min-w-0 flex items-center justify-between gap-2 px-3 py-2 text-left text-xs cursor-pointer ${
+                            isSelected ? "font-semibold" : "font-medium"
                           }`}
                         >
-                          {counts?.active ?? 0}
-                        </span>
-                      </button>
+                          <span className="truncate flex items-center gap-1.5">
+                            {cat.parentCategory && (
+                              <FolderTree className="w-3 h-3 shrink-0 text-slate-400" />
+                            )}
+                            <span className="truncate">{cat.label}</span>
+                          </span>
+                          <span
+                            className={`text-[10px] px-1.5 py-0.5 rounded-md tabular-nums ${
+                              isSelected
+                                ? "bg-blue-100 text-blue-700"
+                                : "bg-slate-100 text-slate-500"
+                            }`}
+                          >
+                            {counts?.active ?? 0}
+                          </span>
+                        </button>
+                        {(counts?.total ?? 0) > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => handleExportSingleCategoryByKey(cat)}
+                            disabled={exportingKey === cat.key}
+                            title={`Download ${cat.label} Excel (.xlsx)`}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-600 hover:bg-white/80 transition opacity-70 group-hover:opacity-100 cursor-pointer shrink-0"
+                          >
+                            {exportingKey === cat.key ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <Download className="w-3 h-3" />
+                            )}
+                          </button>
+                        )}
+                      </div>
                     );
                   })}
                 </div>
@@ -572,15 +818,28 @@ export function MasterDataHub() {
               </p>
             </div>
 
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setBulkOpen(true)}
-              className="rounded-xl text-xs font-medium cursor-pointer"
-            >
-              <Upload className="w-3.5 h-3.5 mr-1.5 text-blue-600" />
-              Bulk Import CSV
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleExportCategoryExcel}
+                disabled={items.length === 0}
+                className="rounded-xl text-xs font-medium cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5 mr-1.5 text-emerald-600" />
+                Export Excel
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setPrintOpen(true)}
+                disabled={items.length === 0}
+                className="rounded-xl text-xs font-medium cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5 mr-1.5 text-blue-600" />
+                Print / PDF
+              </Button>
+            </div>
           </div>
 
           {/* Quick-Add Bar */}
@@ -807,7 +1066,7 @@ export function MasterDataHub() {
                   No {activeCategory.label} records found
                 </p>
                 <p className="text-xs text-slate-400">
-                  Use the Quick-Add bar above or Bulk Import CSV to add items.
+                  Use the Quick-Add bar above to add items.
                 </p>
               </div>
             ) : (
@@ -903,7 +1162,35 @@ export function MasterDataHub() {
                             ` · ${row.usage?.childCount} child`}
                         </Badge>
 
-                        <div className="flex items-center gap-1.5">
+                        <div
+                          onClick={() => {
+                            if (togglingId !== row._id) {
+                              handleToggleActive(row, !row.isActive);
+                            }
+                          }}
+                          title={
+                            row.isActive
+                              ? `Active — click to mark "${row.name}" Inactive`
+                              : `Inactive — click to mark "${row.name}" Active`
+                          }
+                          className={`inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-[11px] font-medium transition select-none ${
+                            togglingId === row._id
+                              ? "opacity-60 cursor-wait"
+                              : "cursor-pointer"
+                          } ${
+                            row.isActive
+                              ? "bg-emerald-50/80 border-emerald-200 text-emerald-700 hover:bg-emerald-100/80"
+                              : "bg-slate-100 border-slate-200 text-slate-600 hover:bg-slate-200/70"
+                          }`}
+                        >
+                          {togglingId === row._id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-500" />
+                          ) : row.isActive ? (
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                          ) : (
+                            <CircleSlash className="w-3.5 h-3.5 text-slate-400" />
+                          )}
+                          <span>{row.isActive ? "Active" : "Inactive"}</span>
                           <Switch
                             size="sm"
                             checked={row.isActive}
@@ -911,19 +1198,40 @@ export function MasterDataHub() {
                             onCheckedChange={(checked) =>
                               handleToggleActive(row, checked)
                             }
+                            onClick={(e) => e.stopPropagation()}
                             aria-label={`Toggle ${row.name} active status`}
                           />
                         </div>
+
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(row)}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200/80 px-3 py-1.5 text-xs font-medium text-blue-700 transition cursor-pointer"
+                          title="Edit Item"
+                        >
+                          <ClipboardEdit className="w-3.5 h-3.5" />
+                          Edit
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleExportSingleRowExcel(row)}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 transition cursor-pointer"
+                          title="Download Excel"
+                        >
+                          <Download className="w-3.5 h-3.5 text-emerald-600" />
+                          Excel
+                        </button>
 
                         <Button
                           type="button"
                           variant="ghost"
                           size="icon-sm"
-                          onClick={() => openEditModal(row)}
+                          onClick={() => setPrintOpen(true)}
                           className="text-slate-500 hover:text-blue-600 cursor-pointer"
-                          title="Edit"
+                          title="Print / PDF"
                         >
-                          <Pencil className="w-3.5 h-3.5" />
+                          <Printer className="w-3.5 h-3.5" />
                         </Button>
 
                         <Button
@@ -948,15 +1256,6 @@ export function MasterDataHub() {
           </div>
         </section>
       </div>
-
-      {/* Bulk Import Dialog */}
-      <BulkImportDialog
-        open={bulkOpen}
-        onOpenChange={setBulkOpen}
-        category={activeCategory}
-        parentOptions={parentOptions}
-        onImported={() => syncAfterMutation(activeCategory.key)}
-      />
 
       {/* Edit Master Item Dialog */}
       <Dialog
@@ -1208,6 +1507,86 @@ export function MasterDataHub() {
                 )}
               </Button>
             )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Print / PDF Preview Dialog */}
+      <Dialog open={printOpen} onOpenChange={setPrintOpen}>
+        <DialogContent className="sm:max-w-3xl rounded-2xl bg-white border-slate-200 shadow-2xl p-6">
+          <div className="space-y-4">
+            <div className="border-b border-slate-200 pb-3 flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  {activeCategory.label} — Master Data Report
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Group: {activeCategory.group} · {items.length} record(s)
+                </p>
+              </div>
+              <Badge variant="secondary" className="bg-blue-50 text-blue-700">
+                YTK Portal
+              </Badge>
+            </div>
+
+            <div className="max-h-[55vh] overflow-y-auto rounded-xl border border-slate-200">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-[11px] uppercase text-slate-500 border-b border-slate-200">
+                  <tr>
+                    <th className="py-2 px-3">#</th>
+                    <th className="py-2 px-3">Name</th>
+                    <th className="py-2 px-3">Code</th>
+                    {activeCategory.parentCategory && (
+                      <th className="py-2 px-3">{activeCategory.parentLabel}</th>
+                    )}
+                    <th className="py-2 px-3">Status</th>
+                    <th className="py-2 px-3 text-right">Sevaks</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {items.map((row, idx) => (
+                    <tr key={row._id}>
+                      <td className="py-2 px-3 text-slate-400">{idx + 1}</td>
+                      <td className="py-2 px-3 font-medium text-slate-900">{row.name}</td>
+                      <td className="py-2 px-3 font-mono text-slate-600">
+                        {row.code || "—"}
+                      </td>
+                      {activeCategory.parentCategory && (
+                        <td className="py-2 px-3 text-slate-600">
+                          {row.parent?.name || "—"}
+                        </td>
+                      )}
+                      <td className="py-2 px-3">
+                        {row.isActive ? "Active" : "Inactive"}
+                      </td>
+                      <td className="py-2 px-3 text-right font-semibold">
+                        {row.usage?.sevakCount ?? 0}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <DialogFooter className="mt-4 print:hidden gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleExportCategoryExcel}
+              className="rounded-xl text-xs cursor-pointer"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 mr-1.5 text-emerald-600" />
+              Download Excel
+            </Button>
+            <Button
+              type="button"
+              onClick={() => window.print()}
+              className="rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5 mr-1.5" />
+              Print / Save PDF
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

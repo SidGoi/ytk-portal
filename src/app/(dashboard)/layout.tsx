@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { cookies } from "next/headers";
+import { connection } from "next/server";
 import { auth } from "@/lib/auth";
 import { connectDB } from "@/lib/db";
 import BatchStore from "@/models/BatchStore";
@@ -9,21 +10,31 @@ import { BatchProvider } from "@/context/BatchContext";
 import { BatchSelector } from "@/components/layout/BatchSelector";
 import { sortBatchesLatestFirst } from "@/lib/batchUtils";
 
+interface BatchStoreLean {
+  items?: {
+    code: string;
+    year: number;
+    term: "F" | "S" | string;
+  }[];
+}
+
 async function DashboardShell({ children }: { children: React.ReactNode }) {
-  // Await cookies() first so Next.js 16 Cache Components marks this Suspense boundary dynamic
-  // before DB/Mongoose calls touch timestamps during prerendering.
+  // Defer to request time before cookies/auth/Mongoose calls touch timestamps during prerendering.
+  await connection();
   const cookieStore = await cookies();
   const [session, store] = await Promise.all([
     auth(),
     connectDB().then(() =>
-      BatchStore.findOne({ key: "YTK_BATCHES" }).select("items").lean()
+      BatchStore.findOne({ key: "YTK_BATCHES" })
+        .select("items")
+        .lean<BatchStoreLean | null>()
     ),
   ]);
-  const role = (session?.user as any)?.role;
+  const role = (session?.user as { role?: string } | undefined)?.role;
   const savedBatchCode = cookieStore.get("ytk_active_batch")?.value || "";
 
-  const initialBatches = sortBatchesLatestFirst((store as any)?.items || []).map(
-    (b: any) => ({
+  const initialBatches = sortBatchesLatestFirst(store?.items || []).map(
+    (b) => ({
       code: String(b.code),
       year: Number(b.year),
       term: b.term as "F" | "S",

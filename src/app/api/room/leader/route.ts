@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import Room from "@/models/Room";
 import Sevak from "@/models/Sevak";
 import { RoomAllocation, RoomLeaderHistory } from "@/models/RoomAllocation";
+import { recordAuditLog } from "@/lib/auditLogger";
 
 interface SessionUser {
   name?: string | null;
@@ -93,6 +94,16 @@ export async function POST(req: Request) {
         previousActive.isActive = false;
         previousActive.endDate = new Date();
         await previousActive.save();
+        await recordAuditLog({
+          session,
+          req,
+          action: "UPDATE",
+          module: "ROOM_ALLOCATION",
+          targetId: roomId,
+          targetLabel: `Room ${room.roomNumber}`,
+          talimBatch: batch || undefined,
+          description: `Removed room leader from Room ${room.roomNumber}`,
+        });
       }
       return NextResponse.json({ success: true, message: "Room Leader removed" });
     }
@@ -132,6 +143,17 @@ export async function POST(req: Request) {
         : "",
       isActive: true,
       updatedBy: adminName,
+    });
+
+    await recordAuditLog({
+      session,
+      req,
+      action: "UPDATE",
+      module: "ROOM_ALLOCATION",
+      targetId: roomId,
+      targetLabel: `Room ${room.roomNumber} -> ${record.sevakName}`,
+      talimBatch: String(sevak.talimBatch || batch || ""),
+      description: `Assigned Room Leader for Room ${room.roomNumber}: ${record.sevakName} (${record.sevakYtkId})`,
     });
 
     return NextResponse.json(record);

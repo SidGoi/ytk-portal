@@ -16,6 +16,7 @@ import {
   parseBatchInfo,
   syncMastersToBatchStore,
 } from "@/lib/batchSync";
+import { recordAuditLog } from "@/lib/auditLogger";
 import { getUsageCountsForItems } from "@/lib/masterUsage";
 
 const createMasterSchema = z.object({
@@ -358,6 +359,18 @@ export async function POST(req: Request) {
     const createdItem = catDoc.items.find(
       (it: IMasterValue) => String(it._id) === String(newItemId)
     );
+
+    await recordAuditLog({
+      session,
+      req,
+      action: "CREATE",
+      module: "MASTERS",
+      targetId: String(newItemId),
+      targetLabel: `${categoryKey}: ${name}`,
+      talimBatch: categoryKey === "TALIM_BATCH" ? code : undefined,
+      description: `Created Master entry "${name}" in category ${categoryKey}`,
+      metadata: { categoryKey, code },
+    });
 
     return NextResponse.json(createdItem, { status: 201 });
   } catch (error: unknown) {

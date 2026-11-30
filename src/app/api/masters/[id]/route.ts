@@ -13,6 +13,7 @@ import {
   syncMastersToBatchStore,
 } from "@/lib/batchSync";
 import { checkMasterReferences } from "@/lib/masterUsage";
+import { recordAuditLog } from "@/lib/auditLogger";
 
 const patchMasterSchema = z.object({
   name: z.string().trim().min(1, "Name cannot be empty").max(160).optional(),
@@ -177,6 +178,16 @@ export async function POST(
     const createdItem = catDoc.items.find(
       (it: IMasterValue) => String(it._id) === String(newItemId)
     );
+    await recordAuditLog({
+      session,
+      req,
+      action: "CREATE",
+      module: "MASTERS",
+      targetId: String(newItemId),
+      targetLabel: `${cat}: ${name}`,
+      description: `Quick-added Master entry "${name}" in ${cat}`,
+      metadata: { categoryKey: cat },
+    });
     return NextResponse.json(createdItem, { status: 201 });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Failed to save master item";
@@ -325,6 +336,17 @@ export async function PATCH(
     revalidatePath("/masters");
     revalidatePath("/sevaks/register");
 
+    await recordAuditLog({
+      session,
+      req,
+      action: "UPDATE",
+      module: "MASTERS",
+      targetId: id,
+      targetLabel: `${categoryKey}: ${existing.name}`,
+      talimBatch: categoryKey === "TALIM_BATCH" ? existing.code || undefined : undefined,
+      description: `Updated Master entry "${existing.name}" in ${categoryKey}`,
+    });
+
     return NextResponse.json(existing);
   } catch (error: unknown) {
     console.error("PATCH /api/masters/[id] error:", error);
@@ -407,6 +429,18 @@ export async function DELETE(
     revalidatePath("/");
     revalidatePath("/masters");
     revalidatePath("/sevaks/register");
+
+    await recordAuditLog({
+      session,
+      req,
+      action: "DELETE",
+      module: "MASTERS",
+      targetId: targetId,
+      targetLabel: `${catKey}: ${item.name}`,
+      talimBatch: catKey === "TALIM_BATCH" ? item.code || undefined : undefined,
+      description: `Deleted Master entry "${item.name}" from ${catKey}`,
+      severity: "WARNING",
+    });
 
     return NextResponse.json({ success: true });
   } catch (error: unknown) {

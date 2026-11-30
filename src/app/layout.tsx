@@ -1,20 +1,12 @@
 import type { Metadata } from "next";
-import { Poppins, Noto_Sans_Gujarati } from "next/font/google";
+import { Google_Sans } from "next/font/google";
 import { Toaster } from "@/components/ui/sonner";
 import { ThemeProvider } from "@/components/providers/ThemeProvider";
 import "./globals.css";
 
-const poppins = Poppins({
-  subsets: ["latin"],
-  weight: ["300", "400", "500", "600", "700", "800"],
-  variable: "--font-poppins",
-  display: "swap",
-});
-
-const notoGujarati = Noto_Sans_Gujarati({
-  subsets: ["gujarati"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-gujarati",
+const googleSans = Google_Sans({
+  subsets: ["latin", "gujarati"],
+  variable: "--font-google-sans",
   display: "swap",
 });
 
@@ -33,11 +25,10 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${poppins.variable} ${notoGujarati.variable}`}
+      className={googleSans.variable}
     >
       <body
-        className={`${poppins.className} font-sans antialiased bg-slate-50 text-slate-900 dark:bg-black dark:text-neutral-100`}
-        style={{ fontFamily: "var(--font-poppins), var(--font-gujarati), sans-serif" }}
+        className={`${googleSans.className} font-sans antialiased bg-slate-50 text-slate-900 dark:bg-black dark:text-neutral-100`}
       >
         <ThemeProvider>
           {children}
@@ -47,7 +38,7 @@ export default function RootLayout({
             richColors
             toastOptions={{
               style: {
-                fontFamily: "var(--font-poppins), var(--font-gujarati), sans-serif",
+                fontFamily: "var(--font-google-sans), sans-serif",
               },
             }}
           />

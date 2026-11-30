@@ -12,6 +12,7 @@ import {
   parseBatchInfo,
   syncMastersToBatchStore,
 } from "@/lib/batchSync";
+import { recordAuditLog } from "@/lib/auditLogger";
 
 export async function GET(req: Request) {
   try {
@@ -127,6 +128,17 @@ export async function POST(req: Request) {
     revalidatePath("/");
     revalidatePath("/masters");
     revalidatePath("/sevaks/register");
+
+    await recordAuditLog({
+      session,
+      req,
+      action: existingItem ? "UPDATE" : "CREATE",
+      module: "BATCHES",
+      targetLabel: code,
+      talimBatch: code,
+      description: `${existingItem ? "Reactivated" : "Created"} Talim Batch ${code} (${year}${term})`,
+      metadata: { year, term },
+    });
 
     return NextResponse.json({
       key: "YTK_BATCHES",

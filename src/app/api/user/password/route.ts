@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { connectDB } from "@/lib/db";
 import { auth } from "@/lib/auth";
+import { recordAuditLog } from "@/lib/auditLogger";
 import User from "@/models/User";
 
 export async function POST(req: Request) {
@@ -41,6 +42,17 @@ export async function POST(req: Request) {
 
     const matches = await bcrypt.compare(currentPassword, user.passwordHash);
     if (!matches) {
+      await recordAuditLog({
+        session,
+        req,
+        action: "SECURITY",
+        module: "AUTH",
+        targetId: String(user._id),
+        targetLabel: user.email,
+        description: `Failed password change attempt (wrong current password) for ${user.email}`,
+        status: "FAILED",
+        severity: "WARNING",
+      });
       return NextResponse.json(
         { error: "Current password is incorrect." },
         { status: 400 }
@@ -49,6 +61,17 @@ export async function POST(req: Request) {
 
     user.passwordHash = await bcrypt.hash(newPassword, 12);
     await user.save();
+
+    await recordAuditLog({
+      session,
+      req,
+      action: "SECURITY",
+      module: "AUTH",
+      targetId: String(user._id),
+      targetLabel: user.email,
+      description: `User changed account password (${user.email})`,
+      severity: "WARNING",
+    });
 
     return NextResponse.json({ success: true });
   } catch (err: unknown) {

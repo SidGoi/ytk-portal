@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/db";
 import { auth } from "@/lib/auth";
+import { recordAuditLog } from "@/lib/auditLogger";
 import Sevak from "@/models/Sevak";
 import MasterItem from "@/models/MasterItem";
 import { RoomAllocation } from "@/models/RoomAllocation";
@@ -709,6 +710,22 @@ export async function POST(req: Request) {
         { status: 500 }
       );
     }
+
+    const cPersonal = (body.personal || {}) as Record<string, unknown>;
+    const fullName = [cPersonal.firstName, cPersonal.middleName, cPersonal.lastName]
+      .filter(Boolean)
+      .join(" ");
+    await recordAuditLog({
+      session,
+      req,
+      action: "CREATE",
+      module: "SEVAKS",
+      targetId: String(created._id),
+      targetLabel: `${created.ytkId} (Roll #${rollNum})`,
+      talimBatch: batchCode,
+      description: `Registered new Sevak ${fullName || created.ytkId} (${created.ytkId}, Roll #${rollNum}) in Batch ${batchCode}`,
+      metadata: { ytkId: created.ytkId, rollNumber: rollNum },
+    });
 
     return NextResponse.json(created, { status: 201 });
   } catch (err: unknown) {

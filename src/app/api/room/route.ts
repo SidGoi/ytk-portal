@@ -3,6 +3,7 @@ import { connectDB } from "@/lib/db";
 import { auth } from "@/lib/auth";
 import Room from "@/models/Room";
 import { RoomAllocation, RoomLeaderHistory } from "@/models/RoomAllocation";
+import { recordAuditLog } from "@/lib/auditLogger";
 
 interface SessionUser {
   name?: string | null;
@@ -282,6 +283,16 @@ export async function POST(req: Request) {
       existing.totalSleepingCapacity = totalSleepingCapacity;
       existing.isActive = true;
       await existing.save();
+      await recordAuditLog({
+        session,
+        req,
+        action: "CREATE",
+        module: "ROOMS",
+        targetId: String(existing._id),
+        targetLabel: `Room ${roomNumber}`,
+        description: `Reactivated Room ${roomNumber} (Floor ${floor}, Side ${side}, Capacity ${roomOccupancy})`,
+        metadata: { bedCount, beddingCount, roomOccupancy },
+      });
       return NextResponse.json(existing, { status: 201 });
     }
 
@@ -297,6 +308,17 @@ export async function POST(req: Request) {
       beddingCount,
       totalSleepingCapacity,
       isActive: true,
+    });
+
+    await recordAuditLog({
+      session,
+      req,
+      action: "CREATE",
+      module: "ROOMS",
+      targetId: String(created._id),
+      targetLabel: `Room ${roomNumber}`,
+      description: `Created Room ${roomNumber} (Floor ${floor}, Side ${side}, Capacity ${roomOccupancy})`,
+      metadata: { bedCount, beddingCount, roomOccupancy },
     });
 
     return NextResponse.json(created, { status: 201 });
@@ -419,6 +441,17 @@ export async function PATCH(req: Request) {
       ]);
     }
 
+    await recordAuditLog({
+      session,
+      req,
+      action: "UPDATE",
+      module: "ROOMS",
+      targetId: String(room._id),
+      targetLabel: `Room ${roomNumber}`,
+      description: `Updated Room ${roomNumber}${previousRoomNumber !== roomNumber ? ` (renamed from ${previousRoomNumber})` : ""}`,
+      metadata: { bedCount, beddingCount, roomOccupancy },
+    });
+
     return NextResponse.json(room);
   } catch (err: unknown) {
     console.error("PATCH /api/room error:", err);
@@ -464,6 +497,17 @@ export async function DELETE(req: Request) {
       { roomId: id, isActive: true },
       { $set: { isActive: false, endDate: new Date() } }
     );
+
+    await recordAuditLog({
+      session,
+      req,
+      action: "DELETE",
+      module: "ROOMS",
+      targetId: String(updated._id),
+      targetLabel: `Room ${updated.roomNumber}`,
+      description: `Deactivated/Deleted Room ${updated.roomNumber}`,
+      severity: "WARNING",
+    });
 
     return NextResponse.json({ success: true });
   } catch (err: unknown) {

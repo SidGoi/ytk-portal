@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import Sevak from "@/models/Sevak";
 import RegistrationInvite from "@/models/RegistrationInvite";
+import { recordAuditLog } from "@/lib/auditLogger";
 import {
   loadRegistrationMasters,
   validateInviteToken,
@@ -164,6 +165,24 @@ export async function POST(
     const fullName = [personal.firstName, personal.middleName, personal.lastName]
       .filter(Boolean)
       .join(" ");
+
+    await recordAuditLog({
+      req,
+      actorId: `public:${String(createdDoc._id)}`,
+      actorName: fullName || String(createdDoc.ytkId || "Self-Registrant"),
+      actorRole: "PUBLIC",
+      action: "CREATE",
+      module: "SEVAKS",
+      targetId: String(createdDoc._id),
+      targetLabel: `${String(createdDoc.ytkId || "")} (Roll #${Number(createdDoc.rollNumber || 0)})`,
+      talimBatch: batchCode,
+      description: `Public self-registration submitted for ${fullName || createdDoc.ytkId} (Batch ${batchCode})`,
+      metadata: {
+        ytkId: String(createdDoc.ytkId || ""),
+        rollNumber: Number(createdDoc.rollNumber || 0),
+        viaLinkTokenPrefix: token.slice(0, 8),
+      },
+    });
 
     return NextResponse.json(
       {

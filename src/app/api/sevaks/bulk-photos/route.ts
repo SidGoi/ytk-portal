@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { v2 as cloudinary } from "cloudinary";
 import { connectDB } from "@/lib/db";
 import { auth } from "@/lib/auth";
+import { recordAuditLog } from "@/lib/auditLogger";
 import Sevak from "@/models/Sevak";
 
 function getCloudinarySigner() {
@@ -142,6 +143,20 @@ export async function POST(req: Request) {
   });
 
   const result = await Sevak.bulkWrite(ops, { ordered: false });
+
+  await recordAuditLog({
+    session,
+    req,
+    action: "UPDATE",
+    module: "BULK_PHOTOS",
+    description: `Bulk uploaded/updated ${result.modifiedCount} Sevak photo(s) (matched ${result.matchedCount}, field: ${targetField})`,
+    metadata: {
+      targetField,
+      submittedCount: validUpdates.length,
+      matchedCount: result.matchedCount,
+      modifiedCount: result.modifiedCount,
+    },
+  });
 
   return NextResponse.json({
     success: true,

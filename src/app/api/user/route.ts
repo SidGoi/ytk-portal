@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { connectDB } from "@/lib/db";
 import { auth } from "@/lib/auth";
+import { recordAuditLog } from "@/lib/auditLogger";
 import User from "@/models/User";
 
 const ALLOWED_ROLES = new Set(["SUPER_ADMIN", "ADMIN", "OPERATOR"]);
@@ -61,6 +62,17 @@ export async function POST(req: Request) {
 
     const passwordHash = await bcrypt.hash(password, 12);
     const created = await User.create({ name, email, passwordHash, role, isActive: true });
+    await recordAuditLog({
+      session,
+      req,
+      action: "CREATE",
+      module: "USERS",
+      targetId: String(created._id),
+      targetLabel: `${created.email} (${created.role})`,
+      description: `Created portal user ${created.name} (${created.email}) with role ${created.role}`,
+      severity: "WARNING",
+      metadata: { role: created.role },
+    });
     return NextResponse.json(
       {
         _id: created._id,
@@ -115,6 +127,18 @@ export async function PATCH(req: Request) {
       .select("-passwordHash")
       .lean();
     if (!updated) return NextResponse.json({ error: "User not found." }, { status: 404 });
+    const uRec = updated as unknown as { _id: unknown; name?: string; email?: string; role?: string; isActive?: boolean };
+    await recordAuditLog({
+      session,
+      req,
+      action: "UPDATE",
+      module: "USERS",
+      targetId: String(uRec._id),
+      targetLabel: String(uRec.email || id),
+      description: `Updated user ${uRec.email || id} (${Object.keys(update).join(", ")})`,
+      severity: "WARNING",
+      metadata: update,
+    });
     return NextResponse.json(updated);
   } catch (err: unknown) {
     return NextResponse.json(
@@ -144,7 +168,24 @@ export async function DELETE(req: Request) {
       );
     }
 
-    await User.findByIdAndDelete(id);
+    const deleted = await User.findByIdAndDelete(id).lean<{
+      _id: unknown;
+      name?: string;
+      email?: string;
+      role?: string;
+    } | null>();
+    if (deleted) {
+      await recordAuditLog({
+        session,
+        req,
+        action: "DELETE",
+        module: "USERS",
+        targetId: String(deleted._id),
+        targetLabel: deleted.email || id,
+        description: `Deleted portal user ${deleted.name || ""} (${deleted.email || id}, role ${deleted.role || "unknown"})`,
+        severity: "CRITICAL",
+      });
+    }
     return NextResponse.json({ success: true });
   } catch (err: unknown) {
     return NextResponse.json(

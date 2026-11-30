@@ -11,6 +11,7 @@ import {
   type RowConfig,
   type SeatSlot,
 } from "@/lib/engines/seatingAllocator";
+import { recordAuditLog } from "@/lib/auditLogger";
 
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -164,6 +165,17 @@ export async function POST(req: Request) {
         history: [{ action: `Created classroom map (${seats.length} seats)`, updatedBy: adminName }],
       });
 
+      await recordAuditLog({
+        session,
+        req,
+        action: "CREATE",
+        module: "SEATING",
+        targetId: String(created._id),
+        targetLabel: name,
+        talimBatch,
+        description: `Created classroom seating layout "${name}" (${seats.length} seats) in Batch ${talimBatch}`,
+      });
+
       return NextResponse.json(created, { status: 201 });
     }
 
@@ -239,6 +251,19 @@ export async function POST(req: Request) {
         updatedBy: adminName,
       });
       await layout.save();
+
+      await recordAuditLog({
+        session,
+        req,
+        action: "UPDATE",
+        module: "SEATING",
+        targetId: String(layout._id),
+        targetLabel: String(layout.name || layoutId),
+        talimBatch: String(layout.talimBatch || ""),
+        description: `Auto-allocated ${assignedCount} seats in classroom "${layout.name}"`,
+        metadata: { assignedCount, criteriaCount: selectedCriteria.length },
+      });
+
       return NextResponse.json(layout);
     }
 
@@ -262,6 +287,18 @@ export async function POST(req: Request) {
         updatedBy: adminName,
       });
       await layout.save();
+
+      await recordAuditLog({
+        session,
+        req,
+        action: "UPDATE",
+        module: "SEATING",
+        targetId: String(layout._id),
+        targetLabel: String(layout.name || layoutId),
+        talimBatch: String(layout.talimBatch || ""),
+        description: `Saved seating layout edits in "${layout.name}" (${occupied} occupied seats)`,
+      });
+
       return NextResponse.json(layout);
     }
 
@@ -289,6 +326,19 @@ export async function POST(req: Request) {
         updatedBy: adminName,
       });
       await layout.save();
+
+      await recordAuditLog({
+        session,
+        req,
+        action: "UPDATE",
+        module: "SEATING",
+        targetId: String(layout._id),
+        targetLabel: String(layout.name || layoutId),
+        talimBatch: String(layout.talimBatch || ""),
+        description: `${keepPinned ? "Cleared unpinned seats" : "Cleared all seats"} in "${layout.name}"`,
+        severity: "WARNING",
+      });
+
       return NextResponse.json(layout);
     }
 
@@ -356,6 +406,16 @@ export async function PATCH(req: Request) {
       updatedBy: adminName,
     });
     await layout.save();
+    await recordAuditLog({
+      session,
+      req,
+      action: "UPDATE",
+      module: "SEATING",
+      targetId: String(layout._id),
+      targetLabel: nextName,
+      talimBatch: String(layout.talimBatch || ""),
+      description: `Updated classroom layout configuration "${nextName}"`,
+    });
     return NextResponse.json(layout);
   } catch (err: unknown) {
     console.error("PATCH /api/seating error:", err);
@@ -381,6 +441,18 @@ export async function DELETE(req: Request) {
 
     const deleted = await ClassroomLayout.findByIdAndDelete(id);
     if (!deleted) return NextResponse.json({ error: "Layout not found." }, { status: 404 });
+
+    await recordAuditLog({
+      session,
+      req,
+      action: "DELETE",
+      module: "SEATING",
+      targetId: String(deleted._id),
+      targetLabel: String(deleted.name || id),
+      talimBatch: String(deleted.talimBatch || ""),
+      description: `Deleted classroom layout "${deleted.name || id}"`,
+      severity: "WARNING",
+    });
 
     return NextResponse.json({ success: true });
   } catch (err: unknown) {

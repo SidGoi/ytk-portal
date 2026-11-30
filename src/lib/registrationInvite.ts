@@ -33,6 +33,17 @@ export interface LeanInviteDoc {
   createdAt?: Date;
 }
 
+export async function syncExpiredInvites(): Promise<void> {
+  await connectDB();
+  await RegistrationInvite.updateMany(
+    {
+      isActive: true,
+      expiresAt: { $ne: null, $lte: new Date() },
+    },
+    { $set: { isActive: false } }
+  );
+}
+
 export async function validateInviteToken(rawToken: string): Promise<
   | { valid: true; invite: LeanInviteDoc }
   | { valid: false; status: number; error: string }
@@ -54,11 +65,15 @@ export async function validateInviteToken(rawToken: string): Promise<
       error: "This registration link has been disabled by an administrator.",
     };
   }
-  if (invite.expiresAt && new Date(invite.expiresAt).getTime() < Date.now()) {
+  if (invite.expiresAt && new Date(invite.expiresAt).getTime() <= Date.now()) {
+    await RegistrationInvite.updateOne(
+      { _id: invite._id, isActive: true },
+      { $set: { isActive: false } }
+    );
     return {
       valid: false,
       status: 410,
-      error: "This registration link has expired.",
+      error: "This registration link has expired and has been automatically disabled.",
     };
   }
   if (
@@ -66,6 +81,10 @@ export async function validateInviteToken(rawToken: string): Promise<
     invite.maxUses > 0 &&
     (invite.usedCount ?? 0) >= invite.maxUses
   ) {
+    await RegistrationInvite.updateOne(
+      { _id: invite._id, isActive: true },
+      { $set: { isActive: false } }
+    );
     return {
       valid: false,
       status: 410,

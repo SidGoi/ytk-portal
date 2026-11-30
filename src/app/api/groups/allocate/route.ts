@@ -8,6 +8,7 @@ import { RoomAllocation } from "@/models/RoomAllocation";
 import ClassroomLayout from "@/models/Classroom";
 import { ExamSchedule } from "@/models/Exam";
 import { runGroupAllocationEngine } from "@/lib/engines/groupAllocator";
+import { recordAuditLog } from "@/lib/auditLogger";
 
 export async function GET(req: Request) {
   const session = await auth();
@@ -192,6 +193,18 @@ export async function POST(req: Request) {
       auditLog: [{ action: `Generated ${groups.length} groups`, performedBy: adminName }],
     });
 
+    await recordAuditLog({
+      session,
+      req,
+      action: "CREATE",
+      module: "GROUPS",
+      targetId: String(created._id),
+      targetLabel: `${groupMaster.name} (${groups.length} groups)`,
+      talimBatch: batchCode,
+      description: `Generated group allocation "${groupMaster.name}" with ${groups.length} group(s) for Batch ${batchCode}`,
+      metadata: { groupCount: groups.length, maxMembersPerGroup: Number(body.maxMembersPerGroup) },
+    });
+
     return NextResponse.json(created, { status: 201 });
   }
 
@@ -206,6 +219,18 @@ export async function POST(req: Request) {
       performedBy: adminName,
     });
     await doc.save();
+
+    await recordAuditLog({
+      session,
+      req,
+      action: "UPDATE",
+      module: "GROUPS",
+      targetId: String(doc._id),
+      targetLabel: String(doc.groupBaseName || body.sessionId),
+      talimBatch: typeof doc.talimBatch === "string" ? doc.talimBatch : undefined,
+      description: body.auditMessage || `Updated group session ${doc.groupBaseName || body.sessionId}`,
+    });
+
     return NextResponse.json(doc);
   }
 
@@ -229,6 +254,18 @@ export async function DELETE(req: Request) {
   if (!deleted) {
     return NextResponse.json({ error: "Group session not found." }, { status: 404 });
   }
+
+  await recordAuditLog({
+    session,
+    req,
+    action: "DELETE",
+    module: "GROUPS",
+    targetId: String(deleted._id),
+    targetLabel: String(deleted.groupBaseName || id),
+    talimBatch: typeof deleted.talimBatch === "string" ? deleted.talimBatch : undefined,
+    description: `Deleted group allocation session "${deleted.groupBaseName || id}"`,
+    severity: "WARNING",
+  });
 
   return NextResponse.json({ success: true });
 }

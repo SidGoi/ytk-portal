@@ -14,6 +14,7 @@ import {
   type ExamAttendanceStatus,
   type ExamMarkEntry,
 } from "@/lib/examUtils";
+import { recordAuditLog } from "@/lib/auditLogger";
 
 interface LeanSevak {
   _id: unknown;
@@ -305,6 +306,17 @@ export async function POST(req: Request) {
         marksEntries: initialRoster,
       });
 
+      await recordAuditLog({
+        session,
+        req,
+        action: "CREATE",
+        module: "EXAMS",
+        targetId: String(created._id),
+        targetLabel: rawName,
+        talimBatch,
+        description: `Created exam "${rawName}" (${examDateStr}, Max ${maxMarks}, Pass ${passingMarks}) in Batch ${talimBatch}`,
+      });
+
       return NextResponse.json(created, { status: 201 });
     }
 
@@ -332,6 +344,17 @@ export async function POST(req: Request) {
         Boolean(exam.marksSavedAt)
       ) as unknown as typeof exam.summary;
       await exam.save();
+
+      await recordAuditLog({
+        session,
+        req,
+        action: "UPDATE",
+        module: "EXAMS",
+        targetId: String(exam._id),
+        targetLabel: String(exam.examName || scheduleId),
+        talimBatch: String(exam.talimBatch || ""),
+        description: `Marked exam "${exam.examName || scheduleId}" as Completed`,
+      });
 
       return NextResponse.json({ success: true, exam });
     }
@@ -458,6 +481,18 @@ export async function POST(req: Request) {
         await ExamMark.bulkWrite(bulkOps);
       }
 
+      await recordAuditLog({
+        session,
+        req,
+        action: "UPDATE",
+        module: "EXAMS",
+        targetId: String(exam._id),
+        targetLabel: examTitle,
+        talimBatch: String(exam.talimBatch || ""),
+        description: `Saved exam marks for "${examTitle}" (${normalizedEntries.length} students)`,
+        metadata: { studentCount: normalizedEntries.length, averageMarks: summary.averageMarks },
+      });
+
       return NextResponse.json({
         success: true,
         summary,
@@ -570,6 +605,17 @@ export async function PATCH(req: Request) {
       );
     }
 
+    await recordAuditLog({
+      session,
+      req,
+      action: "UPDATE",
+      module: "EXAMS",
+      targetId: String(exam._id),
+      targetLabel: examName || id,
+      talimBatch: String(exam.talimBatch || ""),
+      description: `Updated exam details for "${examName || id}"`,
+    });
+
     return NextResponse.json({ success: true, exam });
   } catch (err: unknown) {
     console.error("PATCH /api/exam error:", err);
@@ -593,12 +639,33 @@ export async function DELETE(req: Request) {
   if (!id) return NextResponse.json({ error: "Exam ID is required." }, { status: 400 });
 
   if (type === "master") {
-    await ExamMaster.findByIdAndUpdate(id, { isActive: false });
+    const disabled = await ExamMaster.findByIdAndUpdate(id, { isActive: false }).lean<{ examName?: string } | null>();
+    await recordAuditLog({
+      session,
+      req,
+      action: "DELETE",
+      module: "EXAMS",
+      targetId: id,
+      targetLabel: disabled?.examName || id,
+      description: `Disabled exam master "${disabled?.examName || id}"`,
+      severity: "WARNING",
+    });
   } else {
-    await Promise.all([
-      ExamSchedule.findByIdAndDelete(id),
+    const [deletedExam] = await Promise.all([
+      ExamSchedule.findByIdAndDelete(id).lean<{ examName?: string; talimBatch?: string } | null>(),
       ExamMark.deleteMany({ examId: id }),
     ]);
+    await recordAuditLog({
+      session,
+      req,
+      action: "DELETE",
+      module: "EXAMS",
+      targetId: id,
+      targetLabel: deletedExam?.examName || id,
+      talimBatch: deletedExam?.talimBatch,
+      description: `Deleted exam "${deletedExam?.examName || id}" and associated marks`,
+      severity: "WARNING",
+    });
   }
 
   return NextResponse.json({ success: true });

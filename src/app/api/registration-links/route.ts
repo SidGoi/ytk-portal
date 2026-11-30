@@ -5,15 +5,45 @@ import { auth } from "@/lib/auth";
 import RegistrationInvite from "@/models/RegistrationInvite";
 import BatchStore from "@/models/BatchStore";
 import { ensureBatchesSyncedToMasters } from "@/lib/batchSync";
+import { syncExpiredInvites } from "@/lib/registrationInvite";
+import { recordAuditLog } from "@/lib/auditLogger";
+
+function computeExpiryDate(input: {
+  durationValue?: number | null;
+  durationUnit?: "hours" | "days";
+  expiresInHours?: number | null;
+  expiresInDays?: number | null;
+}): Date | null {
+  const val = Number(input.durationValue);
+  if (!Number.isNaN(val) && val > 0) {
+    const msPerUnit = input.durationUnit === "hours" ? 3600000 : 86400000;
+    return new Date(Date.now() + val * msPerUnit);
+  }
+  const hours = Number(input.expiresInHours);
+  if (!Number.isNaN(hours) && hours > 0) {
+    return new Date(Date.now() + hours * 3600000);
+  }
+  const days = Number(input.expiresInDays);
+  if (!Number.isNaN(days) && days > 0) {
+    return new Date(Date.now() + days * 86400000);
+  }
+  return null;
+}
 
 function serializeInvite(doc: Record<string, unknown>) {
+  const expiresAtIso = doc.expiresAt
+    ? new Date(doc.expiresAt as Date).toISOString()
+    : null;
+  const isExpired =
+    Boolean(expiresAtIso) && new Date(expiresAtIso!).getTime() <= Date.now();
   return {
     _id: String(doc._id),
     token: String(doc.token || ""),
     talimBatch: String(doc.talimBatch || ""),
     label: String(doc.label || "Self Registration Form"),
-    isActive: Boolean(doc.isActive),
-    expiresAt: doc.expiresAt ? new Date(doc.expiresAt as Date).toISOString() : null,
+    isActive: Boolean(doc.isActive) && !isExpired,
+    isExpired,
+    expiresAt: expiresAtIso,
     maxUses: typeof doc.maxUses === "number" ? doc.maxUses : null,
     usedCount: Number(doc.usedCount || 0),
     createdBy: String(doc.createdBy || ""),
@@ -29,7 +59,7 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  await connectDB();
+  await syncExpiredInvites();
   const { searchParams } = new URL(req.url);
   const batch = (searchParams.get("batch") || "").trim().toUpperCase();
   const filter = batch ? { talimBatch: batch } : {};
@@ -55,6 +85,9 @@ export async function POST(req: Request) {
   const body = (await req.json()) as {
     talimBatch?: string;
     label?: string;
+    durationValue?: number | null;
+    durationUnit?: "hours" | "days";
+    expiresInHours?: number | null;
     expiresInDays?: number | null;
     maxUses?: number | null;
   };
@@ -73,11 +106,7 @@ export async function POST(req: Request) {
     );
   }
 
-  const expiresInDays = Number(body.expiresInDays);
-  const expiresAt =
-    !Number.isNaN(expiresInDays) && expiresInDays > 0
-      ? new Date(Date.now() + expiresInDays * 86400000)
-      : null;
+  const expiresAt = computeExpiryDate(body);
 
   const rawMaxUses = Number(body.maxUses);
   const maxUses =
@@ -92,6 +121,18 @@ export async function POST(req: Request) {
     expiresAt,
     maxUses,
     createdBy: String(session.user?.name || session.user?.email || "Admin"),
+  });
+
+  await recordAuditLog({
+    session,
+    req,
+    action: "CREATE",
+    module: "REGISTRATION_LINKS",
+    targetId: String(created._id),
+    targetLabel: created.label,
+    talimBatch,
+    description: `Generated self-registration link "${created.label}" for Batch ${talimBatch}${expiresAt ? ` (expires ${expiresAt.toISOString()})` : " (no expiry)"}`,
+    metadata: { maxUses, expiresAt: expiresAt ? expiresAt.toISOString() : null },
   });
 
   return NextResponse.json(
@@ -119,18 +160,44 @@ export async function PATCH(req: Request) {
     isActive?: boolean;
     label?: string;
     regenerate?: boolean;
+    durationValue?: number | null;
+    durationUnit?: "hours" | "days";
   };
   if (!body.id) {
     return NextResponse.json({ error: "Invite ID is required." }, { status: 400 });
   }
 
+  const existing = await RegistrationInvite.findById(body.id).lean<{
+    expiresAt?: Date | null;
+  } | null>();
+  if (!existing) {
+    return NextResponse.json({ error: "Registration link not found." }, { status: 404 });
+  }
+
   const updateFields: Record<string, unknown> = {};
-  if (typeof body.isActive === "boolean") updateFields.isActive = body.isActive;
+  if (typeof body.isActive === "boolean") {
+    updateFields.isActive = body.isActive;
+    // If re-enabling a previously expired link without setting a new duration, clear stale expiry
+    if (
+      body.isActive &&
+      existing.expiresAt &&
+      new Date(existing.expiresAt).getTime() <= Date.now() &&
+      !(Number(body.durationValue) > 0)
+    ) {
+      updateFields.expiresAt = null;
+    }
+  }
   if (typeof body.label === "string" && body.label.trim()) {
     updateFields.label = body.label.trim();
   }
   if (body.regenerate) {
     updateFields.token = crypto.randomBytes(20).toString("hex");
+  }
+  if (body.durationValue !== undefined) {
+    updateFields.expiresAt = computeExpiryDate({
+      durationValue: body.durationValue,
+      durationUnit: body.durationUnit,
+    });
   }
 
   const updated = await RegistrationInvite.findByIdAndUpdate(
@@ -142,6 +209,19 @@ export async function PATCH(req: Request) {
   if (!updated) {
     return NextResponse.json({ error: "Registration link not found." }, { status: 404 });
   }
+
+  await recordAuditLog({
+    session,
+    req,
+    action: "UPDATE",
+    module: "REGISTRATION_LINKS",
+    targetId: body.id,
+    targetLabel: String(updated.label || body.id),
+    talimBatch: typeof updated.talimBatch === "string" ? updated.talimBatch : undefined,
+    description: `Updated registration link "${String(updated.label || body.id)}" (${Object.keys(updateFields).join(", ")})`,
+    severity: body.regenerate ? "WARNING" : "INFO",
+    metadata: { updatedFields: Object.keys(updateFields) },
+  });
 
   return NextResponse.json({ invite: serializeInvite(updated) });
 }
@@ -166,6 +246,23 @@ export async function DELETE(req: Request) {
     return NextResponse.json({ error: "Invite ID is required." }, { status: 400 });
   }
 
-  await RegistrationInvite.findByIdAndDelete(id);
+  const deleted = await RegistrationInvite.findByIdAndDelete(id).lean<{
+    _id: unknown;
+    label?: string;
+    talimBatch?: string;
+  } | null>();
+  if (deleted) {
+    await recordAuditLog({
+      session,
+      req,
+      action: "DELETE",
+      module: "REGISTRATION_LINKS",
+      targetId: String(deleted._id),
+      targetLabel: deleted.label || id,
+      talimBatch: deleted.talimBatch,
+      description: `Deleted registration link "${deleted.label || id}"`,
+      severity: "WARNING",
+    });
+  }
   return NextResponse.json({ success: true });
 }

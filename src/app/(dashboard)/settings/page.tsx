@@ -5,12 +5,16 @@ import Link from "next/link";
 import { useTheme } from "next-themes";
 import { toast } from "sonner";
 import { useBatch } from "@/context/BatchContext";
-import type { RegistrationInviteRow } from "@/components/sevaks/ShareRegistrationLinkButton";
+import {
+  formatInviteExpiry,
+  type RegistrationInviteRow,
+} from "@/components/sevaks/ShareRegistrationLinkButton";
 import {
   Sun,
   Moon,
   Monitor,
   Check,
+  Clock,
   Palette,
   Link2,
   ShieldCheck,
@@ -112,7 +116,15 @@ export default function SettingsPage() {
   const [creatingLink, setCreatingLink] = useState(false);
   const [newLinkLabel, setNewLinkLabel] = useState("");
   const [newLinkMaxUses, setNewLinkMaxUses] = useState("");
+  const [newLinkDuration, setNewLinkDuration] = useState("");
+  const [newLinkDurationUnit, setNewLinkDurationUnit] = useState<"hours" | "days">("hours");
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 30000);
+    return () => clearInterval(timer);
+  }, []);
 
   // Security / Password State
   const [currentPassword, setCurrentPassword] = useState("");
@@ -182,12 +194,18 @@ export default function SettingsPage() {
     setCreatingLink(true);
     try {
       const parsedMaxUses = Number(newLinkMaxUses);
+      const parsedDuration = Number(newLinkDuration);
       const res = await fetch("/api/registration-links", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           talimBatch: activeBatch,
           label: newLinkLabel.trim() || `Batch ${activeBatch} Self Registration`,
+          durationValue:
+            newLinkDuration.trim() && !Number.isNaN(parsedDuration) && parsedDuration > 0
+              ? parsedDuration
+              : null,
+          durationUnit: newLinkDurationUnit,
           maxUses:
             newLinkMaxUses.trim() && !Number.isNaN(parsedMaxUses) && parsedMaxUses > 0
               ? Math.floor(parsedMaxUses)
@@ -205,6 +223,8 @@ export default function SettingsPage() {
       setInvites((prev) => [data.invite!, ...prev]);
       setNewLinkLabel("");
       setNewLinkMaxUses("");
+      setNewLinkDuration("");
+      setNowMs(Date.now());
       toast.success("Self-registration invite link created!");
     } finally {
       setCreatingLink(false);
@@ -529,15 +549,38 @@ export default function SettingsPage() {
               value={newLinkLabel}
               onChange={(e) => setNewLinkLabel(e.target.value)}
               placeholder={`Label (e.g. Batch ${activeBatch} Sevak Form)`}
-              className="sm:col-span-7 h-10 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#171717] px-3 text-xs text-slate-900 dark:text-zinc-100"
+              className="sm:col-span-4 h-10 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#171717] px-3 text-xs text-slate-900 dark:text-zinc-100"
             />
+            <div className="sm:col-span-4 flex items-center gap-1.5">
+              <input
+                type="number"
+                min={1}
+                step="any"
+                value={newLinkDuration}
+                onChange={(e) => setNewLinkDuration(e.target.value)}
+                placeholder="Auto-disable (opt.)"
+                title="Leave empty for permanent link, or enter hours/days"
+                className="flex-1 min-w-0 h-10 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#171717] px-3 text-xs text-slate-900 dark:text-zinc-100"
+              />
+              <select
+                value={newLinkDurationUnit}
+                onChange={(e) =>
+                  setNewLinkDurationUnit(e.target.value === "days" ? "days" : "hours")
+                }
+                aria-label="Link expiration unit"
+                className="h-10 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#171717] px-2.5 text-xs text-slate-900 dark:text-zinc-100"
+              >
+                <option value="hours">Hours</option>
+                <option value="days">Days</option>
+              </select>
+            </div>
             <input
               type="number"
               min={1}
               value={newLinkMaxUses}
               onChange={(e) => setNewLinkMaxUses(e.target.value)}
-              placeholder="Max uses (optional)"
-              className="sm:col-span-3 h-10 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#171717] px-3 text-xs text-slate-900 dark:text-zinc-100"
+              placeholder="Max uses (opt.)"
+              className="sm:col-span-2 h-10 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#171717] px-3 text-xs text-slate-900 dark:text-zinc-100"
             />
             <button
               type="submit"
@@ -567,6 +610,8 @@ export default function SettingsPage() {
                 const origin =
                   typeof window !== "undefined" ? window.location.origin : "";
                 const fullUrl = `${origin}${inv.path}`;
+                const expInfo = formatInviteExpiry(inv.expiresAt, nowMs);
+                const effectivelyActive = inv.isActive && !expInfo.expired;
                 return (
                   <div
                     key={inv._id}
@@ -577,10 +622,24 @@ export default function SettingsPage() {
                         <p className="text-xs font-semibold text-slate-900 dark:text-zinc-100">
                           {inv.label}
                         </p>
-                        <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                          Batch {inv.talimBatch} · {inv.usedCount}
-                          {inv.maxUses ? `/${inv.maxUses}` : ""} used · Created by {inv.createdBy || "Admin"}
-                        </p>
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 dark:text-zinc-400">
+                          <span>
+                            Batch {inv.talimBatch} · {inv.usedCount}
+                            {inv.maxUses ? `/${inv.maxUses}` : ""} used · Created by {inv.createdBy || "Admin"}
+                          </span>
+                          <span
+                            className={`inline-flex items-center gap-1 ${
+                              expInfo.expired
+                                ? "text-rose-600 dark:text-rose-400 font-medium"
+                                : inv.expiresAt
+                                ? "text-amber-600 dark:text-amber-400 font-medium"
+                                : ""
+                            }`}
+                          >
+                            <Clock className="w-3 h-3" />
+                            {expInfo.label}
+                          </span>
+                        </div>
                       </div>
                       <div className="flex items-center gap-1.5">
                         {isAdmin && (
@@ -588,15 +647,15 @@ export default function SettingsPage() {
                             <button
                               type="button"
                               onClick={() =>
-                                void handlePatchInvite(inv, { isActive: !inv.isActive })
+                                void handlePatchInvite(inv, { isActive: !effectivelyActive })
                               }
                               className={`text-[11px] font-semibold px-2.5 py-1 rounded-lg border cursor-pointer ${
-                                inv.isActive
+                                effectivelyActive
                                   ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20"
                                   : "bg-slate-200 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400 border-slate-300 dark:border-zinc-700"
                               }`}
                             >
-                              {inv.isActive ? "Active" : "Disabled"}
+                              {effectivelyActive ? "Active" : expInfo.expired ? "Expired" : "Disabled"}
                             </button>
                             <button
                               type="button"

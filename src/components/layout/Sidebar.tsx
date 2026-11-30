@@ -13,12 +13,21 @@ import {
   Database,
   Shield,
   CalendarCheck,
+  ScrollText,
   Settings,
   X,
 } from "lucide-react";
 import { SignOutButton } from "@/components/layout/SignOutButton";
 
-const NAV_ITEMS = [
+interface NavItem {
+  label: string;
+  href: string;
+  icon: typeof LayoutDashboard;
+  superAdminOnly?: boolean;
+  adminOnly?: boolean;
+}
+
+const NAV_ITEMS: NavItem[] = [
   { label: "Dashboard", href: "/", icon: LayoutDashboard },
   { label: "Sevak Registration", href: "/sevaks/register", icon: UserPlus },
   { label: "Sevak Directory", href: "/sevaks", icon: Users },
@@ -28,6 +37,7 @@ const NAV_ITEMS = [
   { label: "Exams & Marks", href: "/exams", icon: FileSpreadsheet },
   { label: "Group Allocation", href: "/groups", icon: Network },
   { label: "Master Data Hub", href: "/masters", icon: Database },
+  { label: "Audit Logs", href: "/logs", icon: ScrollText, adminOnly: true },
   { label: "Users & Roles", href: "/users", icon: Shield, superAdminOnly: true },
   { label: "Settings", href: "/settings", icon: Settings },
 ];
@@ -104,7 +114,9 @@ export function Sidebar({
           {/* Navigation */}
           <nav className="p-3 space-y-1">
             {NAV_ITEMS.filter(
-              (item) => !item.superAdminOnly || role === "SUPER_ADMIN"
+              (item) =>
+                (!item.superAdminOnly || role === "SUPER_ADMIN") &&
+                (!item.adminOnly || role === "SUPER_ADMIN" || role === "ADMIN")
             ).map((item) => {
               const Icon = item.icon;
               const active =

@@ -14,6 +14,7 @@ import {
   type AllocatableSevak,
   type PreviousHistoryEntry,
 } from "@/lib/engines/roomAllocator";
+import { recordAuditLog } from "@/lib/auditLogger";
 
 interface SessionUser {
   name?: string | null;
@@ -272,6 +273,18 @@ export async function POST(req: Request) {
         });
       }
 
+      await recordAuditLog({
+        session,
+        req,
+        action: "CREATE",
+        module: "ROOM_ALLOCATION",
+        targetId: roomId,
+        targetLabel: `Room ${room.roomNumber} (${items.length} Sevak${items.length === 1 ? "" : "s"})`,
+        talimBatch: activeBatch || undefined,
+        description: `Manually allocated ${items.length} Sevak(s) to Room ${room.roomNumber}`,
+        metadata: { roomNumber: room.roomNumber, allocatedCount: items.length },
+      });
+
       return NextResponse.json({ success: true, allocatedCount: items.length });
     }
 
@@ -463,6 +476,17 @@ export async function POST(req: Request) {
       });
     }
 
+    await recordAuditLog({
+      session,
+      req,
+      action: "UPDATE",
+      module: "ROOM_ALLOCATION",
+      targetLabel: `Auto-Allocation (${plan.length} Sevak${plan.length === 1 ? "" : "s"})`,
+      talimBatch: talimBatch || undefined,
+      description: `Ran automatic room allocation (${plan.length} Sevak(s) assigned${reshuffleAll ? ", full reshuffle" : ""})`,
+      metadata: { allocatedCount: plan.length, criteria: selectedCriteria, reshuffleAll },
+    });
+
     return NextResponse.json({ success: true, allocatedCount: plan.length });
   } catch (err: unknown) {
     console.error("POST /api/room/allocate error:", err);
@@ -500,6 +524,18 @@ export async function DELETE(req: Request) {
       { roomId: removed.roomId, sevakId, isActive: true },
       { $set: { isActive: false, endDate: new Date() } }
     );
+
+    await recordAuditLog({
+      session,
+      req,
+      action: "DELETE",
+      module: "ROOM_ALLOCATION",
+      targetId: String(removed.roomId || ""),
+      targetLabel: `Room ${removed.roomNumber || ""}`,
+      talimBatch: typeof removed.talimBatch === "string" ? removed.talimBatch : undefined,
+      description: `Removed Sevak allocation (${sevakId}) from Room ${removed.roomNumber || ""}`,
+      severity: "WARNING",
+    });
 
     return NextResponse.json({ success: true });
   } catch (err: unknown) {

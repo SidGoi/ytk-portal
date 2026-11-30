@@ -10,6 +10,7 @@ import GroupSession from "@/models/GroupSession";
 import { ExamSchedule } from "@/models/Exam";
 import { RoomAllocation } from "@/models/RoomAllocation";
 import { syncMastersToBatchStore } from "@/lib/batchSync";
+import { recordAuditLog } from "@/lib/auditLogger";
 
 async function buildSystemStatus() {
   const db = mongoose.connection.db;
@@ -77,7 +78,7 @@ export async function GET() {
   });
 }
 
-export async function POST() {
+export async function POST(req: Request) {
   const session = await auth();
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -94,6 +95,16 @@ export async function POST() {
   await connectDB();
   await syncMastersToBatchStore();
   const status = await buildSystemStatus();
+
+  await recordAuditLog({
+    session,
+    req,
+    action: "UPDATE",
+    module: "SETTINGS",
+    targetLabel: "Batch & Master Registry Sync",
+    description: "Manually triggered BatchStore <-> MasterItem synchronization from System Settings",
+  });
+
   return NextResponse.json({
     success: true,
     ...status,

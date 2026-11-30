@@ -4,6 +4,7 @@ import bcrypt from "bcryptjs";
 import { connectDB } from "./db";
 import User from "@/models/User";
 import { authConfig } from "./auth.config";
+import { recordAuditLog } from "./auditLogger";
 
 export const { handlers, signIn, signOut, auth } = NextAuth({
   ...authConfig,
@@ -13,7 +14,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         email: { label: "Email", type: "email" },
         password: { label: "Password", type: "password" },
       },
-      async authorize(credentials) {
+      async authorize(credentials, req) {
         const email = String(credentials?.email || "").trim().toLowerCase();
         const password = String(credentials?.password || "");
 
@@ -22,11 +23,18 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         await connectDB();
 
         // Fast indexed lowercase lookup; fallback to regex only for legacy mixed-case docs
-        let user: any = await User.findOne({
+        let user: {
+          _id: { toString(): string };
+          name: string;
+          email: string;
+          role: string;
+          passwordHash: string;
+          isActive?: boolean;
+        } | null = await User.findOne({
           email,
           isActive: { $ne: false },
         })
-          .select("name email role passwordHash")
+          .select("name email role passwordHash isActive")
           .lean();
 
         if (!user) {
@@ -35,14 +43,59 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             email: { $regex: new RegExp(`^${escapedEmail}$`, "i") },
             isActive: { $ne: false },
           })
-            .select("name email role passwordHash")
+            .select("name email role passwordHash isActive")
             .lean();
         }
 
-        if (!user || !user.passwordHash) return null;
+        if (!user || !user.passwordHash) {
+          void recordAuditLog({
+            req,
+            actorName: email,
+            actorEmail: email,
+            actorRole: "UNKNOWN",
+            action: "LOGIN_FAILED",
+            module: "AUTH",
+            status: "FAILED",
+            severity: "WARNING",
+            targetLabel: email,
+            description: `Failed login attempt for unknown or disabled account "${email}"`,
+          });
+          return null;
+        }
 
         const isValid = await bcrypt.compare(password, user.passwordHash);
-        if (!isValid) return null;
+        if (!isValid) {
+          void recordAuditLog({
+            req,
+            actorId: user._id.toString(),
+            actorName: user.name,
+            actorEmail: user.email,
+            actorRole: user.role,
+            action: "LOGIN_FAILED",
+            module: "AUTH",
+            status: "FAILED",
+            severity: "WARNING",
+            targetId: user._id.toString(),
+            targetLabel: user.email,
+            description: `Invalid password entered for "${user.email}"`,
+          });
+          return null;
+        }
+
+        void recordAuditLog({
+          req,
+          actorId: user._id.toString(),
+          actorName: user.name,
+          actorEmail: user.email,
+          actorRole: user.role,
+          action: "LOGIN",
+          module: "AUTH",
+          status: "SUCCESS",
+          severity: "INFO",
+          targetId: user._id.toString(),
+          targetLabel: `${user.name} (${user.role})`,
+          description: `User signed in to Yuva Talim Kendra Portal`,
+        });
 
         return {
           id: user._id.toString(),
@@ -53,4 +106,31 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       },
     }),
   ],
+  events: {
+    async signOut(message) {
+      const token =
+        message && "token" in message
+          ? (message.token as {
+              sub?: string;
+              name?: string;
+              email?: string;
+              role?: string;
+            } | null)
+          : null;
+      if (!token) return;
+      await recordAuditLog({
+        actorId: String(token.sub || ""),
+        actorName: String(token.name || token.email || "User"),
+        actorEmail: String(token.email || ""),
+        actorRole: String(token.role || "ADMIN"),
+        action: "LOGOUT",
+        module: "AUTH",
+        status: "SUCCESS",
+        severity: "INFO",
+        targetId: String(token.sub || ""),
+        targetLabel: String(token.email || token.name || ""),
+        description: `User signed out of Yuva Talim Kendra Portal`,
+      });
+    },
+  },
 });

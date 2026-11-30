@@ -31,6 +31,13 @@ export default auth((req) => {
     ) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
+    if (
+      pathname.startsWith("/api/logs") &&
+      role !== "SUPER_ADMIN" &&
+      role !== "ADMIN"
+    ) {
+      return NextResponse.json({ error: "Admin access required" }, { status: 403 });
+    }
     return NextResponse.next();
   }
 
@@ -43,6 +50,10 @@ export default auth((req) => {
   }
 
   if (pathname.startsWith("/users") && role !== "SUPER_ADMIN") {
+    return NextResponse.redirect(new URL("/", req.url));
+  }
+
+  if (pathname.startsWith("/logs") && role !== "SUPER_ADMIN" && role !== "ADMIN") {
     return NextResponse.redirect(new URL("/", req.url));
   }
 

@@ -74,7 +74,6 @@ const SEVAK_FIELD_PATHS: Record<string, string[]> = {
   SEVA_DEPARTMENT: ["satsang.swayamsevak.department"],
   UTSAV: ["satsang.swayamsevak.utsav"],
   TALENT: ["other.talents.talent"],
-  TALENT_GRADE: ["other.talents.grade"],
   ACHIEVEMENT: ["other.achievements.achievement"],
   PREFERRED_LANGUAGE: ["other.preferredLanguage"],
   LANGUAGE: ["other.languages.language"],

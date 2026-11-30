@@ -776,7 +776,6 @@ export default function RoomManagementPage() {
     }
   };
 
-<<<<<<< HEAD
   const handleUpdateVyavastha = async (
     sevakId: string,
     roomId: string,
@@ -818,23 +817,6 @@ export default function RoomManagementPage() {
     }
   };
 
-  const handleUnallocateSevak = async (sevakId: string, label: string) => {
-    if (!confirm(`Remove ${label} from this room?`)) return;
-    try {
-      const res = await fetch(`/api/room/allocate?sevakId=${sevakId}`, {
-        method: "DELETE",
-      });
-      const data = (await res.json().catch(() => ({}))) as { error?: string };
-      if (!res.ok) {
-        toast.error(data?.error || "Failed to remove allocation.");
-        return;
-      }
-      toast.success(`${label} removed from room.`);
-      await refreshAll();
-    } catch {
-      toast.error("Network error while removing allocation.");
-    }
-=======
   const handleUnallocateSevak = (sevakId: string, label: string) => {
     setConfirmState({
       open: true,
@@ -858,7 +840,6 @@ export default function RoomManagementPage() {
         }
       },
     });
->>>>>>> f7106900f11e5f1f852bbd37d2cf9d359d1caa67
   };
 
   const handleSaveRoomLeader = async (roomId: string, sevakId: string) => {
@@ -2649,7 +2630,6 @@ export default function RoomManagementPage() {
         </div>
       )}
 
-<<<<<<< HEAD
       {/* CUSTOMIZE ROOM LIST PDF MODAL */}
       <Dialog open={pdfDialogOpen} onOpenChange={setPdfDialogOpen}>
         <DialogContent className="sm:max-w-2xl rounded-2xl bg-white p-6 max-h-[90vh] overflow-y-auto">
@@ -2872,7 +2852,7 @@ export default function RoomManagementPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-=======
+
       <ConfirmDialog
         open={confirmState.open}
         onOpenChange={(open) => setConfirmState((prev) => ({ ...prev, open }))}
@@ -2891,7 +2871,6 @@ export default function RoomManagementPage() {
           }
         }}
       />
->>>>>>> f7106900f11e5f1f852bbd37d2cf9d359d1caa67
     </div>
   );
 }

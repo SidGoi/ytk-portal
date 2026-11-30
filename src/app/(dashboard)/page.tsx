@@ -91,10 +91,7 @@ async function DashboardMetrics() {
       : sortedBatches[0]?.code || "";
 
   const batchMatch = activeBatch ? { talimBatch: activeBatch } : {};
-<<<<<<< HEAD
 
-=======
->>>>>>> 41e80bd4751157a6c5bf6dcd08a5d55d256c0444
   const [
     sevakBreakdown,
     roomAgg,

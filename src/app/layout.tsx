@@ -16,6 +16,8 @@ export const metadata: Metadata = {
     "Sevak Registration, Room Allocation, Seating Arrangement, Exams, and Group Management System",
 };
 
+
+
 export default function RootLayout({
   children,
 }: Readonly<{

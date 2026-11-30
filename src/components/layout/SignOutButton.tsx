@@ -1,17 +1,12 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { signOut } from "next-auth/react";
 import { toast } from "sonner";
 import { LogOut, Loader2 } from "lucide-react";
 
 export function SignOutButton({ collapsed = false }: { collapsed?: boolean }) {
   const [signingOut, setSigningOut] = useState(false);
-
-  useEffect(() => {
-    // Warm up /login document in browser cache for instant transition
-    fetch("/login", { method: "HEAD" }).catch(() => {});
-  }, []);
 
   const clearSessionDirect = async () => {
     const csrfRes = await fetch("/api/auth/csrf");
@@ -40,10 +35,10 @@ export function SignOutButton({ collapsed = false }: { collapsed?: boolean }) {
         signOut({ redirect: false }).then(() => {
           completed = true;
         }),
-        new Promise((resolve) => setTimeout(resolve, 3500)),
+        new Promise((resolve) => setTimeout(resolve, 1500)),
       ]);
       if (!completed) {
-        await clearSessionDirect();
+        void clearSessionDirect();
       }
       toast.success("Signed out successfully.");
       window.location.replace("/login");

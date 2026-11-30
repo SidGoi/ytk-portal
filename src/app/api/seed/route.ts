@@ -33,12 +33,13 @@ export async function GET() {
         );
       }
     } else {
-      const passwordHash = await bcrypt.hash(process.env.MASTER_ADMIN_PASSWORD, 12);
+      const passwordHash = await bcrypt.hash(process.env.MASTER_ADMIN_PASSWORD, 10);
       await User.create({
         name: "YTK Master Super Admin",
         email: process.env.MASTER_ADMIN_EMAIL,
         passwordHash,
         role: "SUPER_ADMIN",
+        isPermanent: true,
       });
     }
 

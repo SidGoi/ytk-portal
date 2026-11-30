@@ -3,8 +3,10 @@ import BatchStore from "@/models/BatchStore";
 import MasterItem from "@/models/MasterItem";
 import { categoryFilter } from "@/lib/masterRegistry";
 
-let consolidationDone = false;
-let batchesSyncedOnce = false;
+const g = globalThis as typeof globalThis & {
+  __ytkMasterConsolidationDone?: boolean;
+  __ytkBatchesSyncedOnce?: boolean;
+};
 
 export interface ParsedBatchInfo {
   batchCode: string;
@@ -48,8 +50,8 @@ export function parseBatchInfo(
  * with an `items` array, preserving every value's original `_id`.
  */
 export async function ensureMasterCollectionConsolidated() {
-  if (consolidationDone) return;
-  consolidationDone = true;
+  if (g.__ytkMasterConsolidationDone) return;
+  g.__ytkMasterConsolidationDone = true;
 
   try {
     const col = MasterItem.collection;
@@ -163,8 +165,8 @@ export async function ensureMasterCollectionConsolidated() {
  */
 export async function ensureBatchesSyncedToMasters(options?: { force?: boolean }) {
   await ensureMasterCollectionConsolidated();
-  if (batchesSyncedOnce && !options?.force) return;
-  batchesSyncedOnce = true;
+  if (g.__ytkBatchesSyncedOnce && !options?.force) return;
+  g.__ytkBatchesSyncedOnce = true;
 
   const [store, batchCategoryDoc] = await Promise.all([
     BatchStore.findOne({ key: "YTK_BATCHES" }).lean(),

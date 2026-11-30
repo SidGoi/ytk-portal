@@ -10,6 +10,12 @@ const SevakSchema = new Schema(
       enum: ["Not Arrived", "Arrived", "Not Complete"],
       default: "Not Arrived",
     },
+    availabilityStatus: {
+      type: String,
+      enum: ["Available", "Sick", "Unavailable"],
+      default: "Available",
+      index: true,
+    },
     personal: {
       firstName: { type: String, required: true, trim: true },
       middleName: { type: String, required: true, trim: true },
@@ -83,7 +89,9 @@ const SevakSchema = new Schema(
 
 SevakSchema.index({ talimBatch: 1, rollNumber: 1 }, { unique: true });
 SevakSchema.index({ talimBatch: 1, status: 1 });
-SevakSchema.index({ talimBatch: 1, "personal.firstName": 1 });
+SevakSchema.index({ talimBatch: 1, availabilityStatus: 1 });
+SevakSchema.index({ talimBatch: 1, "personal.firstName": 1, rollNumber: 1 });
+SevakSchema.index({ "contact.primary.mobileNo": 1 });
 SevakSchema.index({
   talimBatch: 1,
   "addresses.current.cityVillage": 1,

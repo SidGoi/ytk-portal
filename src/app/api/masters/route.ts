@@ -44,6 +44,141 @@ export async function GET(req: Request) {
     const { searchParams } = new URL(req.url);
     const summary = searchParams.get("summary");
     const exportAll = searchParams.get("export") === "all";
+    const categoriesParam = searchParams.get("categories");
+    const viewParam = searchParams.get("view");
+
+    if (categoriesParam) {
+      const requested = categoriesParam
+        .split(",")
+        .map((s) => s.trim().toUpperCase())
+        .filter(Boolean);
+      const docs = await MasterItem.find({
+        $or: [
+          { categoryKey: { $in: requested } },
+          { category: { $in: requested } },
+        ],
+      })
+        .select("categoryKey category items")
+        .lean();
+
+      const bundle: Record<string, Array<Record<string, unknown>>> = {};
+      for (const key of requested) bundle[key] = [];
+
+      for (const doc of docs) {
+        const d = doc as {
+          categoryKey?: string;
+          category?: string;
+          items?: IMasterValue[];
+        };
+        const key = String(d.categoryKey || d.category || "").toUpperCase();
+        if (!key) continue;
+        bundle[key] = (Array.isArray(d.items) ? d.items : [])
+          .filter((it) => it.isActive !== false)
+          .sort(
+            (a, b) =>
+              (a.sortOrder ?? 0) - (b.sortOrder ?? 0) ||
+              (a.name || "").localeCompare(b.name || "")
+          )
+          .map((it) => ({
+            ...it,
+            _id: String(it._id),
+            parentId: it.parentId ? String(it.parentId) : null,
+          }));
+      }
+
+      return NextResponse.json({ categories: bundle });
+    }
+
+    if (viewParam === "categoryWise") {
+      await ensureBatchesSyncedToMasters();
+      const status = (searchParams.get("status") || "all").toLowerCase();
+      const search = (searchParams.get("search") || "").trim().toLowerCase();
+      const groupFilter = (searchParams.get("group") || "").trim();
+
+      const docs = await MasterItem.find().select("categoryKey category items").lean();
+      const parentLookup = new Map<string, { _id: string; name: string; code: string }>();
+      const byCategory = new Map<string, IMasterValue[]>();
+
+      for (const doc of docs) {
+        const d = doc as { categoryKey?: string; category?: string; items?: IMasterValue[] };
+        const key = String(d.categoryKey || d.category || "").toUpperCase();
+        if (!key) continue;
+        const arr = Array.isArray(d.items) ? d.items : [];
+        byCategory.set(key, arr);
+        for (const it of arr) {
+          parentLookup.set(String(it._id), {
+            _id: String(it._id),
+            name: it.name,
+            code: it.code || "",
+          });
+        }
+      }
+
+      const defs = MASTER_REGISTRY.filter((def) => !groupFilter || def.group === groupFilter);
+      const usageResults = await Promise.all(
+        defs.map(async (def) => {
+          const allItems = byCategory.get(def.key) || [];
+          const filtered = allItems
+            .filter((it) => {
+              const isActive = it.isActive !== false;
+              if (status === "active" && !isActive) return false;
+              if (status === "inactive" && isActive) return false;
+              if (search) {
+                const matchName = (it.name || "").toLowerCase().includes(search);
+                const matchCode = (it.code || "").toLowerCase().includes(search);
+                const matchCat = def.label.toLowerCase().includes(search);
+                if (!matchName && !matchCode && !matchCat) return false;
+              }
+              return true;
+            })
+            .sort(
+              (a, b) =>
+                (a.sortOrder ?? 0) - (b.sortOrder ?? 0) ||
+                (a.name || "").localeCompare(b.name || "")
+            );
+          const usageMap =
+            filtered.length > 0
+              ? await getUsageCountsForItems(
+                  def.key,
+                  filtered.map((item) => ({
+                    _id: item._id,
+                    categoryKey: def.key,
+                    name: item.name,
+                    code: item.code,
+                    metadata: item.metadata,
+                  }))
+                )
+              : {};
+          return {
+            categoryKey: def.key,
+            label: def.label,
+            group: def.group,
+            parentLabel: def.parentLabel || "",
+            totalCount: allItems.length,
+            activeCount: allItems.filter((i) => i.isActive !== false).length,
+            items: filtered.map((it) => {
+              const pId = it.parentId ? String(it.parentId) : null;
+              return {
+                ...it,
+                _id: String(it._id),
+                categoryKey: def.key,
+                parentId: pId,
+                parent: pId ? parentLookup.get(pId) || null : null,
+                usage: usageMap[String(it._id)] || {
+                  sevakCount: 0,
+                  childCount: 0,
+                  otherCount: 0,
+                  totalCount: 0,
+                  details: [],
+                },
+              };
+            }),
+          };
+        })
+      );
+
+      return NextResponse.json({ categories: usageResults });
+    }
 
     if (exportAll) {
       await ensureBatchesSyncedToMasters();

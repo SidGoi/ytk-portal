@@ -61,44 +61,43 @@ export function downloadSeatingBlueprintPdf(params: {
   const vacant = totalSeats - occupied - blocked;
 
   const drawBlueprintHeader = () => {
-    doc.setFillColor(15, 23, 42);
-    doc.roundedRect(marginX, topY - 2, pageWidth - marginX * 2, 13, 1.8, 1.8, "F");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(7);
+    doc.setTextColor(100, 116, 139);
+    doc.text("YUVA TALIM KENDRA  ·  SEATING BLUEPRINT", marginX, topY);
 
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(11.5);
-    doc.setTextColor(255, 255, 255);
-    doc.text(
-      `Yuva Talim Kendra — Classroom Seating Notice: ${layout.name}`,
-      marginX + 4,
-      topY + 3.5
-    );
+    doc.setFontSize(12);
+    doc.setTextColor(15, 23, 42);
+    doc.text(layout.name, marginX, topY + 5);
 
     doc.setFont("helvetica", "normal");
     doc.setFontSize(7.8);
-    doc.setTextColor(203, 213, 225);
+    doc.setTextColor(100, 116, 139);
     const metaParts = [
       `Batch: ${layout.talimBatch || "All"}`,
       ...(layout.notes ? [layout.notes] : []),
-      `Total Seats: ${totalSeats}`,
+      `Seats: ${totalSeats}`,
       `Assigned: ${occupied}`,
       `Empty: ${vacant}`,
-      `Pinned: ${pinned}`,
-      `Blocked/Reserved: ${blocked}`,
+      ...(pinned ? [`Pinned: ${pinned}`] : []),
+      ...(blocked ? [`Blocked: ${blocked}`] : []),
     ];
-    doc.text(metaParts.join("   |   "), marginX + 4, topY + 8.5);
+    doc.text(metaParts.join("   ·   "), marginX, topY + 9.5);
 
-    // Front / Stage banner
-    doc.setFillColor(241, 245, 249);
-    doc.setDrawColor(203, 213, 225);
-    doc.roundedRect(marginX, topY + 13, pageWidth - marginX * 2, 6, 1.2, 1.2, "FD");
+    doc.setDrawColor(30, 41, 59);
+    doc.setLineWidth(0.35);
+    doc.line(marginX, topY + 11.5, pageWidth - marginX, topY + 11.5);
+
+    // Front / Stage minimal label
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(7.5);
-    doc.setTextColor(51, 65, 85);
-    doc.text("FRONT OF CLASSROOM / STAGE / PODIUM", pageWidth / 2, topY + 17, {
+    doc.setFontSize(7.2);
+    doc.setTextColor(71, 85, 105);
+    doc.text("— FRONT OF CLASSROOM / STAGE —", pageWidth / 2, topY + 16.5, {
       align: "center",
     });
 
-    return topY + 22;
+    return topY + 20.5;
   };
 
   let curY = drawBlueprintHeader();
@@ -222,56 +221,55 @@ export function downloadSeatingBlueprintPdf(params: {
     const colWidths = [22, 38, tableUsableW - 126, 26, 20, 20];
 
     const drawLookupHeader = () => {
-      doc.setFillColor(15, 23, 42);
-      doc.roundedRect(marginX, 8, tableUsableW, 13, 1.8, 1.8, "F");
       doc.setFont("helvetica", "bold");
-      doc.setFontSize(11);
-      doc.setTextColor(255, 255, 255);
-      doc.text(
-        `${layout.name} — Student Notice Board Seat Index`,
-        marginX + 4,
-        13.5
-      );
+      doc.setFontSize(7);
+      doc.setTextColor(100, 116, 139);
+      doc.text("YUVA TALIM KENDRA  ·  SEAT INDEX", marginX, 10.5);
+
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(12);
+      doc.setTextColor(15, 23, 42);
+      doc.text(`${layout.name} — Seat Index`, marginX, 16);
+
       doc.setFont("helvetica", "normal");
-      doc.setFontSize(7.5);
-      doc.setTextColor(203, 213, 225);
+      doc.setFontSize(7.8);
+      doc.setTextColor(100, 116, 139);
       doc.text(
-        `Batch: ${layout.talimBatch || "All"}   |   Assigned Students: ${assignedList.length}   |   Sorted by Roll Number`,
-        marginX + 4,
-        18.5
+        `Batch: ${layout.talimBatch || "All"}   ·   Assigned: ${assignedList.length}   ·   Sorted by Roll No`,
+        marginX,
+        20.5
       );
 
-      doc.setFillColor(241, 245, 249);
-      doc.setDrawColor(203, 213, 225);
-      doc.rect(marginX, 24, tableUsableW, 7.5, "FD");
+      doc.setDrawColor(148, 163, 184);
+      doc.setLineWidth(0.25);
+      doc.line(marginX, 23, pageWidth - marginX, 23);
+      doc.line(marginX, 29.8, pageWidth - marginX, 29.8);
+
       doc.setFont("helvetica", "bold");
-      doc.setFontSize(8);
-      doc.setTextColor(30, 41, 59);
+      doc.setFontSize(7.5);
+      doc.setTextColor(51, 65, 85);
 
       let cx = marginX;
       colHeaders.forEach((h, i) => {
-        doc.text(h, cx + 2, 29);
+        doc.text(h, cx + 1.5, 27.6);
         cx += colWidths[i];
       });
-      return 31.5;
+      return 29.8;
     };
 
     doc.addPage();
     let tableY = drawLookupHeader();
 
-    assignedList.forEach((seat, idx) => {
+    assignedList.forEach((seat) => {
       const sv = seat.assignedRollNo !== null ? sevakByRoll.get(seat.assignedRollNo) : undefined;
-      const rowH = 6.5;
+      const rowH = 6;
       if (tableY + rowH > bottomLimit) {
         doc.addPage();
         tableY = drawLookupHeader();
       }
-      if (idx % 2 === 1) {
-        doc.setFillColor(248, 250, 252);
-        doc.rect(marginX, tableY, tableUsableW, rowH, "F");
-      }
-      doc.setDrawColor(226, 232, 240);
-      doc.rect(marginX, tableY, tableUsableW, rowH, "S");
+      doc.setDrawColor(232, 236, 241);
+      doc.setLineWidth(0.15);
+      doc.line(marginX, tableY + rowH, pageWidth - marginX, tableY + rowH);
 
       const vals = [
         String(seat.assignedRollNo ?? ""),
@@ -282,14 +280,13 @@ export function downloadSeatingBlueprintPdf(params: {
         `Block ${seat.sectionIndex + 1}`,
       ];
       doc.setFont("helvetica", "normal");
-      doc.setFontSize(8);
+      doc.setFontSize(7.8);
       doc.setTextColor(15, 23, 42);
       let cx = marginX;
       vals.forEach((v, i) => {
         if (i === 0 || i === 3) doc.setFont("helvetica", "bold");
         else doc.setFont("helvetica", "normal");
-        doc.text(String(v), cx + 2, tableY + 4.5);
-        if (i > 0) doc.line(cx, tableY, cx, tableY + rowH);
+        doc.text(String(v), cx + 1.5, tableY + 4.2);
         cx += colWidths[i];
       });
 

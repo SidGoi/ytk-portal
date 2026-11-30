@@ -7,6 +7,8 @@ import { LoginToastListener } from "@/components/layout/LoginToastListener";
 
 interface DashboardFrameProps {
   role?: string;
+  isPermanent?: boolean;
+  permissions?: unknown;
   userName?: string | null;
   batchSelector: React.ReactNode;
   children: React.ReactNode;
@@ -14,6 +16,8 @@ interface DashboardFrameProps {
 
 export function DashboardFrame({
   role,
+  isPermanent,
+  permissions,
   userName,
   batchSelector,
   children,
@@ -36,6 +40,8 @@ export function DashboardFrame({
 
       <Sidebar
         role={role}
+        isPermanent={isPermanent}
+        permissions={permissions}
         collapsed={collapsed}
         mobileOpen={mobileOpen}
         onCloseMobile={() => setMobileOpen(false)}

@@ -11,8 +11,14 @@ const UserSchema = new Schema(
       default: "ADMIN",
     },
     isActive: { type: Boolean, default: true },
+    isPermanent: { type: Boolean, default: false },
+    permissions: { type: Schema.Types.Mixed, default: null },
   },
   { timestamps: true }
 );
 
-export default mongoose.models.User || mongoose.model("User", UserSchema);
+if (mongoose.models.User) {
+  delete mongoose.models.User;
+}
+
+export default mongoose.model("User", UserSchema);

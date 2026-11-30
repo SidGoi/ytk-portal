@@ -13,6 +13,12 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
+  fetchFreshUploadSignature,
+  safeReadJson,
+  uploadMediaFile,
+  type UploadSignaturePayload,
+} from "@/lib/clientUpload";
+import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -30,13 +36,7 @@ interface LookupSevakItem {
   latestPhotoUrl: string;
 }
 
-interface UploadAuthPayload {
-  cloudName: string;
-  apiKey: string;
-  timestamp: number;
-  folder: string;
-  signature: string;
-}
+type UploadAuthPayload = UploadSignaturePayload;
 
 interface MatchedPhotoTask {
   file: File;
@@ -60,42 +60,6 @@ interface BulkUploadReport {
   }>;
   notDetected: UnmatchedFileItem[];
   failed: UnmatchedFileItem[];
-}
-
-async function compressForBulk(file: File): Promise<File> {
-  if (
-    !file.type.startsWith("image/") ||
-    file.type === "image/gif" ||
-    file.type === "image/svg+xml" ||
-    file.size <= 1.2 * 1024 * 1024
-  ) {
-    return file;
-  }
-  try {
-    const bitmap = await createImageBitmap(file);
-    const maxDim = 1400;
-    const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
-    const width = Math.max(1, Math.round(bitmap.width * scale));
-    const height = Math.max(1, Math.round(bitmap.height * scale));
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) {
-      bitmap.close();
-      return file;
-    }
-    ctx.drawImage(bitmap, 0, 0, width, height);
-    bitmap.close();
-    const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, "image/jpeg", 0.84)
-    );
-    if (!blob || blob.size >= file.size) return file;
-    const base = file.name.replace(/\.[^.]+$/, "");
-    return new File([blob], `${base}.jpg`, { type: "image/jpeg" });
-  } catch {
-    return file;
-  }
 }
 
 async function readEntryFiles(entry: FileSystemEntry): Promise<File[]> {
@@ -163,29 +127,42 @@ export function BulkPhotoUploadDialog({
 
   const [matched, setMatched] = useState<MatchedPhotoTask[]>([]);
   const [notDetected, setNotDetected] = useState<UnmatchedFileItem[]>([]);
+  const [indexError, setIndexError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [report, setReport] = useState<BulkUploadReport | null>(null);
 
   const loadDirectoryIndex = useCallback(async () => {
     setLoadingIndex(true);
+    setIndexError(null);
     try {
       const qs = batch ? `?batch=${encodeURIComponent(batch)}` : "";
-      const res = await fetch(`/api/sevaks/bulk-photos${qs}`);
-      if (!res.ok) {
-        toast.error("Could not load Sevak ID index.");
-        return;
-      }
-      const data = (await res.json()) as {
+      const res = await fetch(`/api/sevaks/bulk-photos${qs}`, {
+        cache: "no-store",
+      });
+      const { data, rawText } = await safeReadJson<{
         sevaks?: LookupSevakItem[];
         uploadAuth?: UploadAuthPayload | null;
-      };
+        error?: string;
+      }>(res);
+      if (!res.ok) {
+        const msg =
+          data?.error ||
+          (rawText ? rawText.slice(0, 140) : `HTTP ${res.status}`);
+        setIndexError(msg);
+        toast.error(`Could not load Sevak ID index: ${msg}`);
+        return;
+      }
       const map = new Map<string, LookupSevakItem>();
-      for (const s of data.sevaks || []) {
+      for (const s of data?.sevaks || []) {
         if (s.ytkId) map.set(s.ytkId.trim().toUpperCase(), s);
       }
       setSevaksMap(map);
-      setUploadAuth(data.uploadAuth || null);
+      setUploadAuth(data?.uploadAuth || null);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Network error";
+      setIndexError(msg);
+      toast.error(`Could not load Sevak ID index: ${msg}`);
     } finally {
       setLoadingIndex(false);
     }
@@ -261,40 +238,30 @@ export function BulkPhotoUploadDialog({
     if (filesInputRef.current) filesInputRef.current.value = "";
   };
 
-  const uploadSinglePhoto = async (file: File): Promise<string> => {
-    const prepared = await compressForBulk(file);
-
-    if (uploadAuth) {
-      try {
-        const fd = new FormData();
-        fd.append("file", prepared);
-        fd.append("api_key", String(uploadAuth.apiKey));
-        fd.append("timestamp", String(uploadAuth.timestamp));
-        fd.append("signature", String(uploadAuth.signature));
-        fd.append("folder", String(uploadAuth.folder));
-
-        const cloudRes = await fetch(
-          `https://api.cloudinary.com/v1_1/${uploadAuth.cloudName}/auto/upload`,
-          { method: "POST", body: fd }
-        );
-        const cloudData = (await cloudRes.json()) as { secure_url?: string };
-        if (cloudRes.ok && cloudData?.secure_url) {
-          return cloudData.secure_url;
-        }
-      } catch {
-        // Fallback to server upload proxy below
-      }
+  const fetchFreshUploadAuth = async (): Promise<{
+    authPayload: UploadAuthPayload | null;
+    errorMessage?: string;
+  }> => {
+    const res = await fetchFreshUploadSignature("ytk/bulk_photos");
+    if (res.authPayload) {
+      setUploadAuth(res.authPayload);
+      return res;
     }
+    return {
+      authPayload: uploadAuth,
+      errorMessage: res.errorMessage,
+    };
+  };
 
-    const proxyFd = new FormData();
-    proxyFd.append("file", prepared);
-    proxyFd.append("folder", "ytk/bulk_photos");
-    const res = await fetch("/api/upload", { method: "POST", body: proxyFd });
-    const data = (await res.json()) as { url?: string; error?: string };
-    if (!res.ok || !data?.url) {
-      throw new Error(data?.error || `Upload failed for ${file.name}`);
-    }
-    return data.url;
+  const uploadSinglePhoto = async (
+    file: File,
+    activeAuth: UploadAuthPayload | null
+  ): Promise<string> => {
+    return uploadMediaFile({
+      file,
+      folder: "ytk/bulk_photos",
+      cachedAuth: activeAuth,
+    });
   };
 
   const handleStartUpload = async () => {
@@ -308,51 +275,68 @@ export function BulkPhotoUploadDialog({
     }> = [];
     const failedItems: UnmatchedFileItem[] = [];
 
-    // Concurrent worker pool (4 parallel uploads) for fast batch throughput
-    const CONCURRENCY = 4;
-    let cursor = 0;
-
-    const runWorker = async () => {
-      while (cursor < matched.length) {
-        const idx = cursor++;
-        const task = matched[idx];
-        try {
-          const url = await uploadSinglePhoto(task.file);
-          uploadedItems.push({ task, url });
-        } catch (err: unknown) {
-          failedItems.push({
-            fileName: task.fileName,
-            reason: err instanceof Error ? err.message : "Upload failed",
-          });
-        } finally {
-          setProgress((prev) => ({ ...prev, done: prev.done + 1 }));
-        }
-      }
-    };
-
     try {
+      const { authPayload: activeAuth, errorMessage: authErr } =
+        await fetchFreshUploadAuth();
+
+      if (!activeAuth && authErr) {
+        toast.error(`Upload config error: ${authErr}`);
+        return;
+      }
+
+      // Direct Cloudinary allows 4 concurrent uploads; Vercel proxy uses 2 to avoid timeouts
+      const CONCURRENCY = activeAuth ? 4 : 2;
+      let cursor = 0;
+
+      const runWorker = async () => {
+        while (cursor < matched.length) {
+          const idx = cursor++;
+          const task = matched[idx];
+          try {
+            const url = await uploadSinglePhoto(task.file, activeAuth);
+            uploadedItems.push({ task, url });
+          } catch (err: unknown) {
+            failedItems.push({
+              fileName: task.fileName,
+              reason: err instanceof Error ? err.message : "Upload failed",
+            });
+          } finally {
+            setProgress((prev) => ({ ...prev, done: prev.done + 1 }));
+          }
+        }
+      };
+
       await Promise.all(
         Array.from({ length: Math.min(CONCURRENCY, matched.length) }, () =>
           runWorker()
         )
       );
 
+      // Save in chunks of 50 so huge batches never timeout or exceed request limits
       if (uploadedItems.length > 0) {
-        const saveRes = await fetch("/api/sevaks/bulk-photos", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            targetField,
-            updates: uploadedItems.map((u) => ({
-              sevakId: u.task.sevak._id,
-              url: u.url,
-            })),
-          }),
-        });
-        const saveData = (await saveRes.json()) as { error?: string };
-        if (!saveRes.ok) {
-          toast.error(saveData.error || "Failed to save uploaded photo URLs.");
-          return;
+        for (let i = 0; i < uploadedItems.length; i += 50) {
+          const chunk = uploadedItems.slice(i, i + 50);
+          const saveRes = await fetch("/api/sevaks/bulk-photos", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              targetField,
+              updates: chunk.map((u) => ({
+                sevakId: u.task.sevak._id,
+                url: u.url,
+              })),
+            }),
+          });
+          const { data: saveData, rawText } = await safeReadJson<{
+            error?: string;
+          }>(saveRes);
+          if (!saveRes.ok) {
+            const msg =
+              saveData?.error ||
+              (rawText ? rawText.slice(0, 140) : `HTTP ${saveRes.status}`);
+            toast.error(`Failed to save uploaded photo URLs: ${msg}`);
+            return;
+          }
         }
       }
 
@@ -376,6 +360,10 @@ export function BulkPhotoUploadDialog({
           `${finalReport.updated.length} Sevak photo(s) updated successfully!`
         );
         onUploaded();
+      } else if (finalReport.failed.length > 0) {
+        toast.error(
+          `Upload failed: ${finalReport.failed[0]?.reason || "Please check configuration."}`
+        );
       } else {
         toast.warning("No photos were updated.");
       }
@@ -424,11 +412,24 @@ export function BulkPhotoUploadDialog({
                 <span className="text-xs font-semibold text-slate-700 dark:text-zinc-200">
                   Update Target Photo Slot
                 </span>
-                <span className="text-[11px] text-slate-500 dark:text-zinc-400">
-                  {loadingIndex
-                    ? "Loading Sevak IDs..."
-                    : `${sevaksMap.size} Sevaks indexed ${batch ? `(Batch ${batch})` : "(All Batches)"}`}
-                </span>
+                <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-zinc-400">
+                  <span>
+                    {loadingIndex
+                      ? "Loading Sevak IDs..."
+                      : indexError
+                      ? "Index failed to load"
+                      : `${sevaksMap.size} Sevaks indexed ${batch ? `(Batch ${batch})` : "(All Batches)"}`}
+                  </span>
+                  {indexError && !loadingIndex && (
+                    <button
+                      type="button"
+                      onClick={() => void loadDirectoryIndex()}
+                      className="text-blue-600 font-semibold hover:underline cursor-pointer"
+                    >
+                      Retry
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="flex flex-wrap gap-2">
@@ -660,14 +661,16 @@ export function BulkPhotoUploadDialog({
                       <XCircle className="w-4 h-4" />
                       Failed Uploads ({report.failed.length})
                     </div>
-                    <div className="max-h-32 overflow-y-auto divide-y divide-rose-100 dark:divide-zinc-800 text-xs">
+                    <div className="max-h-36 overflow-y-auto divide-y divide-rose-100 dark:divide-zinc-800 text-xs">
                       {report.failed.map((item, idx) => (
                         <div
                           key={`${item.fileName}-${idx}`}
-                          className="px-3.5 py-2 flex items-center justify-between gap-2"
+                          className="px-3.5 py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1"
                         >
-                          <span className="font-mono truncate">{item.fileName}</span>
-                          <span className="text-[11px] text-rose-600 shrink-0">
+                          <span className="font-mono font-medium truncate">
+                            {item.fileName}
+                          </span>
+                          <span className="text-[11px] text-rose-600 dark:text-rose-400 break-words">
                             {item.reason}
                           </span>
                         </div>

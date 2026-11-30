@@ -30,6 +30,7 @@ export interface ExportableSevakRow {
   rollNumber?: number;
   rollNo?: number;
   status: string;
+  availabilityStatus?: string;
   personal?: {
     firstName?: string;
     middleName?: string;
@@ -121,6 +122,11 @@ const EXPORT_COLUMNS: ExportColumnDef[] = [
     id: "status",
     label: "Arrival Status",
     getValue: (s) => s.status || "",
+  },
+  {
+    id: "availabilityStatus",
+    label: "Availability Status",
+    getValue: (s) => s.availabilityStatus || "Available",
   },
   {
     id: "talimBatch",

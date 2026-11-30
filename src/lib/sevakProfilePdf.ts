@@ -2,14 +2,14 @@ import { jsPDF } from "jspdf";
 import type { FullSevakProfile } from "@/types/sevakProfile";
 import { sanitizeExportCell } from "@/lib/exportUtils";
 
-function safeVal(val: unknown, fallback = "—"): string {
+function safeVal(val: unknown): string {
   const s = sanitizeExportCell(val);
-  if (s === "" || s === null || s === undefined) return fallback;
-  return String(s);
+  if (s === "" || s === null || s === undefined) return "";
+  return String(s).trim();
 }
 
 function formatDateDisplay(val?: string | null): string {
-  if (!val) return "—";
+  if (!val) return "";
   const d = new Date(val);
   if (Number.isNaN(d.getTime())) return String(val);
   return d.toLocaleDateString("en-IN", {
@@ -74,7 +74,7 @@ export async function downloadSevakProfilePdf(sevak: FullSevakProfile): Promise<
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
-  const marginX = 12;
+  const marginX = 14;
   const usableW = pageWidth - marginX * 2;
   const bottomLimit = pageHeight - 14;
 
@@ -85,133 +85,140 @@ export async function downloadSevakProfilePdf(sevak: FullSevakProfile): Promise<
   const roll = sevak.rollNumber ?? sevak.rollNo ?? "—";
   const batch = sevak.talimBatch || "—";
   const ytkId = sevak.ytkId || "—";
+  const availability = sevak.availabilityStatus || "Available";
 
   const photoUrl = sevak.personal?.latestPhotoUrl || sevak.personal?.sevakPhotoUrl;
   const photoDataUrl = await loadImageDataUrl(photoUrl);
 
-  // Header Banner
-  doc.setFillColor(15, 23, 42);
-  doc.roundedRect(marginX, 10, usableW, 30, 2.5, 2.5, "F");
-
-  const textMaxW = photoDataUrl ? usableW - 32 : usableW - 8;
+  // Minimal Executive White Header
+  const textMaxW = photoDataUrl ? usableW - 28 : usableW;
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(8);
-  doc.setTextColor(148, 163, 184);
-  doc.text("YUVA TALIM KENDRA  ·  OFFICIAL SEVAK PROFILE DOSSIER", marginX + 5, 16.5);
+  doc.setFontSize(7.5);
+  doc.setTextColor(100, 116, 139);
+  doc.text("YUVA TALIM KENDRA  ·  SEVAK PROFILE", marginX, 13);
 
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(14);
-  doc.setTextColor(255, 255, 255);
+  doc.setFontSize(15);
+  doc.setTextColor(15, 23, 42);
   const nameLine = doc.splitTextToSize(fullName, textMaxW)[0] || fullName;
-  doc.text(nameLine, marginX + 5, 24);
+  doc.text(nameLine, marginX, 20);
 
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8.5);
-  doc.setTextColor(203, 213, 225);
+  doc.setTextColor(71, 85, 105);
   doc.text(
-    `YTK ID: ${ytkId}   |   Roll No: ${roll}   |   Batch: ${batch}   |   Status: ${sevak.status || "—"}`,
-    marginX + 5,
-    31.5
+    `${ytkId}   ·   Roll #${roll}   ·   Batch ${batch}   ·   ${sevak.status || "—"}   ·   ${availability}`,
+    marginX,
+    25.8
   );
 
-  doc.setFontSize(7.5);
-  doc.setTextColor(148, 163, 184);
   const mob = sevak.contact?.primary?.mobileNo
     ? `${sevak.contact.primary.countryCode || "+91"} ${sevak.contact.primary.mobileNo}`
-    : "—";
-  doc.text(
-    `Primary Mobile: ${mob}   |   Generated: ${new Date().toLocaleDateString("en-IN", {
+    : "";
+  const subMeta = [
+    ...(mob ? [`Mobile: ${mob}`] : []),
+    `Generated: ${new Date().toLocaleDateString("en-IN", {
       day: "2-digit",
       month: "short",
       year: "numeric",
     })}`,
-    marginX + 5,
-    36.8
-  );
+  ].join("   ·   ");
+  doc.setFontSize(8);
+  doc.setTextColor(100, 116, 139);
+  doc.text(subMeta, marginX, 30.8);
 
   if (photoDataUrl) {
-    const px = marginX + usableW - 26;
-    const py = 12.5;
-    doc.setFillColor(255, 255, 255);
-    doc.roundedRect(px - 0.8, py - 0.8, 23.6, 25.6, 1.5, 1.5, "F");
-    doc.addImage(photoDataUrl, "JPEG", px, py, 22, 24);
+    const px = marginX + usableW - 21;
+    const py = 11.5;
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.25);
+    doc.rect(px - 0.5, py - 0.5, 21, 21, "S");
+    doc.addImage(photoDataUrl, "JPEG", px, py, 20, 20);
   }
 
-  let curY = 45;
+  doc.setDrawColor(30, 41, 59);
+  doc.setLineWidth(0.45);
+  doc.line(marginX, 35.5, pageWidth - marginX, 35.5);
+
+  let curY = 41.5;
 
   const ensureSpace = (neededH: number) => {
     if (curY + neededH <= bottomLimit) return;
     doc.addPage();
-    doc.setFillColor(241, 245, 249);
-    doc.rect(marginX, 10, usableW, 7, "F");
     doc.setFont("helvetica", "bold");
     doc.setFontSize(8);
-    doc.setTextColor(51, 65, 85);
-    doc.text(`${fullName}  (${ytkId} · Roll #${roll} · Batch ${batch})`, marginX + 3, 14.8);
-    curY = 21;
+    doc.setTextColor(71, 85, 105);
+    doc.text(`${fullName}  (${ytkId} · Roll #${roll} · Batch ${batch})`, marginX, 13);
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.25);
+    doc.line(marginX, 15.5, pageWidth - marginX, 15.5);
+    curY = 20.5;
   };
 
   const drawSectionHeader = (title: string) => {
-    ensureSpace(14);
-    doc.setFillColor(241, 245, 249);
-    doc.setDrawColor(203, 213, 225);
-    doc.roundedRect(marginX, curY, usableW, 7, 1.2, 1.2, "FD");
+    ensureSpace(13);
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(9);
-    doc.setTextColor(15, 23, 42);
-    doc.text(title.toUpperCase(), marginX + 3, curY + 4.9);
-    curY += 9;
+    doc.setFontSize(8.5);
+    doc.setTextColor(30, 41, 59);
+    doc.text(title.toUpperCase(), marginX, curY + 3.5);
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.25);
+    doc.line(marginX, curY + 5, pageWidth - marginX, curY + 5);
+    curY += 8.2;
   };
 
-  const drawKeyValueGrid = (pairs: Array<[string, string]>) => {
-    const colW = (usableW - 4) / 2;
+  // Shows ONLY non-empty useful fields in a crisp 2-column grid
+  const drawKeyValueGrid = (rawPairs: Array<[string, string]>) => {
+    const pairs = rawPairs.filter(([, val]) => Boolean(val && val.trim()));
+    if (pairs.length === 0) return;
+
+    const colW = (usableW - 6) / 2;
     for (let i = 0; i < pairs.length; i += 2) {
       const left = pairs[i];
       const right = pairs[i + 1];
 
       doc.setFont("helvetica", "normal");
       doc.setFontSize(8);
-      const lValLines = doc.splitTextToSize(left[1] || "—", colW - 36) as string[];
+      const lValLines = doc.splitTextToSize(left[1], colW - 34) as string[];
       const rValLines = right
-        ? (doc.splitTextToSize(right[1] || "—", colW - 36) as string[])
+        ? (doc.splitTextToSize(right[1], colW - 34) as string[])
         : [];
       const maxLines = Math.max(1, lValLines.length, rValLines.length);
-      const rowH = Math.max(5.5, maxLines * 3.7 + 2);
+      const rowH = Math.max(5.2, maxLines * 3.6 + 1.8);
 
       ensureSpace(rowH + 1);
 
-      // Left cell
       doc.setFont("helvetica", "bold");
-      doc.setFontSize(7.5);
+      doc.setFontSize(7.4);
       doc.setTextColor(100, 116, 139);
-      doc.text(left[0], marginX + 2, curY + 3.8);
+      doc.text(left[0], marginX, curY + 3.5);
       doc.setFont("helvetica", "normal");
       doc.setFontSize(8);
       doc.setTextColor(15, 23, 42);
       lValLines.forEach((ln, idx) => {
-        doc.text(ln, marginX + 36, curY + 3.8 + idx * 3.7);
+        doc.text(ln, marginX + 34, curY + 3.5 + idx * 3.6);
       });
 
-      // Right cell
       if (right) {
-        const rx = marginX + colW + 4;
+        const rx = marginX + colW + 6;
         doc.setFont("helvetica", "bold");
-        doc.setFontSize(7.5);
+        doc.setFontSize(7.4);
         doc.setTextColor(100, 116, 139);
-        doc.text(right[0], rx + 2, curY + 3.8);
+        doc.text(right[0], rx, curY + 3.5);
         doc.setFont("helvetica", "normal");
         doc.setFontSize(8);
         doc.setTextColor(15, 23, 42);
         rValLines.forEach((ln, idx) => {
-          doc.text(ln, rx + 36, curY + 3.8 + idx * 3.7);
+          doc.text(ln, rx + 34, curY + 3.5 + idx * 3.6);
         });
       }
 
       doc.setDrawColor(241, 245, 249);
-      doc.line(marginX, curY + rowH, marginX + usableW, curY + rowH);
+      doc.setLineWidth(0.15);
+      doc.line(marginX, curY + rowH, pageWidth - marginX, curY + rowH);
       curY += rowH + 0.5;
     }
-    curY += 2.5;
+    curY += 3;
   };
 
   const drawSimpleTable = (
@@ -219,47 +226,40 @@ export async function downloadSevakProfilePdf(sevak: FullSevakProfile): Promise<
     rows: string[][],
     weights?: number[]
   ) => {
-    if (rows.length === 0) {
-      ensureSpace(7);
-      doc.setFont("helvetica", "italic");
-      doc.setFontSize(7.8);
-      doc.setTextColor(100, 116, 139);
-      doc.text("No records added.", marginX + 3, curY + 4);
-      curY += 7;
-      return;
-    }
+    if (rows.length === 0) return;
 
     const rawW = weights || headers.map(() => 1);
     const totalW = rawW.reduce((a, b) => a + b, 0) || 1;
     const colWidths = rawW.map((w) => (w / totalW) * usableW);
 
     const drawHeaderRow = () => {
-      ensureSpace(12);
-      doc.setFillColor(248, 250, 252);
-      doc.setDrawColor(203, 213, 225);
-      doc.rect(marginX, curY, usableW, 6.5, "FD");
+      ensureSpace(11);
+      doc.setDrawColor(148, 163, 184);
+      doc.setLineWidth(0.25);
+      doc.line(marginX, curY, pageWidth - marginX, curY);
+      doc.line(marginX, curY + 6, pageWidth - marginX, curY + 6);
       doc.setFont("helvetica", "bold");
       doc.setFontSize(7.3);
       doc.setTextColor(51, 65, 85);
       let cx = marginX;
       headers.forEach((h, idx) => {
-        const clipped = doc.splitTextToSize(h, Math.max(8, colWidths[idx] - 3))[0] || h;
-        doc.text(clipped, cx + 2, curY + 4.5);
+        const clipped = doc.splitTextToSize(h, Math.max(8, colWidths[idx] - 2))[0] || h;
+        doc.text(clipped, cx + 1, curY + 4.2);
         cx += colWidths[idx];
       });
-      curY += 6.5;
+      curY += 6;
     };
 
     drawHeaderRow();
 
-    rows.forEach((row, rIdx) => {
+    rows.forEach((row) => {
       doc.setFont("helvetica", "normal");
       doc.setFontSize(7.5);
       const wrapped = row.map((cell, idx) =>
-        doc.splitTextToSize(cell || "—", Math.max(8, colWidths[idx] - 3)) as string[]
+        doc.splitTextToSize(cell || "—", Math.max(8, colWidths[idx] - 2)) as string[]
       );
       const maxLines = Math.max(1, ...wrapped.map((w) => w.length));
-      const rowH = Math.max(5.5, maxLines * 3.4 + 2.2);
+      const rowH = Math.max(5.2, maxLines * 3.4 + 2);
 
       if (curY + rowH > bottomLimit) {
         ensureSpace(rowH + 8);
@@ -268,233 +268,237 @@ export async function downloadSevakProfilePdf(sevak: FullSevakProfile): Promise<
         doc.setFontSize(7.5);
       }
 
-      if (rIdx % 2 === 1) {
-        doc.setFillColor(249, 250, 251);
-        doc.rect(marginX, curY, usableW, rowH, "F");
-      }
-      doc.setDrawColor(226, 232, 240);
-      doc.rect(marginX, curY, usableW, rowH, "S");
+      doc.setDrawColor(232, 236, 241);
+      doc.setLineWidth(0.15);
+      doc.line(marginX, curY + rowH, pageWidth - marginX, curY + rowH);
 
       doc.setTextColor(15, 23, 42);
       let cx = marginX;
       wrapped.forEach((lines, idx) => {
         lines.forEach((ln, lIdx) => {
-          doc.text(ln, cx + 2, curY + 3.8 + lIdx * 3.4);
+          doc.text(ln, cx + 1, curY + 3.7 + lIdx * 3.4);
         });
-        if (idx > 0) doc.line(cx, curY, cx, curY + rowH);
         cx += colWidths[idx];
       });
       curY += rowH;
     });
 
-    curY += 3;
+    curY += 3.5;
   };
 
   const resolved = sevak.resolvedProfile || {};
   const p = sevak.personal || {};
   const curAddr = sevak.addresses?.current || {};
   const age = calculateAge(p.birthDate);
+  const dobDisplay = formatDateDisplay(p.birthDate);
 
   // 1. Personal & Identity
-  drawSectionHeader("1. Personal & Identity Details");
+  drawSectionHeader("Personal & Identity");
   drawKeyValueGrid([
     ["Full Name", fullName],
-    ["YTK ID / Roll No", `${ytkId} (Roll #${roll})`],
-    ["Talim Batch", batch],
-    ["Arrival Status", safeVal(sevak.status)],
-    ["Birth Date", `${formatDateDisplay(p.birthDate)}${age ? ` (${age})` : ""}`],
+    ["YTK ID / Roll", `${ytkId} (Roll #${roll})`],
+    ["Batch / Status", `${batch} · ${sevak.status || "—"}`],
+    ["Availability", availability],
+    ["Birth Date", dobDisplay ? `${dobDisplay}${age ? ` (${age})` : ""}` : ""],
     ["Gender", safeVal(p.gender)],
     ["Marital Status", safeVal(p.maritalStatus)],
     ["Blood Group", safeVal(resolved.bloodGroup || p.bloodGroup)],
     ["Caste", safeVal(resolved.caste || p.caste)],
     ["Category", safeVal(resolved.category || p.category)],
-    ["Height", p.height ? `${p.height} ft` : "—"],
+    ["Height", p.height ? `${p.height} ft` : ""],
     [
       "Goggles / Lens",
       p.hasGoggles
-        ? `Yes${p.lensNumber !== undefined && p.lensNumber !== "" ? ` (Lens: ${p.lensNumber})` : ""}`
-        : "No",
+        ? `Yes${p.lensNumber !== undefined && p.lensNumber !== "" ? ` (${p.lensNumber})` : ""}`
+        : "",
     ],
+    ["Preferred Lang.", safeVal(resolved.preferredLanguage || sevak.other?.preferredLanguage)],
   ]);
 
   // 2. Contact Details
-  drawSectionHeader("2. Contact & Communication");
   const c1 = sevak.contact?.primary;
   const c2 = sevak.contact?.secondary;
-  drawKeyValueGrid([
-    [
-      "Primary Mobile",
-      c1?.mobileNo ? `${c1.countryCode || "+91"} ${c1.mobileNo}` : "—",
-    ],
+  const contactPairs: Array<[string, string]> = [
+    ["Primary Mobile", c1?.mobileNo ? `${c1.countryCode || "+91"} ${c1.mobileNo}` : ""],
     ["Primary WhatsApp", safeVal(c1?.whatsapp)],
     ["Primary Email", safeVal(c1?.email)],
-    [
-      "Secondary Mobile",
-      c2?.mobileNo ? `${c2.countryCode || "+91"} ${c2.mobileNo}` : "—",
-    ],
+    ["Secondary Mobile", c2?.mobileNo ? `${c2.countryCode || "+91"} ${c2.mobileNo}` : ""],
     ["Secondary WhatsApp", safeVal(c2?.whatsapp)],
     ["Secondary Email", safeVal(c2?.email)],
-  ]);
+  ];
+  if (contactPairs.some(([, v]) => Boolean(v))) {
+    drawSectionHeader("Contact");
+    drawKeyValueGrid(contactPairs);
+  }
 
-  // 3. Address & Kshetra Details
-  drawSectionHeader("3. Address & Kshetra Details");
-  drawKeyValueGrid([
-    ["Address Line", safeVal(curAddr.address)],
+  // 3. Address & Kshetra
+  const addrPairs: Array<[string, string]> = [
+    ["Address", safeVal(curAddr.address)],
     ["City / Village", safeVal(resolved.cityVillage || curAddr.cityVillage)],
     ["City Area", safeVal(resolved.cityArea || curAddr.cityArea)],
     ["Taluka", safeVal(curAddr.taluka)],
     ["District", safeVal(curAddr.district)],
-    ["State / Country", `${safeVal(curAddr.state)}, ${safeVal(curAddr.country)}`],
+    ["State / Country", [safeVal(curAddr.state), safeVal(curAddr.country)].filter(Boolean).join(", ")],
     ["Pincode", safeVal(curAddr.pincode)],
     ["Current Kshetra", safeVal(resolved.currentKshetra || curAddr.kshetra)],
     ["Current Mandir", safeVal(curAddr.mandir)],
-    ["Current Nirdeshak", safeVal(curAddr.nirdeshak)],
-    ["Curr. Sant Nirdeshak", safeVal(curAddr.santNirdeshak)],
+    ["Curr. Nirdeshak", safeVal(curAddr.nirdeshak)],
+    ["Curr. Sant Nird.", safeVal(curAddr.santNirdeshak)],
     ["Talim Kshetra", safeVal(resolved.talimKshetra || sevak.addresses?.talimKshetra)],
     ["Talim Mandir", safeVal(sevak.addresses?.talimMandir)],
     ["Talim Nirdeshak", safeVal(sevak.addresses?.talimNirdeshak)],
     ["Submitted Kshetra", safeVal(resolved.submittedFromKshetra || sevak.addresses?.submittedFromKshetra)],
     ["Submitted Mandir", safeVal(sevak.addresses?.submittedMandir)],
-  ]);
+  ];
+  if (addrPairs.some(([, v]) => Boolean(v))) {
+    drawSectionHeader("Address & Kshetra");
+    drawKeyValueGrid(addrPairs);
+  }
 
   // 4. Referee & Inspiration
-  drawSectionHeader("4. Referee & Inspiration");
   const ib = sevak.inspiredBy;
   const bapaTypes = (ib?.bapa?.interactions || [])
     .map((x) => x.type || x.note || "")
     .filter(Boolean)
     .join(", ");
-  drawKeyValueGrid([
+  const refPairs: Array<[string, string]> = [
     ["Referee Name", safeVal(sevak.referee?.name)],
     ["Referee City", safeVal(sevak.referee?.cityVillage)],
     [
       "Referee Mobile",
-      sevak.referee?.mobileNo
-        ? `${sevak.referee.countryCode || "+91"} ${sevak.referee.mobileNo}`
-        : "—",
+      sevak.referee?.mobileNo ? `${sevak.referee.countryCode || "+91"} ${sevak.referee.mobileNo}` : "",
     ],
     [
-      "Inspired (YTK Sevak)",
+      "YTK Sevak",
       ib?.ytkSevak?.selected
         ? [ib.ytkSevak.name, ib.ytkSevak.ytkId, ib.ytkSevak.city].filter(Boolean).join(" · ") || "Yes"
-        : "No",
+        : "",
     ],
-    ["Inspired (Sant)", ib?.sant?.selected ? safeVal(ib.sant.santName, "Yes") : "No"],
-    ["Inspired (Bapa)", ib?.bapa?.selected ? bapaTypes || "Yes" : "No"],
-    ["Inspired (Other)", ib?.other?.selected ? safeVal(ib.other.note, "Yes") : "No"],
-  ]);
-
-  // 5. Education & Employment History
-  drawSectionHeader("5. Education & Employment History");
-  const eduRows = (sevak.educations || []).map((e) => [
-    safeVal(e.degree),
-    safeVal(e.specialization),
-    safeVal(e.passoutYear),
-    safeVal(e.remark),
-  ]);
-  drawSimpleTable(["Degree", "Specialization", "Passout Year", "Remark"], eduRows, [2.2, 2.4, 1.2, 2.2]);
-
-  const empList = resolved.employments || sevak.employments || [];
-  const empRows = empList.map((e) => [
-    safeVal(e.companyName),
-    safeVal(e.jobRole),
-    safeVal(e.specializationName || e.specialization),
-    `${safeVal(e.fromYear, "?")} – ${safeVal(e.toYear, "Present")}`,
-    safeVal(e.remark),
-  ]);
-  drawSimpleTable(["Company", "Job Role", "Specialization", "Period", "Remark"], empRows, [2, 1.8, 1.8, 1.3, 1.6]);
-
-  // 6. Family Members
-  drawSectionHeader("6. Family Members");
-  const famRows = (sevak.familyMembers || []).map((f) => [
-    safeVal(f.relationship),
-    safeVal(f.name),
-    safeVal(f.satsangStatus),
-    f.mobileNo ? `${f.countryCode || "+91"} ${f.mobileNo}` : "—",
-    safeVal(f.occupation),
-    safeVal(f.companyName || f.businessType || f.industryType || f.details),
-  ]);
-  drawSimpleTable(
-    ["Relationship", "Full Name", "Satsang", "Mobile", "Occupation", "Work / Details"],
-    famRows,
-    [1.3, 2, 1.2, 1.5, 1.2, 2]
-  );
-
-  // 7. Satsang & Seva Background
-  drawSectionHeader("7. Satsang & Seva Background");
-  const sat = sevak.satsang || {};
-  const chhatralayaList = (resolved.chhatralayas || sat.chhatralayas || [])
-    .map((c) => `${safeVal(c.resolvedName || c.name, "")} (${safeVal(c.from, "?")}–${safeVal(c.to, "?")})`)
-    .filter((x) => !x.startsWith(" ("))
-    .join(", ");
-  const vidyamandirList = (resolved.vidyamandirs || sat.vidyamandirs || [])
-    .map((v) => `${safeVal(v.resolvedName || v.name, "")} (${safeVal(v.from, "?")}–${safeVal(v.to, "?")})`)
-    .filter((x) => !x.startsWith(" ("))
-    .join(", ");
-  const swayam = Array.isArray(sat.swayamsevak) ? sat.swayamsevak.filter(Boolean).join(", ") : "";
-
-  drawKeyValueGrid([
-    ["BAPS ID", safeVal(sat.bapsId)],
-    ["Satsangi Since", safeVal(sat.satsangiSince)],
-    ["Chhatralaya Stay", chhatralayaList || (sat.hasChhatralaya ? "Yes" : "No")],
-    ["Vidyamandir Stay", vidyamandirList || (sat.hasVidyamandir ? "Yes" : "No")],
-    ["Swayamsevak Seva", swayam || "—"],
-  ]);
-
-  const rkList = (resolved.registeredKaryakar || sat.registeredKaryakar || []).map((rk) => [
-    safeVal(rk.activityName || rk.activity),
-    safeVal(rk.designationName || rk.designation),
-    safeVal(rk.details),
-  ]);
-  if (rkList.length > 0) {
-    drawSimpleTable(["Karyakar Activity", "Designation", "Details"], rkList, [2, 2, 3]);
+    ["Sant", ib?.sant?.selected ? safeVal(ib.sant.santName) || "Yes" : ""],
+    ["Bapa", ib?.bapa?.selected ? bapaTypes || "Yes" : ""],
+    ["Yuva Sabha", ib?.yuvaSabha?.selected ? safeVal(ib.yuvaSabha.note) || "Yes" : ""],
+    ["Other", ib?.other?.selected ? safeVal(ib.other.note) || "Yes" : ""],
+  ];
+  if (refPairs.some(([, v]) => Boolean(v))) {
+    drawSectionHeader("Referee & Inspiration");
+    drawKeyValueGrid(refPairs);
   }
 
-  const utsavList = (sat.utsavSeva || []).map((u) => [
-    safeVal(u.utsavName),
-    safeVal(u.department),
-    safeVal(u.roleType),
-    safeVal(u.santName),
-    safeVal(u.days),
+  // 5. Education & Employment History
+  const eduRows = (sevak.educations || [])
+    .filter((e) => e.degree || e.specialization || e.passoutYear)
+    .map((e) => [
+      safeVal(e.degree) || "—",
+      safeVal(e.specialization) || "—",
+      safeVal(e.passoutYear) || "—",
+      safeVal(e.remark) || "—",
+    ]);
+  const empList = (resolved.employments || sevak.employments || []).filter(
+    (e) => e.companyName || e.jobRole || e.specializationName || e.specialization
+  );
+  const empRows = empList.map((e) => [
+    safeVal(e.companyName) || "—",
+    safeVal(e.jobRole) || "—",
+    safeVal(e.specializationName || e.specialization) || "—",
+    safeVal(e.industryType) || "—",
+    `${safeVal(e.fromYear) || "?"} – ${safeVal(e.toYear) || "Present"}`,
   ]);
-  if (utsavList.length > 0) {
-    drawSimpleTable(["Utsav", "Department", "Role", "Sant Name", "Days"], utsavList, [2, 2, 1.5, 1.8, 0.8]);
+  if (eduRows.length > 0 || empRows.length > 0) {
+    drawSectionHeader("Education & Employment");
+    drawSimpleTable(["Degree", "Specialization", "Year", "Remark"], eduRows, [2.2, 2.4, 1.1, 2.2]);
+    drawSimpleTable(["Company", "Job Role", "Specialization", "Industry", "Period"], empRows, [2, 1.7, 1.7, 1.6, 1.2]);
+  }
+
+  // 6. Family Members
+  const famRows = (sevak.familyMembers || [])
+    .filter((f) => f.name || f.relationship)
+    .map((f) => [
+      safeVal(f.relationship) || "—",
+      safeVal(f.name) || "—",
+      safeVal(f.satsangStatus) || "—",
+      f.mobileNo ? `${f.countryCode || "+91"} ${f.mobileNo}` : "—",
+      safeVal(f.occupation) || "—",
+      safeVal(f.companyName || f.businessType || f.industryType || f.details) || "—",
+    ]);
+  if (famRows.length > 0) {
+    drawSectionHeader("Family Members");
+    drawSimpleTable(
+      ["Relationship", "Full Name", "Satsang", "Mobile", "Occupation", "Work / Details"],
+      famRows,
+      [1.3, 2, 1.1, 1.5, 1.2, 2]
+    );
+  }
+
+  // 7. Satsang & Seva Background
+  const sat = sevak.satsang || {};
+  const chhatralayaList = (resolved.chhatralayas || sat.chhatralayas || [])
+    .filter((c) => c.resolvedName || safeVal(c.name))
+    .map((c) => `${safeVal(c.resolvedName || c.name)} (${safeVal(c.from) || "?"}–${safeVal(c.to) || "?"})`)
+    .join(", ");
+  const vidyamandirList = (resolved.vidyamandirs || sat.vidyamandirs || [])
+    .filter((v) => v.resolvedName || safeVal(v.name))
+    .map((v) => `${safeVal(v.resolvedName || v.name)} (${safeVal(v.from) || "?"}–${safeVal(v.to) || "?"})`)
+    .join(", ");
+  const swayam = Array.isArray(sat.swayamsevak) ? sat.swayamsevak.filter(Boolean).join(", ") : "";
+  const rkList = (resolved.registeredKaryakar || sat.registeredKaryakar || [])
+    .filter((rk) => rk.activityName || safeVal(rk.activity) || rk.designationName)
+    .map((rk) => [
+      safeVal(rk.activityName || rk.activity) || "—",
+      safeVal(rk.designationName || rk.designation) || "—",
+      safeVal(rk.details) || "—",
+    ]);
+  const utsavList = (sat.utsavSeva || [])
+    .filter((u) => u.utsavName || u.department)
+    .map((u) => [
+      safeVal(u.utsavName) || "—",
+      safeVal(u.department) || "—",
+      safeVal(u.roleType) || "—",
+      safeVal(u.days) || "—",
+    ]);
+  const satPairs: Array<[string, string]> = [
+    ["BAPS ID", safeVal(sat.bapsId)],
+    ["Satsangi Since", safeVal(sat.satsangiSince)],
+    ["Chhatralaya", chhatralayaList],
+    ["Vidyamandir", vidyamandirList],
+    ["Swayamsevak", swayam],
+  ];
+  if (satPairs.some(([, v]) => Boolean(v)) || rkList.length > 0 || utsavList.length > 0) {
+    drawSectionHeader("Satsang & Seva");
+    drawKeyValueGrid(satPairs);
+    drawSimpleTable(["Karyakar Activity", "Designation", "Details"], rkList, [2, 2, 3]);
+    drawSimpleTable(["Utsav", "Department", "Role", "Days"], utsavList, [2.2, 2.2, 1.6, 1]);
   }
 
   // 8. Talents, Achievements & Languages
-  drawSectionHeader("8. Talents, Achievements & Languages");
-  drawKeyValueGrid([
-    ["Preferred Language", safeVal(resolved.preferredLanguage || sevak.other?.preferredLanguage)],
-    [
-      "Achievements",
-      (resolved.achievements || sevak.other?.achievements || [])
-        .map((a) =>
-          [a.categoryName || safeVal(a.category, ""), a.otherAchievement, a.remarks]
-            .filter(Boolean)
-            .join(" - ")
-        )
+  const achText = (resolved.achievements || sevak.other?.achievements || [])
+    .map((a) =>
+      [a.categoryName || safeVal(a.category), a.otherAchievement, a.remarks]
         .filter(Boolean)
-        .join(" | ") || "—",
-    ],
-  ]);
-
+        .join(" - ")
+    )
+    .filter(Boolean)
+    .join(" | ");
   const talentRows = (sevak.other?.talents || [])
     .filter((t) => t.talent || t.grade || t.detail)
-    .map((t) => [safeVal(t.talent), safeVal(t.grade), safeVal(t.experience), safeVal(t.detail)]);
-  if (talentRows.length > 0) {
-    drawSimpleTable(["Talent", "Grade", "Experience", "Detail"], talentRows, [2, 1.2, 1.4, 2.8]);
-  }
-
-  const langRows = (resolved.languageProficiency || sevak.other?.languageProficiency || [])
-    .filter((l) => l.languageName || l.language)
-    .map((l) => [
-      safeVal(l.languageName || l.language),
-      safeVal(l.listening),
-      safeVal(l.reading),
-      safeVal(l.speaking),
-      safeVal(l.writing),
+    .map((t) => [
+      safeVal(t.talent) || "—",
+      safeVal(t.grade) || "—",
+      safeVal(t.experience) || "—",
+      safeVal(t.detail) || "—",
     ]);
-  if (langRows.length > 0) {
+  const langRows = (resolved.languageProficiency || sevak.other?.languageProficiency || [])
+    .filter((l) => l.languageName || safeVal(l.language))
+    .map((l) => [
+      safeVal(l.languageName || l.language) || "—",
+      safeVal(l.listening) || "—",
+      safeVal(l.reading) || "—",
+      safeVal(l.speaking) || "—",
+      safeVal(l.writing) || "—",
+    ]);
+  if (achText || talentRows.length > 0 || langRows.length > 0) {
+    drawSectionHeader("Talents, Achievements & Languages");
+    if (achText) drawKeyValueGrid([["Achievements", achText]]);
+    drawSimpleTable(["Talent", "Grade", "Experience", "Detail"], talentRows, [2, 1.1, 1.4, 2.8]);
     drawSimpleTable(
       ["Language", "Listening", "Reading", "Speaking", "Writing"],
       langRows,
@@ -502,55 +506,50 @@ export async function downloadSevakProfilePdf(sevak: FullSevakProfile): Promise<
     );
   }
 
-  // 9. Portal Allocations & Exam Results
-  drawSectionHeader("9. Portal Allocations & Exam Summary");
+  // 9. Portal Allocations & Exams
   const room = sevak.allocations?.room;
   const seats = (sevak.allocations?.seats || [])
-    .map((s) => `${s.classroomName} · Seat ${s.seatId}`)
+    .map((s) => `${s.classroomName} (${s.seatId})`)
     .join(", ");
   const groups = (sevak.allocations?.groups || [])
     .map((g) => `${g.sessionName}: ${g.groupTitle}`)
     .join(", ");
-
-  drawKeyValueGrid([
-    [
-      "Room Allocation",
-      room
-        ? `Room ${room.roomNumber} (${room.floor || ""}${room.side ? `, ${room.side}` : ""}) · ${room.sleepingType}`
-        : "Not Allocated",
-    ],
-    ["Classroom Seat(s)", seats || "Not Assigned"],
-    ["Group Allocation(s)", groups || "Not Assigned"],
-  ]);
-
   const examRows = (sevak.examResults || []).map((ex) => [
-    safeVal(ex.examName),
-    formatDateDisplay(ex.examDate),
+    safeVal(ex.examName) || "—",
+    formatDateDisplay(ex.examDate) || "—",
     ex.status === "Absent" ? "Absent" : `${ex.marksObtained} / ${ex.maxMarks}`,
     `${ex.percentage}%`,
-    safeVal(ex.grade),
-    safeVal(ex.result),
+    safeVal(ex.grade) || "—",
+    safeVal(ex.result) || "—",
   ]);
-  if (examRows.length > 0) {
+  const portalPairs: Array<[string, string]> = [
+    [
+      "Room",
+      room
+        ? `Room ${room.roomNumber}${room.floor ? ` (${room.floor})` : ""} · ${room.sleepingType}`
+        : "",
+    ],
+    ["Classroom Seat(s)", seats],
+    ["Group(s)", groups],
+  ];
+  if (portalPairs.some(([, v]) => Boolean(v)) || examRows.length > 0) {
+    drawSectionHeader("Portal Allocations & Exam Results");
+    drawKeyValueGrid(portalPairs);
     drawSimpleTable(
-      ["Exam Name", "Date", "Marks", "Percentage", "Grade", "Result"],
+      ["Exam Name", "Date", "Marks", "%", "Grade", "Result"],
       examRows,
-      [2.5, 1.4, 1.3, 1.1, 0.9, 1.1]
+      [2.6, 1.4, 1.3, 1.0, 0.9, 1.1]
     );
   }
 
-  // Footers
+  // Minimal Page Footers
   const pageCount = doc.getNumberOfPages();
   for (let pNum = 1; pNum <= pageCount; pNum++) {
     doc.setPage(pNum);
     doc.setFont("helvetica", "normal");
-    doc.setFontSize(7.5);
-    doc.setTextColor(100, 116, 139);
-    doc.text(
-      `Yuva Talim Kendra Official Sevak Dossier · ${ytkId}`,
-      marginX,
-      pageHeight - 6
-    );
+    doc.setFontSize(7.2);
+    doc.setTextColor(148, 163, 184);
+    doc.text(`Yuva Talim Kendra · ${ytkId}`, marginX, pageHeight - 6);
     doc.text(`Page ${pNum} of ${pageCount}`, pageWidth - marginX, pageHeight - 6, {
       align: "right",
     });

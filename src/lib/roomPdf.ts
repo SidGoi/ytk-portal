@@ -208,22 +208,27 @@ export function downloadRoomListPdf(params: {
 
   const drawPageHeader = () => {
     doc.setFont("helvetica", "bold");
+    doc.setFontSize(7);
+    doc.setTextColor(100, 116, 139);
+    doc.text("YUVA TALIM KENDRA", marginX, topY);
+
+    doc.setFont("helvetica", "bold");
     doc.setFontSize(12);
-    doc.setTextColor(20, 20, 20);
-    doc.text(title || "Yuva Talim Kendra — Room List", marginX, topY + 4);
+    doc.setTextColor(15, 23, 42);
+    doc.text(title || "Room List", marginX, topY + 5);
 
     doc.setFont("helvetica", "normal");
-    doc.setFontSize(8);
-    doc.setTextColor(80, 80, 80);
+    doc.setFontSize(7.8);
+    doc.setTextColor(100, 116, 139);
     const meta = [
       `Batch: ${batchLabel}`,
       `Rooms: ${rooms.length}`,
       ...(includeSevaks ? [`Sevaks: ${totalSevaks}`] : []),
       ...(filterSummary ? [filterSummary] : []),
-    ].join("  |  ");
-    doc.text(fitText(doc, meta, usableW), marginX, topY + 9);
+    ].join("  ·  ");
+    doc.text(fitText(doc, meta, usableW), marginX, topY + 9.5);
 
-    return topY + 12;
+    return topY + 12.5;
   };
 
   const drawTableHeader = (y: number) => {

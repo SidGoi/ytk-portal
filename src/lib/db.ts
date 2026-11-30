@@ -23,8 +23,8 @@ if (!cached) {
 const CONNECT_OPTIONS: mongoose.ConnectOptions = {
   bufferCommands: false,
   maxPoolSize: 10,
-  serverSelectionTimeoutMS: 12000,
-  connectTimeoutMS: 12000,
+  serverSelectionTimeoutMS: 6000,
+  connectTimeoutMS: 6000,
   socketTimeoutMS: 45000,
   family: 4,
 };

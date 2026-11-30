@@ -1,8 +1,7 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { signIn } from "next-auth/react";
-import { useRouter } from "next/navigation";
 import { UserCheck, Loader2, Eye, EyeOff, AlertCircle, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,17 +10,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Alert, AlertDescription } from "@/components/ui/alert";
 
 export default function LoginPage() {
-  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-
-  // Prefetch dashboard bundle for instant post-login transition
-  useEffect(() => {
-    router.prefetch("/");
-  }, [router]);
 
   const handleLogin = async () => {
     if (loading) return;
@@ -49,8 +42,7 @@ export default function LoginPage() {
       }
 
       sessionStorage.setItem("ytk_login_welcome", "1");
-      router.replace("/");
-      router.refresh();
+      window.location.replace("/");
     } catch {
       setError("Unable to reach the server. Please check your internet connection.");
       setLoading(false);

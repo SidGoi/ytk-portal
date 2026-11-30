@@ -1,6 +1,7 @@
 export interface ResolvedEmployment {
   companyName?: string;
   jobRole?: string;
+  industryType?: string;
   fromYear?: string | number;
   toYear?: string | number;
   specialization?: unknown;
@@ -84,6 +85,7 @@ export interface FullSevakProfile {
   rollNumber?: number;
   rollNo?: number;
   status?: string;
+  availabilityStatus?: "Available" | "Sick" | "Unavailable" | string;
   createdAt?: string;
   updatedAt?: string;
   personal?: {
@@ -149,6 +151,10 @@ export interface FullSevakProfile {
     bapa?: {
       selected?: boolean;
       interactions?: Array<{ type?: string; note?: string; fileUrl?: string }>;
+    };
+    yuvaSabha?: {
+      selected?: boolean;
+      note?: string;
     };
     other?: {
       selected?: boolean;

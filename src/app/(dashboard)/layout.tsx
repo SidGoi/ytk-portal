@@ -17,15 +17,18 @@ async function DashboardShell({ children }: { children: React.ReactNode }) {
   const [session, batchesList] = await Promise.all([
     auth(),
     connectDB().then(async () => {
-      await ensureBatchesSyncedToMasters();
       const store = await BatchStore.findOne({ key: "YTK_BATCHES" })
         .select("items")
         .lean<{ items?: Array<{ code: string; year: number; term: "F" | "S" }> } | null>();
       if (store?.items?.length) return store.items;
+      await ensureBatchesSyncedToMasters();
       return syncMastersToBatchStore();
     }),
   ]);
-  const role = (session?.user as { role?: string } | undefined)?.role;
+  const sessionUser = session?.user as
+    | { role?: string; isPermanent?: boolean; permissions?: unknown }
+    | undefined;
+  const role = sessionUser?.role;
   const savedBatchCode = cookieStore.get("ytk_active_batch")?.value || "";
 
   const initialBatches = sortBatchesLatestFirst(batchesList || []).map((b) => ({
@@ -49,6 +52,8 @@ async function DashboardShell({ children }: { children: React.ReactNode }) {
     >
       <DashboardFrame
         role={role}
+        isPermanent={sessionUser?.isPermanent}
+        permissions={sessionUser?.permissions}
         userName={session?.user?.name}
         batchSelector={<BatchSelector />}
       >

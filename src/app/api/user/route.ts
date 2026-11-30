@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
+import mongoose from "mongoose";
 import { connectDB } from "@/lib/db";
 import { auth } from "@/lib/auth";
 import {
@@ -7,32 +8,78 @@ import {
   formatFieldChangesSummary,
   recordAuditLog,
 } from "@/lib/auditLogger";
+import {
+  hasModulePermission,
+  isProtectedPermanentUser,
+  resolveEffectivePermissions,
+  sanitizePermissions,
+} from "@/lib/permissions";
 import User from "@/models/User";
 
 const ALLOWED_ROLES = new Set(["SUPER_ADMIN", "ADMIN", "OPERATOR"]);
 
-function getSessionUser(session: unknown): { id?: string; role?: string } {
+function getSessionUser(session: unknown): {
+  id?: string;
+  role?: string;
+  isPermanent?: boolean;
+  permissions?: unknown;
+} {
   if (!session || typeof session !== "object") return {};
-  const user = (session as { user?: { id?: string; role?: string } }).user;
+  const user = (
+    session as {
+      user?: {
+        id?: string;
+        role?: string;
+        isPermanent?: boolean;
+        permissions?: unknown;
+      };
+    }
+  ).user;
   return user || {};
+}
+
+function serializeUserRow(u: Record<string, unknown>) {
+  const permanent = isProtectedPermanentUser(u, process.env.MASTER_ADMIN_EMAIL);
+  return {
+    _id: String(u._id),
+    name: String(u.name || ""),
+    email: String(u.email || ""),
+    role: String(u.role || "ADMIN"),
+    isActive: u.isActive !== false,
+    isPermanent: permanent,
+    permissions: resolveEffectivePermissions(
+      String(u.role || "ADMIN"),
+      u.permissions,
+      permanent
+    ),
+    createdAt: u.createdAt,
+  };
 }
 
 export async function GET() {
   const session = await auth();
   const me = getSessionUser(session);
-  if (me.role !== "SUPER_ADMIN") {
+  if (!hasModulePermission(me, "users", "view")) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
   await connectDB();
-  const users = await User.find().select("-passwordHash").sort({ createdAt: -1 }).lean();
-  return NextResponse.json(users);
+  const users = await User.find()
+    .select("-passwordHash")
+    .sort({ createdAt: -1 })
+    .lean<Array<Record<string, unknown>>>();
+
+  // Keep permanent Super Admin pinned first cleanly
+  const serialized = users
+    .map(serializeUserRow)
+    .sort((a, b) => Number(b.isPermanent) - Number(a.isPermanent));
+  return NextResponse.json(serialized);
 }
 
 export async function POST(req: Request) {
   try {
     const session = await auth();
     const me = getSessionUser(session);
-    if (me.role !== "SUPER_ADMIN") {
+    if (!hasModulePermission(me, "users", "edit")) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
@@ -41,7 +88,7 @@ export async function POST(req: Request) {
     const name = String(body.name || "").trim();
     const email = String(body.email || "").trim().toLowerCase();
     const password = String(body.password || "");
-    const role = String(body.role || "ADMIN").trim().toUpperCase();
+    const rawRole = String(body.role || "ADMIN").trim().toUpperCase();
 
     if (!name || name.length < 2) {
       return NextResponse.json({ error: "Name must be at least 2 characters." }, { status: 400 });
@@ -55,17 +102,28 @@ export async function POST(req: Request) {
         { status: 400 }
       );
     }
-    if (!ALLOWED_ROLES.has(role)) {
+    if (!ALLOWED_ROLES.has(rawRole)) {
       return NextResponse.json({ error: "Invalid role." }, { status: 400 });
     }
+    const role = rawRole as "SUPER_ADMIN" | "ADMIN" | "OPERATOR";
 
     const exists = await User.findOne({ email }).lean();
     if (exists) {
       return NextResponse.json({ error: "Email address is already registered." }, { status: 400 });
     }
 
-    const passwordHash = await bcrypt.hash(password, 12);
-    const created = await User.create({ name, email, passwordHash, role, isActive: true });
+    const passwordHash = await bcrypt.hash(password, 10);
+    const permissions = sanitizePermissions(role, body.permissions);
+
+    const created = await User.create({
+      name,
+      email,
+      passwordHash,
+      role,
+      isActive: body.isActive !== false,
+      isPermanent: false,
+      permissions,
+    });
     await recordAuditLog({
       session,
       req,
@@ -77,16 +135,7 @@ export async function POST(req: Request) {
       severity: "WARNING",
       metadata: { role: created.role },
     });
-    return NextResponse.json(
-      {
-        _id: created._id,
-        name: created.name,
-        email: created.email,
-        role: created.role,
-        isActive: created.isActive,
-      },
-      { status: 201 }
-    );
+    return NextResponse.json(serializeUserRow(created.toObject()), { status: 201 });
   } catch (err: unknown) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Failed to create user." },
@@ -99,16 +148,42 @@ export async function PATCH(req: Request) {
   try {
     const session = await auth();
     const me = getSessionUser(session);
-    if (me.role !== "SUPER_ADMIN") {
+    if (!hasModulePermission(me, "users", "edit")) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
     await connectDB();
     const body = (await req.json()) as Record<string, unknown>;
     const id = String(body.id || "").trim();
-    if (!id) return NextResponse.json({ error: "User ID is required." }, { status: 400 });
+    if (!id || !mongoose.Types.ObjectId.isValid(id)) {
+      return NextResponse.json({ error: "Valid User ID is required." }, { status: 400 });
+    }
 
-    if (me.id && me.id === id) {
+    const existing = await User.findById(id)
+      .select("-passwordHash")
+      .lean<Record<string, unknown> | null>();
+    if (!existing) {
+      return NextResponse.json({ error: "User not found." }, { status: 404 });
+    }
+
+    const targetIsPermanent = isProtectedPermanentUser(
+      existing,
+      process.env.MASTER_ADMIN_EMAIL
+    );
+    if (targetIsPermanent) {
+      if (
+        body.isActive === false ||
+        (body.role !== undefined && String(body.role).toUpperCase() !== "SUPER_ADMIN") ||
+        body.permissions !== undefined
+      ) {
+        return NextResponse.json(
+          { error: "YTK Master Super Admin is a permanent protected account." },
+          { status: 403 }
+        );
+      }
+    }
+
+    if (me.id && me.id === id && (body.role !== undefined || body.isActive !== undefined)) {
       return NextResponse.json(
         { error: "You cannot modify your own role or active status here." },
         { status: 400 }
@@ -116,39 +191,75 @@ export async function PATCH(req: Request) {
     }
 
     const update: Record<string, unknown> = {};
+    if (body.name !== undefined) {
+      const nextName = String(body.name).trim();
+      if (nextName.length < 2) {
+        return NextResponse.json({ error: "Name must be at least 2 characters." }, { status: 400 });
+      }
+      update.name = nextName;
+    }
+    if (body.email !== undefined) {
+      const nextEmail = String(body.email).trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail)) {
+        return NextResponse.json({ error: "Valid email address is required." }, { status: 400 });
+      }
+      if (nextEmail !== String(existing.email || "").toLowerCase()) {
+        const dup = await User.findOne({ email: nextEmail, _id: { $ne: id } }).lean();
+        if (dup) {
+          return NextResponse.json({ error: "Email address is already in use." }, { status: 400 });
+        }
+        update.email = nextEmail;
+      }
+    }
+    if (typeof body.password === "string" && body.password.length > 0) {
+      if (body.password.length < 8) {
+        return NextResponse.json(
+          { error: "New password must be at least 8 characters." },
+          { status: 400 }
+        );
+      }
+      update.passwordHash = await bcrypt.hash(body.password, 10);
+    }
+
+    const effectiveNextRole =
+      body.role !== undefined
+        ? String(body.role).trim().toUpperCase()
+        : String(existing.role || "ADMIN");
     if (body.role !== undefined) {
-      const role = String(body.role).trim().toUpperCase();
-      if (!ALLOWED_ROLES.has(role)) {
+      if (!ALLOWED_ROLES.has(effectiveNextRole)) {
         return NextResponse.json({ error: "Invalid role." }, { status: 400 });
       }
-      update.role = role;
+      update.role = effectiveNextRole;
     }
     if (body.isActive !== undefined) {
       update.isActive = Boolean(body.isActive);
     }
+    if (body.permissions !== undefined && !targetIsPermanent) {
+      update.permissions = sanitizePermissions(effectiveNextRole, body.permissions);
+    }
 
-    const existing = await User.findById(id).select("-passwordHash").lean<Record<string, unknown> | null>();
-    if (!existing) return NextResponse.json({ error: "User not found." }, { status: 404 });
-
-    const changes = computeFieldChanges(existing, update);
+    const changes = computeFieldChanges(existing, {
+      ...update,
+      ...(update.passwordHash ? { passwordHash: "[UPDATED]" } : {}),
+    });
     const updated = await User.findByIdAndUpdate(id, { $set: update }, { new: true })
       .select("-passwordHash")
-      .lean();
+      .lean<Record<string, unknown> | null>();
     if (!updated) return NextResponse.json({ error: "User not found." }, { status: 404 });
-    const uRec = updated as unknown as { _id: unknown; name?: string; email?: string; role?: string; isActive?: boolean };
+
     const diffSummary = formatFieldChangesSummary(changes);
     await recordAuditLog({
       session,
       req,
       action: "UPDATE",
       module: "USERS",
-      targetId: String(uRec._id),
-      targetLabel: String(uRec.email || id),
-      description: `Updated user ${uRec.email || id}${diffSummary ? ` · ${diffSummary}` : ""}`,
+      targetId: String(updated._id),
+      targetLabel: String(updated.email || id),
+      description: `Updated user ${updated.email || id}${diffSummary ? ` · ${diffSummary}` : ""}`,
       severity: "WARNING",
-      metadata: { changes, ...update },
+      metadata: { changes },
     });
-    return NextResponse.json(updated);
+    return NextResponse.json(serializeUserRow(updated));
   } catch (err: unknown) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Failed to update user." },
@@ -161,14 +272,16 @@ export async function DELETE(req: Request) {
   try {
     const session = await auth();
     const me = getSessionUser(session);
-    if (me.role !== "SUPER_ADMIN") {
+    if (!hasModulePermission(me, "users", "delete")) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
     await connectDB();
     const { searchParams } = new URL(req.url);
     const id = String(searchParams.get("id") || "").trim();
-    if (!id) return NextResponse.json({ error: "User ID is required." }, { status: 400 });
+    if (!id || !mongoose.Types.ObjectId.isValid(id)) {
+      return NextResponse.json({ error: "Valid User ID is required." }, { status: 400 });
+    }
 
     if (me.id && me.id === id) {
       return NextResponse.json(
@@ -177,24 +290,31 @@ export async function DELETE(req: Request) {
       );
     }
 
-    const deleted = await User.findByIdAndDelete(id).lean<{
-      _id: unknown;
-      name?: string;
-      email?: string;
-      role?: string;
-    } | null>();
-    if (deleted) {
-      await recordAuditLog({
-        session,
-        req,
-        action: "DELETE",
-        module: "USERS",
-        targetId: String(deleted._id),
-        targetLabel: deleted.email || id,
-        description: `Deleted portal user ${deleted.name || ""} (${deleted.email || id}, role ${deleted.role || "unknown"})`,
-        severity: "CRITICAL",
-      });
+    const target = await User.findById(id)
+      .select("name email role isPermanent")
+      .lean<Record<string, unknown> | null>();
+    if (!target) {
+      return NextResponse.json({ error: "User not found." }, { status: 404 });
     }
+
+    if (isProtectedPermanentUser(target, process.env.MASTER_ADMIN_EMAIL)) {
+      return NextResponse.json(
+        { error: "YTK Master Super Admin is a permanent account and cannot be deleted." },
+        { status: 403 }
+      );
+    }
+
+    await User.findByIdAndDelete(id);
+    await recordAuditLog({
+      session,
+      req,
+      action: "DELETE",
+      module: "USERS",
+      targetId: String(target._id),
+      targetLabel: String(target.email || id),
+      description: `Deleted portal user ${target.name || ""} (${target.email || id}, role ${target.role || "unknown"})`,
+      severity: "CRITICAL",
+    });
     return NextResponse.json({ success: true });
   } catch (err: unknown) {
     return NextResponse.json(

@@ -8,6 +8,7 @@ import { SmartDropdown } from "@/components/ui/SmartDropdown";
 import { GujaratiInput } from "@/components/ui/GujaratiInput";
 import { FileUploader } from "@/components/ui/FileUploader";
 import { PhoneInput, COUNTRY_RULES } from "@/components/ui/PhoneInput";
+import { uploadMediaFile } from "@/lib/clientUpload";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -183,6 +184,71 @@ const DEFAULT_RELATIONSHIPS = [
   "Aunt",
   "Cousin",
 ];
+
+const DEFAULT_JOB_ROLES = [
+  "Software Engineer",
+  "Full Stack Developer",
+  "Data Analyst",
+  "Accountant",
+  "Chartered Accountant",
+  "Project Manager",
+  "Mechanical Engineer",
+  "Civil Engineer",
+  "Electrical Engineer",
+  "Teacher / Professor",
+  "Doctor / Medical Officer",
+  "Pharmacist",
+  "Business Owner / Entrepreneur",
+  "Sales & Marketing Executive",
+  "Operations Manager",
+  "HR Executive",
+  "Graphic Designer",
+  "Technician",
+  "Supervisor",
+];
+
+const DEFAULT_EMPLOYMENT_SPECIALIZATIONS = [
+  "Software & IT",
+  "Web & Mobile Development",
+  "Cloud & DevOps",
+  "Data Science & AI",
+  "Accounting & Taxation",
+  "Banking & Finance",
+  "Sales & Business Development",
+  "Digital Marketing",
+  "Human Resources",
+  "Operations & Supply Chain",
+  "Manufacturing & Production",
+  "Civil & Structural Design",
+  "Electrical & Automation",
+  "Mechanical Design",
+  "Healthcare & Clinical",
+  "Education & Training",
+  "Administration & Management",
+];
+
+const DEFAULT_INDUSTRY_TYPES = [
+  "Information Technology & Software",
+  "Manufacturing & Industrial",
+  "Banking, Finance & Insurance",
+  "Healthcare & Pharmaceuticals",
+  "Education & EdTech",
+  "Construction & Real Estate",
+  "Textile & Apparel",
+  "Gems & Jewellery",
+  "Agriculture & Agro-Processing",
+  "Retail & E-Commerce",
+  "Logistics & Transportation",
+  "Chemicals & Petrochemicals",
+  "Automobiles & Engineering",
+  "Media & Design",
+  "Hospitality & Food Services",
+  "Energy & Power",
+  "Government & Public Sector",
+  "Self-Employed / Trade",
+];
+
+const TALENT_GRADE_OPTIONS = ["A", "A+", "B", "B+", "C", "C+"];
 
 const sanitizeName = (val: string) => val.replace(/[0-9]/g, "");
 
@@ -525,6 +591,7 @@ function SearchableOptionSelect({
   allowCustom = true,
   masterCategory,
   masterOptions,
+  masterParentId,
   onMasterAdded,
   allowMasterCreate = true,
   onChange,
@@ -538,6 +605,7 @@ function SearchableOptionSelect({
   allowCustom?: boolean;
   masterCategory?: string;
   masterOptions?: { _id: string; name: string }[];
+  masterParentId?: string | null;
   onMasterAdded?: (item: { _id: string; name: string }) => void;
   allowMasterCreate?: boolean;
   onChange: (val: string) => void;
@@ -617,7 +685,10 @@ function SearchableOptionSelect({
       const res = await fetch(`/api/masters/${masterCategory}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: clean }),
+        body: JSON.stringify({
+          name: clean,
+          ...(masterParentId ? { parentId: masterParentId } : {}),
+        }),
       });
       const created = await res.json();
       if (res.ok && created?._id) {
@@ -783,6 +854,7 @@ const emptyEducation = () => ({
 const emptyEmployment = () => ({
   companyName: "",
   jobRole: "",
+  industryType: "",
   fromYear: "",
   toYear: "",
   specialization: "",
@@ -827,6 +899,7 @@ const createInitialFormState = (defaultBatch = "") => ({
   talimBatch: defaultBatch,
   rollNumber: "",
   status: "Arrived",
+  availabilityStatus: "Available",
   personal: {
     firstName: "",
     middleName: "",
@@ -880,6 +953,7 @@ const createInitialFormState = (defaultBatch = "") => ({
     },
     sant: { selected: false, santName: "" },
     bapa: { selected: false, interactions: [] },
+    yuvaSabha: { selected: false, note: "" },
     other: { selected: false, note: "" },
   },
   educations: [emptyEducation()],
@@ -934,6 +1008,7 @@ const normalizeFormData = (raw: any, defaultBatch = "") => {
         ? String(raw.rollNo)
         : "",
     status: raw.status || "Arrived",
+    availabilityStatus: raw.availabilityStatus || "Available",
     personal: {
       ...base.personal,
       ...raw.personal,
@@ -1018,6 +1093,10 @@ const normalizeFormData = (raw: any, defaultBatch = "") => {
             }))
           : [],
       },
+      yuvaSabha: {
+        selected: Boolean(raw.inspiredBy?.yuvaSabha?.selected),
+        note: raw.inspiredBy?.yuvaSabha?.note || "",
+      },
       other: {
         selected: Boolean(raw.inspiredBy?.other?.selected),
         note: raw.inspiredBy?.other?.note || "",
@@ -1035,6 +1114,7 @@ const normalizeFormData = (raw: any, defaultBatch = "") => {
       ? raw.employments.map((e: any) => ({
           companyName: e.companyName || "",
           jobRole: e.jobRole || "",
+          industryType: e.industryType || "",
           fromYear: e.fromYear ? String(e.fromYear) : "",
           toYear: e.toYear ? String(e.toYear) : "",
           specialization: toIdString(e.specialization),
@@ -1233,12 +1313,19 @@ export function SevakRegistrationForm({
   const [areasLoading, setAreasLoading] = useState(false);
   const [pincodeLoading, setPincodeLoading] = useState(false);
 
-  // API-fetched Degrees & Specializations (keyed by degree name to avoid index shift bugs)
+  // API-fetched Degrees, Specializations, Job Roles & Industry Types
   const [apiDegrees, setApiDegrees] = useState<string[]>(DEFAULT_DEGREES);
   const [degreesLoading, setDegreesLoading] = useState(false);
   const [apiSpecializations, setApiSpecializations] = useState<
     Record<string, string[]>
   >({});
+  const [apiJobRoles, setApiJobRoles] = useState<string[]>(DEFAULT_JOB_ROLES);
+  const [apiEmploymentSpecs, setApiEmploymentSpecs] = useState<string[]>(
+    DEFAULT_EMPLOYMENT_SPECIALIZATIONS
+  );
+  const [apiIndustryTypes, setApiIndustryTypes] = useState<string[]>(
+    DEFAULT_INDUSTRY_TYPES
+  );
 
   // Master data cache
   const [masters, setMasters] = useState<Record<string, any[]>>(
@@ -1313,28 +1400,57 @@ export function SevakRegistrationForm({
     }
   }, [batches, selectedBatch, isEditMode, lockedBatch]);
 
-  // Fetch Degrees from Free Open API (Datamuse Academic/Degree Topics) merged with Indian Degrees
+  // Fetch Degrees & Career Options from Open API merged with Indian defaults
   useEffect(() => {
     setDegreesLoading(true);
-    fetch("https://api.datamuse.com/words?ml=bachelor+master+degree+diploma&topics=education,university&max=60")
-      .then((r) => r.json())
-      .then((words) => {
-        if (Array.isArray(words)) {
-          const fetched = words
-            .map((w: any) =>
-              String(w.word || "")
-                .split(" ")
-                .map((p) => (p ? p[0].toUpperCase() + p.slice(1) : ""))
-                .join(" ")
-            )
-            .filter((w) => w.length > 2);
-          setApiDegrees(
-            Array.from(new Set([...DEFAULT_DEGREES, ...fetched]))
-          );
-        }
-      })
-      .catch(() => {})
-      .finally(() => setDegreesLoading(false));
+    const titleCaseWords = (words: any[]) =>
+      words
+        .map((w: any) =>
+          String(w.word || "")
+            .split(" ")
+            .map((p) => (p ? p[0].toUpperCase() + p.slice(1) : ""))
+            .join(" ")
+        )
+        .filter((w) => w.length > 2);
+
+    Promise.all([
+      fetch("https://api.datamuse.com/words?ml=bachelor+master+degree+diploma&topics=education,university&max=60")
+        .then((r) => r.json())
+        .then((words) => {
+          if (Array.isArray(words)) {
+            setApiDegrees(Array.from(new Set([...DEFAULT_DEGREES, ...titleCaseWords(words)])));
+          }
+        })
+        .catch(() => {}),
+      fetch("https://api.datamuse.com/words?ml=engineer+manager+developer+accountant+consultant&topics=business,work&max=45")
+        .then((r) => r.json())
+        .then((words) => {
+          if (Array.isArray(words)) {
+            setApiJobRoles(Array.from(new Set([...DEFAULT_JOB_ROLES, ...titleCaseWords(words)])));
+          }
+        })
+        .catch(() => {}),
+      fetch("https://api.datamuse.com/words?ml=software+finance+marketing+engineering+management&topics=business,technology&max=45")
+        .then((r) => r.json())
+        .then((words) => {
+          if (Array.isArray(words)) {
+            setApiEmploymentSpecs(
+              Array.from(new Set([...DEFAULT_EMPLOYMENT_SPECIALIZATIONS, ...titleCaseWords(words)]))
+            );
+          }
+        })
+        .catch(() => {}),
+      fetch("https://api.datamuse.com/words?ml=manufacturing+healthcare+finance+software+retail+construction&topics=industry,business&max=45")
+        .then((r) => r.json())
+        .then((words) => {
+          if (Array.isArray(words)) {
+            setApiIndustryTypes(
+              Array.from(new Set([...DEFAULT_INDUSTRY_TYPES, ...titleCaseWords(words)]))
+            );
+          }
+        })
+        .catch(() => {}),
+    ]).finally(() => setDegreesLoading(false));
   }, []);
 
   // Load Countries, Indian States & default Gujarat ("GJ") Cities via /api/locations
@@ -1452,7 +1568,7 @@ export function SevakRegistrationForm({
     hydrateLocations();
   }, [isEditMode, initialData, apiCountries]);
 
-  // Load initial master lists (skip API calls when preloadedMasters are provided in public mode)
+  // Load initial master lists in ONE single batch request (skip when preloadedMasters are provided in public mode)
   useEffect(() => {
     if (preloadedMasters) return;
     const categories = [
@@ -1470,6 +1586,9 @@ export function SevakRegistrationForm({
       "CITY_VILLAGE",
       "CITY_AREA",
       "KSHETRA",
+      "MANDIR",
+      "SANT_NIRDESHAK",
+      "NIRDESHAK",
       "DEGREE",
       "SPECIALIZATION",
       "EMPLOYMENT_SPECIALIZATION",
@@ -1477,21 +1596,26 @@ export function SevakRegistrationForm({
       "INDUSTRY_TYPE",
       "BUSINESS_TYPE",
       "TALENT",
-      "TALENT_GRADE",
       "ACHIEVEMENT",
       "CHHATRALAYA",
       "VIDYAMANDIR",
       "SATSANG_STATUS",
+      "INSPIRED_BY_TYPE",
       "KARYAKAR_ACTIVITY",
       "DESIGNATION",
+      "UTSAV",
+      "SEVA_DEPARTMENT",
     ];
-    Promise.all(
-      categories.map((cat) =>
-        fetch(`/api/masters/${cat}`)
-          .then((r) => r.json())
-          .then((data) => [cat, Array.isArray(data) ? data : []])
-      )
-    ).then((entries) => setMasters(Object.fromEntries(entries)));
+    fetch(`/api/masters?categories=${encodeURIComponent(categories.join(","))}`, {
+      cache: "no-store",
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.categories && typeof data.categories === "object") {
+          setMasters(data.categories);
+        }
+      })
+      .catch(() => {});
   }, [preloadedMasters]);
 
   // Fetch next suggested Roll Number for internal Create mode so admin never collides on Roll No
@@ -1517,6 +1641,12 @@ export function SevakRegistrationForm({
 
   const appendMaster = (cat: string, item: any) => {
     setMasters((prev) => ({ ...prev, [cat]: [...(prev[cat] || []), item] }));
+  };
+
+  const resolveMasterDisplay = (cat: string, val: string) => {
+    if (!val) return "";
+    const found = (masters[cat] || []).find((m: any) => String(m._id) === val);
+    return found?.name || val;
   };
 
   // Merge Master Relationships with Default Family Relationships
@@ -2189,48 +2319,6 @@ export function SevakRegistrationForm({
     setShowEditConfirm(true);
   };
 
-  // Compress oversized images (> 1.5 MB) client-side so uploads stay fast and under Cloudinary/Vercel limits
-  const compressImageIfNeeded = async (file: File): Promise<File> => {
-    if (
-      !file.type.startsWith("image/") ||
-      file.type === "image/gif" ||
-      file.type === "image/svg+xml" ||
-      file.size <= 1.5 * 1024 * 1024
-    ) {
-      return file;
-    }
-
-    try {
-      const bitmap = await createImageBitmap(file);
-      const maxDim = 1600;
-      const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
-      const width = Math.max(1, Math.round(bitmap.width * scale));
-      const height = Math.max(1, Math.round(bitmap.height * scale));
-
-      const canvas = document.createElement("canvas");
-      canvas.width = width;
-      canvas.height = height;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) {
-        bitmap.close();
-        return file;
-      }
-
-      ctx.drawImage(bitmap, 0, 0, width, height);
-      bitmap.close();
-
-      const blob = await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob(resolve, "image/jpeg", 0.85)
-      );
-      if (!blob || blob.size >= file.size) return file;
-
-      const baseName = file.name.replace(/\.[^.]+$/, "");
-      return new File([blob], `${baseName}.jpg`, { type: "image/jpeg" });
-    } catch {
-      return file;
-    }
-  };
-
   // Deferred Cloudinary Upload Helper (runs only on final form submit)
   const uploadSingleFile = async (
     fileOrUrl: File | string | null,
@@ -2238,65 +2326,11 @@ export function SevakRegistrationForm({
   ): Promise<string> => {
     if (!fileOrUrl) return "";
     if (typeof fileOrUrl === "string") return fileOrUrl;
-
-    const fileToUpload = await compressImageIfNeeded(fileOrUrl);
-    let directErrorMessage = "";
-
-    const uploadSigUrl = publicToken
-      ? `/api/public/upload?token=${encodeURIComponent(publicToken)}&folder=${encodeURIComponent(folder)}`
-      : `/api/upload?folder=${encodeURIComponent(folder)}`;
-    const uploadPostUrl = publicToken
-      ? `/api/public/upload?token=${encodeURIComponent(publicToken)}`
-      : "/api/upload";
-
-    // 1. Try direct signed Cloudinary upload first (avoids Vercel/Next FormData body limits)
-    try {
-      const sigRes = await fetch(uploadSigUrl);
-      if (sigRes.ok) {
-        const sig = await sigRes.json();
-        if (sig?.cloudName && sig?.apiKey && sig?.signature && sig?.timestamp) {
-          const cloudFd = new FormData();
-          cloudFd.append("file", fileToUpload);
-          cloudFd.append("api_key", String(sig.apiKey));
-          cloudFd.append("timestamp", String(sig.timestamp));
-          cloudFd.append("signature", String(sig.signature));
-          cloudFd.append("folder", String(sig.folder || folder));
-
-          const cloudRes = await fetch(
-            `https://api.cloudinary.com/v1_1/${sig.cloudName}/auto/upload`,
-            { method: "POST", body: cloudFd }
-          );
-          const cloudData = await cloudRes.json();
-          if (cloudRes.ok && cloudData?.secure_url) {
-            return cloudData.secure_url;
-          }
-          directErrorMessage = cloudData?.error?.message || "";
-        }
-      }
-    } catch {
-      // Fall back to server proxy upload below
-    }
-
-    // 2. Fallback: server proxy upload
-    const fd = new FormData();
-    fd.append("file", fileToUpload);
-    fd.append("folder", folder);
-    if (publicToken) {
-      fd.append("token", publicToken);
-    }
-
-    const res = await fetch(uploadPostUrl, {
-      method: "POST",
-      body: fd,
+    return uploadMediaFile({
+      file: fileOrUrl,
+      folder,
+      publicToken,
     });
-    const data = await res.json();
-
-    if (!res.ok || !data?.url) {
-      throw new Error(
-        data?.error || directErrorMessage || `Failed to upload ${fileOrUrl.name}`
-      );
-    }
-    return data.url;
   };
 
   const handleFinalSubmit = async () => {
@@ -3093,72 +3127,72 @@ export function SevakRegistrationForm({
                 onChange={(val) => handleKshetraSelect(val, "current")}
                 onOptionAdded={(item) => appendMaster("KSHETRA", item)}
               />
-              <div className="space-y-1.5">
-                <label className="block text-xs font-medium text-slate-700">
-                  Sant Nirdeshak
-                </label>
-                <input
-                  type="text"
-                  value={form.addresses.current.santNirdeshak}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      addresses: {
-                        ...form.addresses,
-                        current: {
-                          ...form.addresses.current,
-                          santNirdeshak: e.target.value,
-                        },
+              <SearchableOptionSelect
+                label="Sant Nirdeshak"
+                placeholder="Select or add Sant Nirdeshak"
+                options={[]}
+                value={form.addresses.current.santNirdeshak}
+                masterCategory="SANT_NIRDESHAK"
+                masterOptions={masters.SANT_NIRDESHAK || []}
+                allowMasterCreate={!isPublicMode}
+                onMasterAdded={(item) => appendMaster("SANT_NIRDESHAK", item)}
+                onChange={(val) =>
+                  setForm({
+                    ...form,
+                    addresses: {
+                      ...form.addresses,
+                      current: {
+                        ...form.addresses.current,
+                        santNirdeshak: val,
                       },
-                    })
-                  }
-                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="block text-xs font-medium text-slate-700">
-                  Nirdeshak
-                </label>
-                <input
-                  type="text"
-                  value={form.addresses.current.nirdeshak}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      addresses: {
-                        ...form.addresses,
-                        current: {
-                          ...form.addresses.current,
-                          nirdeshak: e.target.value,
-                        },
+                    },
+                  })
+                }
+              />
+              <SearchableOptionSelect
+                label="Nirdeshak"
+                placeholder="Select or add Nirdeshak"
+                options={[]}
+                value={form.addresses.current.nirdeshak}
+                masterCategory="NIRDESHAK"
+                masterOptions={masters.NIRDESHAK || []}
+                allowMasterCreate={!isPublicMode}
+                onMasterAdded={(item) => appendMaster("NIRDESHAK", item)}
+                onChange={(val) =>
+                  setForm({
+                    ...form,
+                    addresses: {
+                      ...form.addresses,
+                      current: {
+                        ...form.addresses.current,
+                        nirdeshak: val,
                       },
-                    })
-                  }
-                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="block text-xs font-medium text-slate-700">
-                  Mandir
-                </label>
-                <input
-                  type="text"
-                  value={form.addresses.current.mandir}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      addresses: {
-                        ...form.addresses,
-                        current: {
-                          ...form.addresses.current,
-                          mandir: e.target.value,
-                        },
+                    },
+                  })
+                }
+              />
+              <SearchableOptionSelect
+                label="Mandir"
+                placeholder="Select or add Mandir"
+                options={[]}
+                value={form.addresses.current.mandir}
+                masterCategory="MANDIR"
+                masterOptions={masters.MANDIR || []}
+                allowMasterCreate={!isPublicMode}
+                onMasterAdded={(item) => appendMaster("MANDIR", item)}
+                onChange={(val) =>
+                  setForm({
+                    ...form,
+                    addresses: {
+                      ...form.addresses,
+                      current: {
+                        ...form.addresses.current,
+                        mandir: val,
                       },
-                    })
-                  }
-                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
-                />
-              </div>
+                    },
+                  })
+                }
+              />
             </div>
 
             {/* Address Clone Checkboxes */}
@@ -3216,63 +3250,54 @@ export function SevakRegistrationForm({
                 dataField="addresses.talimKshetra"
                 error={errors["addresses.talimKshetra"]}
               />
-              <div className="space-y-1.5">
-                <label className="block text-xs font-medium text-slate-700">
-                  Sant Nirdeshak
-                </label>
-                <input
-                  type="text"
-                  value={form.addresses.talimSantNirdeshak}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      addresses: {
-                        ...form.addresses,
-                        talimSantNirdeshak: e.target.value,
-                      },
-                    })
-                  }
-                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="block text-xs font-medium text-slate-700">
-                  Nirdeshak
-                </label>
-                <input
-                  type="text"
-                  value={form.addresses.talimNirdeshak}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      addresses: {
-                        ...form.addresses,
-                        talimNirdeshak: e.target.value,
-                      },
-                    })
-                  }
-                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="block text-xs font-medium text-slate-700">
-                  Mandir
-                </label>
-                <input
-                  type="text"
-                  value={form.addresses.talimMandir}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      addresses: {
-                        ...form.addresses,
-                        talimMandir: e.target.value,
-                      },
-                    })
-                  }
-                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
-                />
-              </div>
+              <SearchableOptionSelect
+                label="Sant Nirdeshak"
+                placeholder="Select or add Sant Nirdeshak"
+                options={[]}
+                value={form.addresses.talimSantNirdeshak}
+                masterCategory="SANT_NIRDESHAK"
+                masterOptions={masters.SANT_NIRDESHAK || []}
+                allowMasterCreate={!isPublicMode}
+                onMasterAdded={(item) => appendMaster("SANT_NIRDESHAK", item)}
+                onChange={(val) =>
+                  setForm({
+                    ...form,
+                    addresses: { ...form.addresses, talimSantNirdeshak: val },
+                  })
+                }
+              />
+              <SearchableOptionSelect
+                label="Nirdeshak"
+                placeholder="Select or add Nirdeshak"
+                options={[]}
+                value={form.addresses.talimNirdeshak}
+                masterCategory="NIRDESHAK"
+                masterOptions={masters.NIRDESHAK || []}
+                allowMasterCreate={!isPublicMode}
+                onMasterAdded={(item) => appendMaster("NIRDESHAK", item)}
+                onChange={(val) =>
+                  setForm({
+                    ...form,
+                    addresses: { ...form.addresses, talimNirdeshak: val },
+                  })
+                }
+              />
+              <SearchableOptionSelect
+                label="Mandir"
+                placeholder="Select or add Mandir"
+                options={[]}
+                value={form.addresses.talimMandir}
+                masterCategory="MANDIR"
+                masterOptions={masters.MANDIR || []}
+                allowMasterCreate={!isPublicMode}
+                onMasterAdded={(item) => appendMaster("MANDIR", item)}
+                onChange={(val) =>
+                  setForm({
+                    ...form,
+                    addresses: { ...form.addresses, talimMandir: val },
+                  })
+                }
+              />
 
               <SmartDropdown
                 allowCreate={!isPublicMode}
@@ -3289,63 +3314,54 @@ export function SevakRegistrationForm({
                 dataField="addresses.submittedFromKshetra"
                 error={errors["addresses.submittedFromKshetra"]}
               />
-              <div className="space-y-1.5">
-                <label className="block text-xs font-medium text-slate-700">
-                  Sant Nirdeshak
-                </label>
-                <input
-                  type="text"
-                  value={form.addresses.submittedSantNirdeshak}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      addresses: {
-                        ...form.addresses,
-                        submittedSantNirdeshak: e.target.value,
-                      },
-                    })
-                  }
-                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="block text-xs font-medium text-slate-700">
-                  Nirdeshak
-                </label>
-                <input
-                  type="text"
-                  value={form.addresses.submittedNirdeshak}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      addresses: {
-                        ...form.addresses,
-                        submittedNirdeshak: e.target.value,
-                      },
-                    })
-                  }
-                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="block text-xs font-medium text-slate-700">
-                  Mandir
-                </label>
-                <input
-                  type="text"
-                  value={form.addresses.submittedMandir}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      addresses: {
-                        ...form.addresses,
-                        submittedMandir: e.target.value,
-                      },
-                    })
-                  }
-                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
-                />
-              </div>
+              <SearchableOptionSelect
+                label="Sant Nirdeshak"
+                placeholder="Select or add Sant Nirdeshak"
+                options={[]}
+                value={form.addresses.submittedSantNirdeshak}
+                masterCategory="SANT_NIRDESHAK"
+                masterOptions={masters.SANT_NIRDESHAK || []}
+                allowMasterCreate={!isPublicMode}
+                onMasterAdded={(item) => appendMaster("SANT_NIRDESHAK", item)}
+                onChange={(val) =>
+                  setForm({
+                    ...form,
+                    addresses: { ...form.addresses, submittedSantNirdeshak: val },
+                  })
+                }
+              />
+              <SearchableOptionSelect
+                label="Nirdeshak"
+                placeholder="Select or add Nirdeshak"
+                options={[]}
+                value={form.addresses.submittedNirdeshak}
+                masterCategory="NIRDESHAK"
+                masterOptions={masters.NIRDESHAK || []}
+                allowMasterCreate={!isPublicMode}
+                onMasterAdded={(item) => appendMaster("NIRDESHAK", item)}
+                onChange={(val) =>
+                  setForm({
+                    ...form,
+                    addresses: { ...form.addresses, submittedNirdeshak: val },
+                  })
+                }
+              />
+              <SearchableOptionSelect
+                label="Mandir"
+                placeholder="Select or add Mandir"
+                options={[]}
+                value={form.addresses.submittedMandir}
+                masterCategory="MANDIR"
+                masterOptions={masters.MANDIR || []}
+                allowMasterCreate={!isPublicMode}
+                onMasterAdded={(item) => appendMaster("MANDIR", item)}
+                onChange={(val) =>
+                  setForm({
+                    ...form,
+                    addresses: { ...form.addresses, submittedMandir: val },
+                  })
+                }
+              />
             </div>
           </div>
 
@@ -3422,6 +3438,7 @@ export function SevakRegistrationForm({
                   { key: "ytkSevak", label: "YTK Sevak" },
                   { key: "sant", label: "Sant" },
                   { key: "bapa", label: "Bapa" },
+                  { key: "yuvaSabha", label: "Yuva Sabha" },
                   { key: "other", label: "Other" },
                 ].map((opt) => (
                   <label
@@ -3704,7 +3721,30 @@ export function SevakRegistrationForm({
                 </div>
               )}
 
-              {/* 4. Other */}
+              {/* 4. Yuva Sabha */}
+              {form.inspiredBy.yuvaSabha.selected && (
+                <div className="max-w-lg">
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Yuva Sabha Note (Optional)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={form.inspiredBy.yuvaSabha.note}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        inspiredBy: {
+                          ...form.inspiredBy,
+                          yuvaSabha: { selected: true, note: e.target.value },
+                        },
+                      })
+                    }
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+              )}
+
+              {/* 5. Other */}
               {form.inspiredBy.other.selected && (
                 <div className="max-w-lg">
                   <label className="block text-xs font-medium text-slate-700 mb-1">
@@ -3826,6 +3866,13 @@ export function SevakRegistrationForm({
                       value={edu.specialization}
                       masterCategory="SPECIALIZATION"
                       masterOptions={masters.SPECIALIZATION || []}
+                      masterParentId={
+                        (masters.DEGREE || []).find(
+                          (d: any) =>
+                            String(d?.name || "").toLowerCase() ===
+                            String(edu.degree || "").toLowerCase()
+                        )?._id || null
+                      }
                       allowMasterCreate={!isPublicMode}
                       onMasterAdded={(item) => appendMaster("SPECIALIZATION", item)}
                       onChange={(val) => {
@@ -3885,17 +3932,7 @@ export function SevakRegistrationForm({
                 onClick={() =>
                   setForm({
                     ...form,
-                    employments: [
-                      ...form.employments,
-                      {
-                        companyName: "",
-                        jobRole: "",
-                        fromYear: "",
-                        toYear: "",
-                        specialization: "",
-                        remark: "",
-                      },
-                    ],
+                    employments: [...form.employments, emptyEmployment()],
                   })
                 }
                 className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer"
@@ -3968,7 +4005,7 @@ export function SevakRegistrationForm({
                     <SearchableOptionSelect
                       label="Job / Work Role"
                       placeholder="Select or add Job Role"
-                      options={[]}
+                      options={apiJobRoles}
                       value={emp.jobRole}
                       masterCategory="JOB_ROLE"
                       masterOptions={masters.JOB_ROLE || []}
@@ -3980,20 +4017,37 @@ export function SevakRegistrationForm({
                         setForm({ ...form, employments: next });
                       }}
                     />
-                    <SmartDropdown
-                allowCreate={!isPublicMode}
+                    <SearchableOptionSelect
                       label="Specialization"
-                      category="EMPLOYMENT_SPECIALIZATION"
-                      options={masters.EMPLOYMENT_SPECIALIZATION || []}
-                      value={emp.specialization}
+                      placeholder="Select or add Specialization"
+                      options={apiEmploymentSpecs}
+                      value={resolveMasterDisplay("EMPLOYMENT_SPECIALIZATION", emp.specialization)}
+                      masterCategory="EMPLOYMENT_SPECIALIZATION"
+                      masterOptions={masters.EMPLOYMENT_SPECIALIZATION || []}
+                      allowMasterCreate={!isPublicMode}
+                      onMasterAdded={(item) =>
+                        appendMaster("EMPLOYMENT_SPECIALIZATION", item)
+                      }
                       onChange={(val) => {
                         const next = [...form.employments];
                         next[idx].specialization = val;
                         setForm({ ...form, employments: next });
                       }}
-                      onOptionAdded={(item) =>
-                        appendMaster("EMPLOYMENT_SPECIALIZATION", item)
-                      }
+                    />
+                    <SearchableOptionSelect
+                      label="Industry Type"
+                      placeholder="Select or add Industry Type"
+                      options={apiIndustryTypes}
+                      value={emp.industryType || ""}
+                      masterCategory="INDUSTRY_TYPE"
+                      masterOptions={masters.INDUSTRY_TYPE || []}
+                      allowMasterCreate={!isPublicMode}
+                      onMasterAdded={(item) => appendMaster("INDUSTRY_TYPE", item)}
+                      onChange={(val) => {
+                        const next = [...form.employments];
+                        next[idx].industryType = val;
+                        setForm({ ...form, employments: next });
+                      }}
                     />
 
                     {/* Shadcn Year Range Picker (From Year -> To Year) */}
@@ -4277,7 +4331,7 @@ export function SevakRegistrationForm({
                     <SearchableOptionSelect
                       label="Industry Type"
                       placeholder="Select or add Industry Type"
-                      options={[]}
+                      options={apiIndustryTypes}
                       value={fam.industryType}
                       masterCategory="INDUSTRY_TYPE"
                       masterOptions={masters.INDUSTRY_TYPE || []}
@@ -5053,44 +5107,44 @@ export function SevakRegistrationForm({
                     </p>
                   )}
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div className="space-y-1.5">
-                      <label className="block text-xs font-medium text-slate-700">
-                        Utsav Name
-                      </label>
-                      <input
-                        type="text"
-                        value={ut.utsavName}
-                        onChange={(e) => {
-                          const next = form.satsang.utsavSeva.map((item: any, i: number) =>
-                            i === idx ? { ...item, utsavName: e.target.value } : item
-                          );
-                          setForm({
-                            ...form,
-                            satsang: { ...form.satsang, utsavSeva: next },
-                          });
-                        }}
-                        className="w-full h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm"
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <label className="block text-xs font-medium text-slate-700">
-                        Department
-                      </label>
-                      <input
-                        type="text"
-                        value={ut.department}
-                        onChange={(e) => {
-                          const next = form.satsang.utsavSeva.map((item: any, i: number) =>
-                            i === idx ? { ...item, department: e.target.value } : item
-                          );
-                          setForm({
-                            ...form,
-                            satsang: { ...form.satsang, utsavSeva: next },
-                          });
-                        }}
-                        className="w-full h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm"
-                      />
-                    </div>
+                    <SearchableOptionSelect
+                      label="Utsav Name"
+                      placeholder="Select or add Utsav Name"
+                      options={[]}
+                      value={ut.utsavName}
+                      masterCategory="UTSAV"
+                      masterOptions={masters.UTSAV || []}
+                      allowMasterCreate={!isPublicMode}
+                      onMasterAdded={(item) => appendMaster("UTSAV", item)}
+                      onChange={(val) => {
+                        const next = form.satsang.utsavSeva.map((item: any, i: number) =>
+                          i === idx ? { ...item, utsavName: val } : item
+                        );
+                        setForm({
+                          ...form,
+                          satsang: { ...form.satsang, utsavSeva: next },
+                        });
+                      }}
+                    />
+                    <SearchableOptionSelect
+                      label="Department"
+                      placeholder="Select or add Department"
+                      options={[]}
+                      value={ut.department}
+                      masterCategory="SEVA_DEPARTMENT"
+                      masterOptions={masters.SEVA_DEPARTMENT || []}
+                      allowMasterCreate={!isPublicMode}
+                      onMasterAdded={(item) => appendMaster("SEVA_DEPARTMENT", item)}
+                      onChange={(val) => {
+                        const next = form.satsang.utsavSeva.map((item: any, i: number) =>
+                          i === idx ? { ...item, department: val } : item
+                        );
+                        setForm({
+                          ...form,
+                          satsang: { ...form.satsang, utsavSeva: next },
+                        });
+                      }}
+                    />
                     <div className="space-y-1.5">
                       <label className="block text-xs font-medium text-slate-700">
                         Seva Role
@@ -5239,44 +5293,63 @@ export function SevakRegistrationForm({
                         setForm({ ...form, other: { ...form.other, talents: next } });
                       }}
                     />
-                    <SearchableOptionSelect
-                      label="Grade"
-                      placeholder="Select or add Grade"
-                      options={["Beginner", "Intermediate", "Advanced", "Visharad", "Alankar"]}
-                      value={tal.grade}
-                      masterCategory="TALENT_GRADE"
-                      masterOptions={masters.TALENT_GRADE || []}
-                      allowMasterCreate={!isPublicMode}
-                      onMasterAdded={(item) => appendMaster("TALENT_GRADE", item)}
-                      onChange={(val) => {
-                        const next = form.other.talents.map((item: any, i: number) =>
-                          i === idx ? { ...item, grade: val } : item
-                        );
-                        setForm({ ...form, other: { ...form.other, talents: next } });
-                      }}
-                    />
-                    <input
-                      placeholder="Detail"
-                      value={tal.detail}
-                      onChange={(e) => {
-                        const next = form.other.talents.map((item: any, i: number) =>
-                          i === idx ? { ...item, detail: e.target.value } : item
-                        );
-                        setForm({ ...form, other: { ...form.other, talents: next } });
-                      }}
-                      className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
-                    />
-                    <input
-                      placeholder="Years / Months of Experience"
-                      value={tal.experience}
-                      onChange={(e) => {
-                        const next = form.other.talents.map((item: any, i: number) =>
-                          i === idx ? { ...item, experience: e.target.value } : item
-                        );
-                        setForm({ ...form, other: { ...form.other, talents: next } });
-                      }}
-                      className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
-                    />
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-medium text-slate-700">
+                        Grade
+                      </label>
+                      <select
+                        value={tal.grade}
+                        onChange={(e) => {
+                          const next = form.other.talents.map((item: any, i: number) =>
+                            i === idx ? { ...item, grade: e.target.value } : item
+                          );
+                          setForm({ ...form, other: { ...form.other, talents: next } });
+                        }}
+                        className="w-full h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm cursor-pointer"
+                      >
+                        <option value="">Select Grade</option>
+                        {TALENT_GRADE_OPTIONS.map((g) => (
+                          <option key={g} value={g}>
+                            {g}
+                          </option>
+                        ))}
+                        {tal.grade && !TALENT_GRADE_OPTIONS.includes(tal.grade) && (
+                          <option value={tal.grade}>{tal.grade}</option>
+                        )}
+                      </select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-medium text-slate-700">
+                        Detail
+                      </label>
+                      <input
+                        placeholder="Detail"
+                        value={tal.detail}
+                        onChange={(e) => {
+                          const next = form.other.talents.map((item: any, i: number) =>
+                            i === idx ? { ...item, detail: e.target.value } : item
+                          );
+                          setForm({ ...form, other: { ...form.other, talents: next } });
+                        }}
+                        className="w-full h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-medium text-slate-700">
+                        Years / Months of Experience
+                      </label>
+                      <input
+                        placeholder="Years / Months of Experience"
+                        value={tal.experience}
+                        onChange={(e) => {
+                          const next = form.other.talents.map((item: any, i: number) =>
+                            i === idx ? { ...item, experience: e.target.value } : item
+                          );
+                          setForm({ ...form, other: { ...form.other, talents: next } });
+                        }}
+                        className="w-full h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                      />
+                    </div>
                   </div>
                 </div>
               ))
@@ -5566,26 +5639,55 @@ export function SevakRegistrationForm({
               ))
             )}
 
-            {/* 6.4 Sevak Status */}
-            <div className="pt-4 border-t border-slate-100 space-y-2">
-              <p className="text-xs font-semibold text-slate-800">
-                6.4 Sevak Status
-              </p>
-              <div className="flex flex-wrap gap-6">
-                {["Not Arrived", "Arrived", "Not Complete"].map((st) => (
-                  <label
-                    key={st}
-                    className="inline-flex items-center gap-2 text-xs font-medium text-slate-800 cursor-pointer"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={form.status === st}
-                      onChange={() => handleStatusChange(st)}
-                      className="rounded border-slate-300 text-blue-600 cursor-pointer"
-                    />
-                    {st}
-                  </label>
-                ))}
+            {/* 6.4 Sevak Status & Availability */}
+            <div className="pt-4 border-t border-slate-100 grid grid-cols-1 md:grid-cols-2 gap-5">
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-slate-800">
+                  6.4 Sevak Arrival Status
+                </p>
+                <div className="flex flex-wrap gap-6">
+                  {["Not Arrived", "Arrived", "Not Complete"].map((st) => (
+                    <label
+                      key={st}
+                      className="inline-flex items-center gap-2 text-xs font-medium text-slate-800 cursor-pointer"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={form.status === st}
+                        onChange={() => handleStatusChange(st)}
+                        className="rounded border-slate-300 text-blue-600 cursor-pointer"
+                      />
+                      {st}
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-slate-800">
+                  Availability Status (Training)
+                </p>
+                <div className="flex flex-wrap gap-6">
+                  {(["Available", "Sick", "Unavailable"] as const).map((avail) => (
+                    <label
+                      key={avail}
+                      className="inline-flex items-center gap-2 text-xs font-medium text-slate-800 cursor-pointer"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={(form.availabilityStatus || "Available") === avail}
+                        onChange={() =>
+                          setForm((prev: any) => ({
+                            ...prev,
+                            availabilityStatus: avail,
+                          }))
+                        }
+                        className="rounded border-slate-300 text-blue-600 cursor-pointer"
+                      />
+                      {avail}
+                    </label>
+                  ))}
+                </div>
               </div>
             </div>
           </div>

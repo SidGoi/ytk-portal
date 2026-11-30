@@ -5,6 +5,10 @@ import { connectDB } from "./db";
 import User from "@/models/User";
 import { authConfig } from "./auth.config";
 import { recordAuditLog } from "./auditLogger";
+import {
+  isProtectedPermanentUser,
+  resolveEffectivePermissions,
+} from "./permissions";
 
 export const { handlers, signIn, signOut, auth } = NextAuth({
   ...authConfig,
@@ -30,11 +34,13 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           role: string;
           passwordHash: string;
           isActive?: boolean;
+          isPermanent?: boolean;
+          permissions?: unknown;
         } | null = await User.findOne({
           email,
           isActive: { $ne: false },
         })
-          .select("name email role passwordHash isActive")
+          .select("name email role passwordHash isActive isPermanent permissions")
           .lean();
 
         if (!user) {
@@ -43,7 +49,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             email: { $regex: new RegExp(`^${escapedEmail}$`, "i") },
             isActive: { $ne: false },
           })
-            .select("name email role passwordHash isActive")
+            .select("name email role passwordHash isActive isPermanent permissions")
             .lean();
         }
 
@@ -97,11 +103,23 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           description: `User signed in to Yuva Talim Kendra Portal`,
         });
 
+        const permanent = isProtectedPermanentUser(
+          user,
+          process.env.MASTER_ADMIN_EMAIL
+        );
+        const effectivePermissions = resolveEffectivePermissions(
+          user.role,
+          user.permissions,
+          permanent
+        );
+
         return {
           id: user._id.toString(),
           name: user.name,
           email: user.email,
           role: user.role,
+          isPermanent: permanent,
+          permissions: effectivePermissions,
         };
       },
     }),

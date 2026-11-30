@@ -74,10 +74,12 @@ function getCityLabel(cityVillage?: string | { name?: string }): string {
 async function DashboardMetrics() {
   await connection();
   const [cookieStore] = await Promise.all([cookies(), connectDB()]);
-  await ensureBatchesSyncedToMasters();
 
   const savedBatchCode = cookieStore.get("ytk_active_batch")?.value || "";
   const store = await BatchStore.findOne({ key: "YTK_BATCHES" }).select("items").lean();
+  if (!(store as { items?: unknown[] } | null)?.items?.length) {
+    await ensureBatchesSyncedToMasters();
+  }
   const sortedBatches = sortBatchesLatestFirst(
     (store as { items?: Array<{ code: string; year: number; term: "F" | "S" }> } | null)?.items ||
       []

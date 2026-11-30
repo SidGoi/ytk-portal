@@ -3,6 +3,7 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
 import { useBatch } from "@/context/BatchContext";
+import { SmartDropdown } from "@/components/ui/SmartDropdown";
 import { Pagination } from "@/components/ui/Pagination";
 import { TableRowsSkeleton } from "@/components/ui/PageSkeletons";
 import { Button } from "@/components/ui/button";
@@ -1222,22 +1223,18 @@ export default function ExamModulePage() {
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="exam-type" className="text-xs font-medium text-slate-700">
-                  Exam Category (Optional)
-                </Label>
-                <select
-                  id="exam-type"
+                <SmartDropdown
+                  label="Exam Category (Optional)"
+                  category="EXAM_TYPE"
+                  options={examTypes}
                   value={examForm.examType}
-                  onChange={(e) => setExamForm((f) => ({ ...f, examType: e.target.value }))}
-                  className="w-full h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-700"
-                >
-                  <option value="">General / None</option>
-                  {examTypes.map((et) => (
-                    <option key={et._id} value={et._id}>
-                      {et.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setExamForm((f) => ({ ...f, examType: val }))}
+                  onOptionAdded={(item) =>
+                    setExamTypes((prev) =>
+                      prev.some((x) => x._id === item._id) ? prev : [...prev, item]
+                    )
+                  }
+                />
               </div>
             </div>
 

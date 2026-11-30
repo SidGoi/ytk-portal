@@ -2,7 +2,11 @@ import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { connectDB } from "@/lib/db";
 import { auth } from "@/lib/auth";
-import { recordAuditLog } from "@/lib/auditLogger";
+import {
+  computeFieldChanges,
+  formatFieldChangesSummary,
+  recordAuditLog,
+} from "@/lib/auditLogger";
 import User from "@/models/User";
 
 const ALLOWED_ROLES = new Set(["SUPER_ADMIN", "ADMIN", "OPERATOR"]);
@@ -123,11 +127,16 @@ export async function PATCH(req: Request) {
       update.isActive = Boolean(body.isActive);
     }
 
+    const existing = await User.findById(id).select("-passwordHash").lean<Record<string, unknown> | null>();
+    if (!existing) return NextResponse.json({ error: "User not found." }, { status: 404 });
+
+    const changes = computeFieldChanges(existing, update);
     const updated = await User.findByIdAndUpdate(id, { $set: update }, { new: true })
       .select("-passwordHash")
       .lean();
     if (!updated) return NextResponse.json({ error: "User not found." }, { status: 404 });
     const uRec = updated as unknown as { _id: unknown; name?: string; email?: string; role?: string; isActive?: boolean };
+    const diffSummary = formatFieldChangesSummary(changes);
     await recordAuditLog({
       session,
       req,
@@ -135,9 +144,9 @@ export async function PATCH(req: Request) {
       module: "USERS",
       targetId: String(uRec._id),
       targetLabel: String(uRec.email || id),
-      description: `Updated user ${uRec.email || id} (${Object.keys(update).join(", ")})`,
+      description: `Updated user ${uRec.email || id}${diffSummary ? ` · ${diffSummary}` : ""}`,
       severity: "WARNING",
-      metadata: update,
+      metadata: { changes, ...update },
     });
     return NextResponse.json(updated);
   } catch (err: unknown) {

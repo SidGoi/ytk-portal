@@ -4,6 +4,7 @@ import { format } from "date-fns";
 import { toast } from "sonner";
 import { useBatch } from "@/context/BatchContext";
 import { SmartDropdown } from "@/components/ui/SmartDropdown";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   downloadFormattedExcel,
   downloadFormattedPdfTable,
@@ -27,6 +28,8 @@ export default function GroupAllocationPage() {
   const [sevaks, setSevaks] = useState<any[]>([]);
   const [sessions, setSessions] = useState<any[]>([]);
   const [activeSession, setActiveSession] = useState<any | null>(null);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deletingSession, setDeletingSession] = useState(false);
 
   // Configuration Inputs
   const [groupNameMaster, setGroupNameMaster] = useState("");
@@ -74,7 +77,7 @@ export default function GroupAllocationPage() {
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeBatch) {
-      alert("Please select or create a Talim Batch from the top-right menu.");
+      toast.error("Please select or create a Talim Batch from the top-right menu.");
       return;
     }
     const res = await fetch("/api/groups/allocate", {
@@ -94,7 +97,7 @@ export default function GroupAllocationPage() {
       setActiveSession(created);
       loadData();
     } else {
-      alert(created?.error || "Failed to generate groups.");
+      toast.error(created?.error || "Failed to generate groups.");
     }
   };
 
@@ -219,25 +222,32 @@ export default function GroupAllocationPage() {
     }
   };
 
-  const handleDeleteSession = async () => {
+  const handleDeleteSession = () => {
     if (!activeSession?._id) return;
-    const ok = window.confirm(
-      `Delete group allocation session "${activeSession.groupBaseName}"? This cannot be undone.`
-    );
-    if (!ok) return;
-    const res = await fetch(
-      `/api/groups/allocate?id=${encodeURIComponent(activeSession._id)}`,
-      { method: "DELETE" }
-    );
-    const data = await res.json();
-    if (!res.ok) {
-      toast.error(data?.error || "Failed to delete group session.");
-      return;
+    setConfirmDeleteOpen(true);
+  };
+
+  const confirmDeleteSession = async () => {
+    if (!activeSession?._id) return;
+    setDeletingSession(true);
+    try {
+      const res = await fetch(
+        `/api/groups/allocate?id=${encodeURIComponent(activeSession._id)}`,
+        { method: "DELETE" }
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data?.error || "Failed to delete group session.");
+        return;
+      }
+      const nextSessions = sessions.filter((s) => s._id !== activeSession._id);
+      setSessions(nextSessions);
+      setActiveSession(nextSessions[0] || null);
+      setConfirmDeleteOpen(false);
+      toast.success("Group allocation session deleted.");
+    } finally {
+      setDeletingSession(false);
     }
-    const nextSessions = sessions.filter((s) => s._id !== activeSession._id);
-    setSessions(nextSessions);
-    setActiveSession(nextSessions[0] || null);
-    toast.success("Group allocation session deleted.");
   };
 
   const buildGroupExportRows = () => {
@@ -702,6 +712,16 @@ export default function GroupAllocationPage() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={confirmDeleteOpen}
+        onOpenChange={setConfirmDeleteOpen}
+        title="Delete Group Allocation Session?"
+        description={`Are you sure you want to delete "${activeSession?.groupBaseName || "this session"}"? This action cannot be undone.`}
+        confirmLabel="Delete Session"
+        loading={deletingSession}
+        onConfirm={confirmDeleteSession}
+      />
     </div>
   );
 }

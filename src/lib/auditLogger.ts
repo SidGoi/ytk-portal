@@ -64,6 +64,89 @@ export function extractRequestContext(req?: Request): {
   }
 }
 
+export interface AuditFieldChange {
+  field: string;
+  from: unknown;
+  to: unknown;
+}
+
+const SKIP_DIFF_KEYS = new Set(["_id", "__v", "createdAt", "updatedAt"]);
+
+function normalizeDiffValue(val: unknown): unknown {
+  if (val === undefined || val === null) return "";
+  if (val instanceof Date) return val.toISOString();
+  if (typeof val === "object") {
+    const asObj = val as { toHexString?: () => string; _id?: unknown };
+    if (typeof asObj.toHexString === "function") return asObj.toHexString();
+    return val;
+  }
+  return val;
+}
+
+function isPlainRecord(val: unknown): val is Record<string, unknown> {
+  return (
+    typeof val === "object" &&
+    val !== null &&
+    !Array.isArray(val) &&
+    !(val instanceof Date) &&
+    typeof (val as { toHexString?: unknown }).toHexString !== "function"
+  );
+}
+
+export function computeFieldChanges(
+  before: Record<string, unknown> | null | undefined,
+  patch: Record<string, unknown> | null | undefined,
+  prefix = "",
+  depth = 0
+): AuditFieldChange[] {
+  if (!before || !patch || depth > 3) return [];
+  const changes: AuditFieldChange[] = [];
+
+  for (const [key, rawNext] of Object.entries(patch)) {
+    if (SKIP_DIFF_KEYS.has(key) || SENSITIVE_KEY_REGEX.test(key)) continue;
+    const fieldPath = prefix ? `${prefix}.${key}` : key;
+    const rawPrev = before[key];
+
+    if (isPlainRecord(rawNext) && isPlainRecord(rawPrev)) {
+      changes.push(...computeFieldChanges(rawPrev, rawNext, fieldPath, depth + 1));
+      continue;
+    }
+
+    const prevNorm = normalizeDiffValue(rawPrev);
+    const nextNorm = normalizeDiffValue(rawNext);
+    if (JSON.stringify(prevNorm) !== JSON.stringify(nextNorm)) {
+      changes.push({
+        field: fieldPath,
+        from: prevNorm === "" ? "—" : prevNorm,
+        to: nextNorm === "" ? "—" : nextNorm,
+      });
+    }
+    if (changes.length >= 40) break;
+  }
+
+  return changes;
+}
+
+function formatCompactVal(val: unknown): string {
+  if (val === null || val === undefined || val === "") return "—";
+  if (typeof val === "string") return val.length > 28 ? `${val.slice(0, 25)}...` : val;
+  if (typeof val === "number" || typeof val === "boolean") return String(val);
+  if (Array.isArray(val)) return `[${val.length} item(s)]`;
+  return "{...}";
+}
+
+export function formatFieldChangesSummary(
+  changes: AuditFieldChange[],
+  maxItems = 4
+): string {
+  if (!changes.length) return "";
+  const shown = changes
+    .slice(0, maxItems)
+    .map((c) => `${c.field}: ${formatCompactVal(c.from)} → ${formatCompactVal(c.to)}`);
+  const rest = changes.length - shown.length;
+  return rest > 0 ? `${shown.join(", ")} (+${rest} more)` : shown.join(", ");
+}
+
 export async function recordAuditLog(input: AuditLogInput): Promise<void> {
   try {
     await connectDB();

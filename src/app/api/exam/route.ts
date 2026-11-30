@@ -14,7 +14,11 @@ import {
   type ExamAttendanceStatus,
   type ExamMarkEntry,
 } from "@/lib/examUtils";
-import { recordAuditLog } from "@/lib/auditLogger";
+import {
+  computeFieldChanges,
+  formatFieldChangesSummary,
+  recordAuditLog,
+} from "@/lib/auditLogger";
 
 interface LeanSevak {
   _id: unknown;
@@ -541,11 +545,28 @@ export async function PATCH(req: Request) {
     }
 
     const examDate = new Date(`${examDateStr}T00:00:00.000Z`);
+    const beforeSnap = {
+      examName: exam.examName,
+      examDate: exam.examDate ? new Date(exam.examDate).toISOString().slice(0, 10) : "",
+      totalMarks: exam.totalMarks,
+      passingMarks: exam.passingMarks,
+      remarks: exam.remarks || "",
+    };
+    const afterSnap = {
+      examName,
+      examDate: examDateStr,
+      totalMarks: maxMarks,
+      passingMarks,
+      remarks: String(body.remarks ?? exam.remarks ?? "").trim(),
+    };
+    const changes = computeFieldChanges(beforeSnap, afterSnap);
+    const diffSummary = formatFieldChangesSummary(changes);
+
     exam.examName = examName;
     exam.examDate = examDate;
     exam.totalMarks = maxMarks;
     exam.passingMarks = passingMarks;
-    exam.remarks = String(body.remarks ?? exam.remarks ?? "").trim();
+    exam.remarks = afterSnap.remarks;
     if (body.examType !== undefined) {
       exam.examType = (body.examType as typeof exam.examType) || null;
     }
@@ -613,7 +634,8 @@ export async function PATCH(req: Request) {
       targetId: String(exam._id),
       targetLabel: examName || id,
       talimBatch: String(exam.talimBatch || ""),
-      description: `Updated exam details for "${examName || id}"`,
+      description: `Updated exam "${examName || id}"${diffSummary ? ` · ${diffSummary}` : ""}`,
+      metadata: { changes },
     });
 
     return NextResponse.json({ success: true, exam });

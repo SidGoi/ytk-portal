@@ -12,6 +12,9 @@ import {
   SevakDirectoryExportDialog,
   type ExportableSevakRow,
 } from "@/components/sevaks/SevakDirectoryExportDialog";
+import { SevakProfileViewModal } from "@/components/sevaks/SevakProfileViewModal";
+import { downloadSevakProfilePdf } from "@/lib/sevakProfilePdf";
+import type { FullSevakProfile } from "@/types/sevakProfile";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -25,6 +28,8 @@ import {
 import {
   UserPlus,
   Search,
+  Eye,
+  FileDown,
   Pencil,
   Trash2,
   Loader2,
@@ -117,7 +122,28 @@ export default function SevakDirectoryPage() {
     ytkId?: string;
   } | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [viewSevakId, setViewSevakId] = useState<string | null>(null);
+  const [downloadingRowPdfId, setDownloadingRowPdfId] = useState<string | null>(null);
   const metaLoadedBatchRef = useRef<string | null>(null);
+
+  const handleDownloadRowProfilePdf = async (sevakId: string) => {
+    if (downloadingRowPdfId) return;
+    setDownloadingRowPdfId(sevakId);
+    try {
+      const res = await fetch(`/api/sevaks/${sevakId}?mode=profile`);
+      const data = (await res.json()) as FullSevakProfile & { error?: string };
+      if (!res.ok || !data?._id) {
+        toast.error(data?.error || "Failed to load Sevak profile for PDF.");
+        return;
+      }
+      await downloadSevakProfilePdf(data);
+      toast.success("Full Sevak Profile PDF downloaded!");
+    } catch {
+      toast.error("Failed to generate Sevak Profile PDF.");
+    } finally {
+      setDownloadingRowPdfId(null);
+    }
+  };
 
   // Debounce free-text inputs (search & roll)
   useEffect(() => {
@@ -783,7 +809,11 @@ export default function SevakDirectoryPage() {
                       ? kshetraVal.name || "—"
                       : kshetraMap[String(kshetraVal || "")] || String(kshetraVal || "") || "—";
                   return (
-                    <tr key={s._id} className="hover:bg-slate-50/80">
+                    <tr
+                      key={s._id}
+                      onClick={() => setViewSevakId(s._id)}
+                      className="hover:bg-blue-50/40 dark:hover:bg-zinc-900/60 cursor-pointer transition-colors"
+                    >
                       <td className="py-3 px-4 font-semibold text-slate-700 whitespace-nowrap">
                         {s.rollNumber ?? s.rollNo ?? "—"}
                       </td>
@@ -800,8 +830,14 @@ export default function SevakDirectoryPage() {
                           </div>
                         )}
                       </td>
-                      <td className="py-3 px-4 font-mono font-semibold text-blue-600 whitespace-nowrap">{s.ytkId}</td>
-                      <td className="py-3 px-4 font-medium text-slate-900 whitespace-nowrap">{fullName}</td>
+                      <td className="py-3 px-4 font-mono font-semibold text-blue-600 whitespace-nowrap">
+                        {s.ytkId}
+                      </td>
+                      <td className="py-3 px-4 font-medium text-slate-900 whitespace-nowrap">
+                        <span className="hover:text-blue-600 hover:underline">
+                          {fullName}
+                        </span>
+                      </td>
                       <td className="py-3 px-4 text-slate-600 whitespace-nowrap">
                         <div className="font-medium text-slate-800">
                           {cityDisplay || "—"}
@@ -825,7 +861,10 @@ export default function SevakDirectoryPage() {
                       <td className="py-3 px-4 text-slate-600 whitespace-nowrap">
                         {s.contact?.primary?.mobileNo || "—"}
                       </td>
-                      <td className="py-3 px-4 whitespace-nowrap">
+                      <td
+                        className="py-3 px-4 whitespace-nowrap"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         <div className="flex items-center gap-3 whitespace-nowrap">
                           {["Not Arrived", "Arrived", "Not Complete"].map((st) => (
                             <label key={st} className="inline-flex items-center gap-1 cursor-pointer">
@@ -852,8 +891,32 @@ export default function SevakDirectoryPage() {
                           ))}
                         </div>
                       </td>
-                      <td className="py-3 px-4 text-right">
+                      <td
+                        className="py-3 px-4 text-right"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setViewSevakId(s._id)}
+                            title="View Full Profile"
+                            className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 cursor-pointer transition"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={downloadingRowPdfId === s._id}
+                            onClick={() => void handleDownloadRowProfilePdf(s._id)}
+                            title="Download Full Profile PDF"
+                            className="p-1.5 rounded-lg text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 cursor-pointer transition disabled:opacity-50"
+                          >
+                            {downloadingRowPdfId === s._id ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <FileDown className="w-3.5 h-3.5" />
+                            )}
+                          </button>
                           <Link
                             href={`/sevaks/${s._id}`}
                             title="Edit Sevak Profile"
@@ -895,6 +958,12 @@ export default function SevakDirectoryPage() {
           </span>
         </div>
       </div>
+
+      {/* Read-Only Full Sevak Profile View & PDF Modal */}
+      <SevakProfileViewModal
+        sevakId={viewSevakId}
+        onClose={() => setViewSevakId(null)}
+      />
 
       {/* Delete Confirmation Popup */}
       <Dialog

@@ -98,6 +98,49 @@ async function compressForBulk(file: File): Promise<File> {
   }
 }
 
+async function readEntryFiles(entry: FileSystemEntry): Promise<File[]> {
+  if (entry.isFile) {
+    return new Promise((resolve) => {
+      (entry as FileSystemFileEntry).file(
+        (file) => resolve([file]),
+        () => resolve([])
+      );
+    });
+  }
+  if (entry.isDirectory) {
+    const reader = (entry as FileSystemDirectoryEntry).createReader();
+    const allEntries: FileSystemEntry[] = [];
+    // readEntries returns at most 100 entries per call, so loop until empty
+    const readBatch = (): Promise<FileSystemEntry[]> =>
+      new Promise((resolve) => {
+        reader.readEntries(
+          (entries) => resolve(entries),
+          () => resolve([])
+        );
+      });
+    let batch = await readBatch();
+    while (batch.length > 0) {
+      allEntries.push(...batch);
+      batch = await readBatch();
+    }
+    const nested = await Promise.all(allEntries.map(readEntryFiles));
+    return nested.flat();
+  }
+  return [];
+}
+
+async function extractDroppedFiles(dataTransfer: DataTransfer): Promise<File[]> {
+  const items = Array.from(dataTransfer.items || []);
+  const entries = items
+    .map((item) => item.webkitGetAsEntry?.())
+    .filter((e): e is FileSystemEntry => Boolean(e));
+  if (entries.length > 0) {
+    const nested = await Promise.all(entries.map(readEntryFiles));
+    return nested.flat();
+  }
+  return Array.from(dataTransfer.files || []);
+}
+
 export function BulkPhotoUploadDialog({
   batch,
   onUploaded,
@@ -105,8 +148,8 @@ export function BulkPhotoUploadDialog({
   batch: string;
   onUploaded: () => void;
 }) {
-  const folderInputRef = useRef<HTMLInputElement | null>(null);
   const filesInputRef = useRef<HTMLInputElement | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
 
   const [open, setOpen] = useState(false);
   const [loadingIndex, setLoadingIndex] = useState(false);
@@ -157,7 +200,7 @@ export function BulkPhotoUploadDialog({
     void loadDirectoryIndex();
   };
 
-  const processSelectedFiles = (fileList: FileList | null) => {
+  const processSelectedFiles = (fileList: FileList | File[] | null) => {
     if (!fileList || fileList.length === 0) return;
     setReport(null);
 
@@ -215,7 +258,6 @@ export function BulkPhotoUploadDialog({
     setMatched(nextMatched);
     setNotDetected(nextUnmatched);
 
-    if (folderInputRef.current) folderInputRef.current.value = "";
     if (filesInputRef.current) filesInputRef.current.value = "";
   };
 
@@ -367,20 +409,6 @@ export function BulkPhotoUploadDialog({
           </DialogHeader>
 
           <input
-            ref={(el) => {
-              folderInputRef.current = el;
-              if (el) {
-                el.setAttribute("webkitdirectory", "");
-                el.setAttribute("directory", "");
-              }
-            }}
-            type="file"
-            multiple
-            accept="image/*"
-            onChange={(e) => processSelectedFiles(e.target.files)}
-            className="hidden"
-          />
-          <input
             ref={filesInputRef}
             type="file"
             multiple
@@ -390,7 +418,7 @@ export function BulkPhotoUploadDialog({
           />
 
           <div className="space-y-4">
-            {/* Target Photo Slot + Folder Picker */}
+            {/* Target Photo Slot + Drag & Drop Folder / Files Zone */}
             <div className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50/70 dark:bg-[#161616] p-3.5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-slate-700 dark:text-zinc-200">
@@ -425,26 +453,46 @@ export function BulkPhotoUploadDialog({
                 ))}
               </div>
 
-              <div className="flex flex-wrap gap-2 pt-1">
-                <Button
-                  type="button"
-                  disabled={loadingIndex || uploading}
-                  onClick={() => folderInputRef.current?.click()}
-                  className="rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs cursor-pointer"
-                >
-                  <FolderOpen className="w-4 h-4 mr-1.5" />
-                  Import Photo Folder
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={loadingIndex || uploading}
-                  onClick={() => filesInputRef.current?.click()}
-                  className="rounded-xl text-xs cursor-pointer"
-                >
-                  <Upload className="w-4 h-4 mr-1.5" />
-                  Select Multiple Images
-                </Button>
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  if (!loadingIndex && !uploading) setIsDragging(true);
+                }}
+                onDragLeave={(e) => {
+                  e.preventDefault();
+                  setIsDragging(false);
+                }}
+                onDrop={async (e) => {
+                  e.preventDefault();
+                  setIsDragging(false);
+                  if (loadingIndex || uploading) return;
+                  const dropped = await extractDroppedFiles(e.dataTransfer);
+                  processSelectedFiles(dropped);
+                }}
+                className={`rounded-xl border-2 border-dashed p-4 text-center transition ${
+                  isDragging
+                    ? "border-blue-500 bg-blue-50/70 dark:bg-blue-950/30"
+                    : "border-slate-300 dark:border-zinc-700 bg-white/70 dark:bg-[#111]"
+                }`}
+              >
+                <div className="flex flex-col items-center gap-2">
+                  <FolderOpen className="w-7 h-7 text-blue-600 dark:text-blue-400" />
+                  <p className="text-xs font-medium text-slate-700 dark:text-zinc-200">
+                    Drag &amp; Drop your Photo Folder or Images here
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                    Or select multiple images directly (no browser confirmation popup)
+                  </p>
+                  <Button
+                    type="button"
+                    disabled={loadingIndex || uploading}
+                    onClick={() => filesInputRef.current?.click()}
+                    className="mt-1 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs cursor-pointer"
+                  >
+                    <Upload className="w-4 h-4 mr-1.5" />
+                    Select Images
+                  </Button>
+                </div>
               </div>
             </div>
 

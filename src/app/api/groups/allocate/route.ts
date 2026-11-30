@@ -211,3 +211,24 @@ export async function POST(req: Request) {
 
   return NextResponse.json({ error: "Invalid action" }, { status: 400 });
 }
+
+export async function DELETE(req: Request) {
+  const session = await auth();
+  if (!session) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  await connectDB();
+  const { searchParams } = new URL(req.url);
+  const id = (searchParams.get("id") || "").trim();
+  if (!id) {
+    return NextResponse.json({ error: "Session ID is required." }, { status: 400 });
+  }
+
+  const deleted = await GroupSession.findByIdAndDelete(id);
+  if (!deleted) {
+    return NextResponse.json({ error: "Group session not found." }, { status: 404 });
+  }
+
+  return NextResponse.json({ success: true });
+}

@@ -30,18 +30,18 @@ async function getNextRollNumber(batchCode: string): Promise<number> {
 
 async function getNextYtkId(batchCode: string): Promise<string> {
   const prefix = `YTK${batchCode}`;
-  const lastSevak = await Sevak.findOne({ ytkId: { $regex: `^${prefix}` } })
-    .sort({ ytkId: -1 })
+  const escapedPrefix = prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const existing = await Sevak.find({ ytkId: { $regex: `^${escapedPrefix}` } })
     .select("ytkId")
-    .lean<{ ytkId?: string } | null>();
+    .lean<Array<{ ytkId?: string }>>();
 
-  let nextSeq = 1;
-  if (lastSevak?.ytkId) {
-    const numPart = String(lastSevak.ytkId).replace(prefix, "");
+  let maxSeq = 0;
+  for (const row of existing) {
+    const numPart = String(row.ytkId || "").replace(prefix, "");
     const parsed = parseInt(numPart, 10);
-    if (!Number.isNaN(parsed)) nextSeq = parsed + 1;
+    if (!Number.isNaN(parsed) && parsed > maxSeq) maxSeq = parsed;
   }
-  return `${prefix}${String(nextSeq).padStart(3, "0")}`;
+  return `${prefix}${String(maxSeq + 1).padStart(3, "0")}`;
 }
 
 export async function GET(

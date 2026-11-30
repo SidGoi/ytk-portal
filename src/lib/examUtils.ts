@@ -1,4 +1,5 @@
 import * as XLSX from "xlsx";
+import { downloadFormattedPdfTable } from "@/lib/exportUtils";
 
 export type ExamAttendanceStatus = "Present" | "Absent";
 export type ExamResultStatus = "Pass" | "Fail" | "Absent" | "Pending";
@@ -347,4 +348,72 @@ export function downloadExamMarksheetXlsx(exam: ExamRecord) {
 
   const safeSlug = examTitle.replace(/[^a-zA-Z0-9_-]+/g, "_").replace(/^_|_$/g, "");
   XLSX.writeFile(wb, `${safeSlug || "Exam"}_Marksheet_${exam.talimBatch}.xlsx`);
+}
+
+export function downloadExamMarksheetPdf(exam: ExamRecord) {
+  const examTitle = resolveExamDisplayName(exam);
+  const passingMarks = Number(exam.passingMarks ?? 0);
+  const maxMarks = Number(exam.totalMarks || 100);
+  const hasSavedMarks = Boolean(exam.marksSavedAt);
+  const entries = [...(exam.marksEntries || [])].sort((a, b) => a.rollNo - b.rollNo);
+  const summary = computeExamSummary(entries, maxMarks, passingMarks, hasSavedMarks);
+
+  const headers = [
+    "Roll No",
+    "YTK ID",
+    "Student Name",
+    "City",
+    "Attendance",
+    "Marks",
+    "Max",
+    "%",
+    "Grade",
+    "Result",
+    "Remark",
+  ];
+
+  const rows = entries.map((entry) => {
+    const m = computeMarkMetrics({
+      marks: entry.marks,
+      status: entry.status,
+      maxMarks,
+      passingMarks,
+      marksEntered: hasSavedMarks || entry.result !== "Pending",
+    });
+    return [
+      entry.rollNo,
+      entry.ytkId || "",
+      entry.sevakName,
+      entry.city || "",
+      entry.status,
+      entry.status === "Absent" ? "AB" : m.marks,
+      maxMarks,
+      entry.status === "Absent" ? "—" : `${m.percentage}%`,
+      m.grade,
+      m.result,
+      entry.remark || "",
+    ];
+  });
+
+  const safeSlug = examTitle.replace(/[^a-zA-Z0-9_-]+/g, "_").replace(/^_|_$/g, "");
+  downloadFormattedPdfTable({
+    fileName: `${safeSlug || "Exam"}_Marksheet_${exam.talimBatch}.pdf`,
+    title: `Official Exam Marksheet — ${examTitle}`,
+    subtitle: `Batch: ${exam.talimBatch}  |  Exam Date: ${formatExamDate(
+      exam.examDate
+    )}  |  Max: ${maxMarks}  |  Passing: ${passingMarks}`,
+    headers,
+    rows,
+    orientation: "landscape",
+    summaryPills: [
+      `Total: ${summary.totalStudents}`,
+      `Present: ${summary.appearedCount}`,
+      `Absent: ${summary.absentCount}`,
+      `Passed: ${summary.passedCount}`,
+      `Failed: ${summary.failedCount}`,
+      `Pass %: ${summary.passPercentage}%`,
+      `Highest: ${summary.highestMarks}`,
+      `Average: ${summary.averageMarks}`,
+    ],
+  });
 }

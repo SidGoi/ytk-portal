@@ -20,6 +20,7 @@ import {
   computeExamSummary,
   computeMarkMetrics,
   downloadExamMarksheetXlsx,
+  downloadExamMarksheetPdf,
   formatExamDate,
   getTodayDateInput,
   isExamCompleted,
@@ -1496,7 +1497,7 @@ export default function ExamModulePage() {
                 })()}
               </div>
 
-              <DialogFooter className="mt-4 print:hidden bg-transparent border-0 p-0 m-0 flex-row justify-end gap-2">
+              <DialogFooter className="mt-4 print:hidden bg-transparent border-0 p-0 m-0 flex-wrap flex-row justify-end gap-2">
                 <Button
                   type="button"
                   variant="outline"
@@ -1508,11 +1509,20 @@ export default function ExamModulePage() {
                 </Button>
                 <Button
                   type="button"
+                  variant="outline"
+                  onClick={() => downloadExamMarksheetPdf(printExam)}
+                  className="rounded-xl text-xs cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5 mr-1.5 text-blue-600" />
+                  Download PDF
+                </Button>
+                <Button
+                  type="button"
                   onClick={() => window.print()}
                   className="rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs cursor-pointer"
                 >
                   <Printer className="w-3.5 h-3.5 mr-1.5" />
-                  Print / Save PDF
+                  Print
                 </Button>
               </DialogFooter>
             </>

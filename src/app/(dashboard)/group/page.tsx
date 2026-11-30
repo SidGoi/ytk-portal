@@ -1,10 +1,23 @@
 "use client";
 import { useState, useEffect, useCallback } from "react";
-import * as XLSX from "xlsx";
 import { format } from "date-fns";
+import { toast } from "sonner";
 import { useBatch } from "@/context/BatchContext";
 import { SmartDropdown } from "@/components/ui/SmartDropdown";
-import { Network, Download, Wand2, Save, Plus, Trash2, PowerOff } from "lucide-react";
+import {
+  downloadFormattedExcel,
+  downloadFormattedPdfTable,
+  sanitizeExportCell,
+} from "@/lib/exportUtils";
+import {
+  Download,
+  FileText,
+  Wand2,
+  Save,
+  Plus,
+  Trash2,
+  PowerOff,
+} from "lucide-react";
 
 export default function GroupAllocationPage() {
   const { batches, selectedBatch } = useBatch();
@@ -176,33 +189,119 @@ export default function GroupAllocationPage() {
     });
     const updated = await res.json();
     setActiveSession(updated);
-    alert("Group changes & audit trail saved.");
+    setSessions((prev) =>
+      prev.map((s) => (s._id === updated._id ? updated : s))
+    );
+    toast.success("Group changes saved.");
   };
 
-  // Export Roster to .xlsx
-  const handleDownloadExcel = () => {
+  const handleDeleteGroupCard = async (gIdx: number) => {
     if (!activeSession) return;
-    const rows: any[] = [];
+    const target = activeSession.groups[gIdx];
+    const remaining = activeSession.groups.filter((_: any, i: number) => i !== gIdx);
+    const updatedSession = { ...activeSession, groups: remaining };
+    setActiveSession(updatedSession);
+    const res = await fetch("/api/groups/allocate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "UPDATE_SESSION",
+        sessionId: activeSession._id,
+        groups: remaining,
+        auditMessage: `Deleted ${target?.groupTitle || `Group ${gIdx + 1}`}`,
+      }),
+    });
+    if (res.ok) {
+      const saved = await res.json();
+      setActiveSession(saved);
+      setSessions((prev) => prev.map((s) => (s._id === saved._id ? saved : s)));
+      toast.success(`Removed ${target?.groupTitle || "group"}.`);
+    }
+  };
+
+  const handleDeleteSession = async () => {
+    if (!activeSession?._id) return;
+    const ok = window.confirm(
+      `Delete group allocation session "${activeSession.groupBaseName}"? This cannot be undone.`
+    );
+    if (!ok) return;
+    const res = await fetch(
+      `/api/groups/allocate?id=${encodeURIComponent(activeSession._id)}`,
+      { method: "DELETE" }
+    );
+    const data = await res.json();
+    if (!res.ok) {
+      toast.error(data?.error || "Failed to delete group session.");
+      return;
+    }
+    const nextSessions = sessions.filter((s) => s._id !== activeSession._id);
+    setSessions(nextSessions);
+    setActiveSession(nextSessions[0] || null);
+    toast.success("Group allocation session deleted.");
+  };
+
+  const buildGroupExportRows = () => {
+    if (!activeSession) return [];
+    const rows: Array<Array<string | number>> = [];
     for (const grp of activeSession.groups) {
       for (const m of grp.members) {
-        rows.push({
-          "Group Name": grp.groupTitle,
-          "Group Status": grp.isActive ? "Active" : "Inactive",
-          "Roll No": m.rollNo,
-          "YTK ID": m.ytkId,
-          "Sevak Name": m.fullName,
-          "City / Village": m.city,
-          "Kshetra": m.kshetra,
-          "Room No": m.roomNumber,
-          "Seat ID": m.seatId,
-          "Preferred Language": m.preferredLanguage,
-        });
+        rows.push([
+          grp.groupTitle,
+          grp.isActive ? "Active" : "Inactive",
+          m.rollNo,
+          m.ytkId || "",
+          m.fullName || "",
+          sanitizeExportCell(m.city),
+          sanitizeExportCell(m.kshetra),
+          m.roomNumber || "",
+          m.seatId || "",
+          sanitizeExportCell(m.preferredLanguage),
+        ]);
       }
     }
-    const worksheet = XLSX.utils.json_to_sheet(rows);
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, "Group Allocation");
-    XLSX.writeFile(workbook, `${activeSession.groupBaseName}_Roster.xlsx`);
+    return rows;
+  };
+
+  const GROUP_EXPORT_HEADERS = [
+    "Group Name",
+    "Status",
+    "Roll No",
+    "YTK ID",
+    "Sevak Name",
+    "City / Village",
+    "Kshetra",
+    "Room No",
+    "Seat No",
+    "Preferred Language",
+  ];
+
+  // Export Roster to formatted .xlsx
+  const handleDownloadExcel = () => {
+    if (!activeSession) return;
+    const rows = buildGroupExportRows();
+    downloadFormattedExcel({
+      fileName: `${activeSession.groupBaseName}_Roster_${activeSession.talimBatch || activeBatch || "All"}.xlsx`,
+      sheetName: "Group Allocation",
+      title: `Group Allocation Roster — ${activeSession.groupBaseName}`,
+      subtitle: `Batch: ${activeSession.talimBatch || activeBatch || "All"}  |  Groups: ${activeSession.groups.length}`,
+      headers: GROUP_EXPORT_HEADERS,
+      rows,
+    });
+    toast.success("Formatted Group Allocation Excel downloaded.");
+  };
+
+  const handleDownloadPdf = () => {
+    if (!activeSession) return;
+    const rows = buildGroupExportRows();
+    downloadFormattedPdfTable({
+      fileName: `${activeSession.groupBaseName}_Roster_${activeSession.talimBatch || activeBatch || "All"}.pdf`,
+      title: `Group Allocation Roster — ${activeSession.groupBaseName}`,
+      subtitle: `Batch: ${activeSession.talimBatch || activeBatch || "All"}  |  Groups: ${activeSession.groups.length}`,
+      headers: GROUP_EXPORT_HEADERS,
+      rows,
+      orientation: "landscape",
+    });
+    toast.success("Formatted Group Allocation PDF downloaded.");
   };
 
   const assignedRolls = new Set(
@@ -436,14 +535,32 @@ export default function GroupAllocationPage() {
             Generate Groups
           </button>
           {activeSession && (
-            <button
-              type="button"
-              onClick={handleDownloadExcel}
-              className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-semibold text-white hover:bg-emerald-700"
-            >
-              <Download className="w-4 h-4" />
-              Download Excel (.xlsx)
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={handleDownloadExcel}
+                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-semibold text-white hover:bg-emerald-700 cursor-pointer"
+              >
+                <Download className="w-4 h-4" />
+                Download Excel (.xlsx)
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadPdf}
+                className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-xs font-semibold text-white hover:bg-indigo-700 cursor-pointer"
+              >
+                <FileText className="w-4 h-4" />
+                Download PDF
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleDeleteSession()}
+                className="inline-flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 cursor-pointer"
+              >
+                <Trash2 className="w-4 h-4" />
+                Delete Session
+              </button>
+            </>
           )}
         </div>
       </form>
@@ -492,24 +609,34 @@ export default function GroupAllocationPage() {
                     : "bg-slate-100/80 border-slate-300 opacity-75"
                 }`}
               >
-                <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-3">
+                <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3 mb-3">
                   <div>
                     <h3 className="text-sm font-bold text-slate-900">{grp.groupTitle}</h3>
                     <p className="text-[11px] text-slate-500">
                       Members: {grp.members.length} / {grp.capacity}
                     </p>
                   </div>
-                  <label className="inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={!grp.isActive}
-                      onChange={() => toggleGroupActive(gIdx)}
-                      className="rounded border-slate-300 text-rose-600"
-                    />
-                    <span className={grp.isActive ? "text-emerald-700" : "text-rose-600"}>
-                      {grp.isActive ? "Active" : "Deactivated"}
-                    </span>
-                  </label>
+                  <div className="flex items-center gap-2.5">
+                    <label className="inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={!grp.isActive}
+                        onChange={() => toggleGroupActive(gIdx)}
+                        className="rounded border-slate-300 text-rose-600"
+                      />
+                      <span className={grp.isActive ? "text-emerald-700" : "text-rose-600"}>
+                        {grp.isActive ? "Active" : "Deactivated"}
+                      </span>
+                    </label>
+                    <button
+                      type="button"
+                      title={`Delete ${grp.groupTitle}`}
+                      onClick={() => void handleDeleteGroupCard(gIdx)}
+                      className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 cursor-pointer transition"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
 
                 {/* Add Unassigned Member */}

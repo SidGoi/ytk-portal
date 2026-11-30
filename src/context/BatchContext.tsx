@@ -132,7 +132,8 @@ export function BatchProvider({
     const sorted = sortBatchesLatestFirst(data.items as BatchItemOption[]);
     setBatches(sorted);
     const createdCode = data.createdCode || `${year}${term}`;
-    setBatch(createdCode);
+    const latestCode = sorted[0]?.code || createdCode;
+    setBatch(latestCode);
     return createdCode;
   };
 

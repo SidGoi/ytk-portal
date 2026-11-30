@@ -695,10 +695,59 @@ function SearchableOptionSelect({
   );
 }
 
+const emptyEducation = () => ({
+  degree: "",
+  specialization: "",
+  passoutYear: "",
+  remark: "",
+});
+const emptyEmployment = () => ({
+  companyName: "",
+  jobRole: "",
+  fromYear: "",
+  toYear: "",
+  specialization: "",
+  remark: "",
+});
+const emptyFamilyMember = () => ({
+  satsangStatus: "Satsangi",
+  relationship: "",
+  name: "",
+  countryCode: "+91",
+  mobileNo: "",
+  email: "",
+  birthDate: "",
+  occupation: "Job",
+  industryType: "",
+  companyName: "",
+  businessType: "",
+  details: "",
+});
+const emptyChhatralaya = () => ({ name: "", from: "", to: "" });
+const emptyVidyamandir = () => ({ name: "", from: "", to: "" });
+const emptyKaryakar = () => ({ activity: "", designation: "", details: "" });
+const emptyUtsavSeva = () => ({
+  utsavName: "",
+  department: "",
+  roleType: "Swayam Sevak",
+  skillDetails: "",
+  santName: "",
+  days: "",
+});
+const emptyTalent = () => ({ talent: "", grade: "", detail: "", experience: "" });
+const emptyAchievement = () => ({ category: "", otherAchievement: "", remarks: "" });
+const emptyLanguageProficiency = () => ({
+  language: "",
+  listening: "Good",
+  reading: "Good",
+  speaking: "Good",
+  writing: "Good",
+});
+
 const createInitialFormState = (defaultBatch = "") => ({
   talimBatch: defaultBatch,
   rollNumber: "",
-  status: "Not Arrived",
+  status: "Arrived",
   personal: {
     firstName: "",
     middleName: "",
@@ -754,9 +803,9 @@ const createInitialFormState = (defaultBatch = "") => ({
     bapa: { selected: false, interactions: [] },
     other: { selected: false, note: "" },
   },
-  educations: [],
-  employments: [],
-  familyMembers: [],
+  educations: [emptyEducation()],
+  employments: [emptyEmployment()],
+  familyMembers: [emptyFamilyMember()],
   contact: {
     primary: { countryCode: "+91", mobileNo: "", email: "", whatsapp: "" },
     secondary: { countryCode: "+91", mobileNo: "", email: "", whatsapp: "" },
@@ -768,15 +817,15 @@ const createInitialFormState = (defaultBatch = "") => ({
     chhatralayas: [],
     hasVidyamandir: false,
     vidyamandirs: [],
-    registeredKaryakar: [],
+    registeredKaryakar: [emptyKaryakar()],
     swayamsevak: [],
-    utsavSeva: [],
+    utsavSeva: [emptyUtsavSeva()],
   },
   other: {
-    talents: [],
-    achievements: [],
+    talents: [emptyTalent()],
+    achievements: [emptyAchievement()],
     preferredLanguage: "",
-    languageProficiency: [],
+    languageProficiency: [emptyLanguageProficiency()],
   },
 });
 
@@ -805,7 +854,7 @@ const normalizeFormData = (raw: any, defaultBatch = "") => {
         : raw.rollNo !== undefined && raw.rollNo !== null
         ? String(raw.rollNo)
         : "",
-    status: raw.status || "Not Arrived",
+    status: raw.status || "Arrived",
     personal: {
       ...base.personal,
       ...raw.personal,
@@ -1117,6 +1166,9 @@ export function SevakRegistrationForm({
     () => preloadedMasters || {}
   );
   const [lookupQuery, setLookupQuery] = useState("");
+  const [nextSuggestedRoll, setNextSuggestedRoll] = useState<number | null>(
+    suggestedRollNumber || null
+  );
 
   const activeBatchCode =
     lockedBatch || selectedBatch || batches[0]?.code || batchOptions[0] || "";
@@ -1347,6 +1399,27 @@ export function SevakRegistrationForm({
       )
     ).then((entries) => setMasters(Object.fromEntries(entries)));
   }, [preloadedMasters]);
+
+  // Fetch next suggested Roll Number for internal Create mode so admin never collides on Roll No
+  useEffect(() => {
+    if (isEditMode || isPublicMode || !activeBatchCode) return;
+    let active = true;
+    fetch(`/api/sevaks?mode=nextRoll&batch=${encodeURIComponent(activeBatchCode)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { nextRollNumber?: number } | null) => {
+        if (!active || !data?.nextRollNumber) return;
+        setNextSuggestedRoll(data.nextRollNumber);
+        setForm((prev: any) =>
+          prev.rollNumber
+            ? prev
+            : { ...prev, rollNumber: String(data.nextRollNumber) }
+        );
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [activeBatchCode, isEditMode, isPublicMode, formResetKey]);
 
   const appendMaster = (cat: string, item: any) => {
     setMasters((prev) => ({ ...prev, [cat]: [...(prev[cat] || []), item] }));
@@ -1782,8 +1855,37 @@ export function SevakRegistrationForm({
       }
     }
 
+    if (targetStep === 1) {
+      form.educations.forEach((edu: any, idx: number) => {
+        if (!String(edu.degree || "").trim()) {
+          stepErrors[`educations.${idx}`] = `Education #${
+            idx + 1
+          }: Select a Degree or click Remove`;
+        }
+      });
+      form.employments.forEach((emp: any, idx: number) => {
+        if (
+          !String(emp.companyName || "").trim() &&
+          !String(emp.jobRole || "").trim()
+        ) {
+          stepErrors[`employments.${idx}`] = `Experience #${
+            idx + 1
+          }: Enter Company / Job Role or click Remove`;
+        }
+      });
+    }
+
     if (targetStep === 2) {
       form.familyMembers.forEach((fam: any, idx: number) => {
+        if (!String(fam.relationship || "").trim()) {
+          stepErrors[`familyMembers.${idx}`] = `Family Member #${
+            idx + 1
+          }: Select Relationship or click Remove`;
+        } else if (!String(fam.name || "").trim()) {
+          stepErrors[`familyMembers.${idx}`] = `Family Member #${
+            idx + 1
+          }: Enter Full Name or click Remove`;
+        }
         if (fam.mobileNo) {
           const digits = COUNTRY_RULES[fam.countryCode]?.digits || 10;
           if (fam.mobileNo.length !== digits) {
@@ -1819,10 +1921,89 @@ export function SevakRegistrationForm({
     }
 
     if (targetStep === 4) {
+      if (form.satsang.hasChhatralaya) {
+        if (form.satsang.chhatralayas.length === 0) {
+          stepErrors["satsang.chhatralayas.0"] =
+            "Add at least one Chhatralaya entry or select No";
+        } else {
+          form.satsang.chhatralayas.forEach((ch: any, idx: number) => {
+            if (!String(ch.name || "").trim()) {
+              stepErrors[`satsang.chhatralayas.${idx}`] = `Chhatralaya #${
+                idx + 1
+              }: Select Chhatralaya Name or click Remove`;
+            }
+          });
+        }
+      }
+
+      if (form.satsang.hasVidyamandir) {
+        if (form.satsang.vidyamandirs.length === 0) {
+          stepErrors["satsang.vidyamandirs.0"] =
+            "Add at least one Vidyamandir entry or select No";
+        } else {
+          form.satsang.vidyamandirs.forEach((vm: any, idx: number) => {
+            if (!String(vm.name || "").trim()) {
+              stepErrors[`satsang.vidyamandirs.${idx}`] = `Vidyamandir #${
+                idx + 1
+              }: Select Vidyamandir Name or click Remove`;
+            }
+          });
+        }
+      }
+
+      form.satsang.registeredKaryakar.forEach((rk: any, idx: number) => {
+        if (
+          !String(rk.activity || "").trim() &&
+          !String(rk.designation || "").trim() &&
+          !String(rk.details || "").trim()
+        ) {
+          stepErrors[`satsang.registeredKaryakar.${idx}`] = `Karyakar Seva #${
+            idx + 1
+          }: Fill Activity / Designation or click Remove`;
+        }
+      });
+
       form.satsang.utsavSeva.forEach((ut: any, idx: number) => {
-        if (ut.roleType === "Skilled" && !String(ut.skillDetails || "").trim()) {
+        if (
+          !String(ut.utsavName || "").trim() &&
+          !String(ut.department || "").trim()
+        ) {
+          stepErrors[`satsang.utsavSeva.${idx}`] = `Utsav Seva #${
+            idx + 1
+          }: Enter Utsav Name / Department or click Remove`;
+        } else if (
+          ut.roleType === "Skilled" &&
+          !String(ut.skillDetails || "").trim()
+        ) {
           stepErrors[`satsang.utsavSeva.${idx}.skillDetails`] =
             "Skill Details is required when role is Skilled";
+        }
+      });
+    }
+
+    if (targetStep === 5) {
+      form.other.talents.forEach((tal: any, idx: number) => {
+        if (!String(tal.talent || "").trim()) {
+          stepErrors[`other.talents.${idx}`] = `Talent #${
+            idx + 1
+          }: Enter Talent or click Remove`;
+        }
+      });
+      form.other.achievements.forEach((ach: any, idx: number) => {
+        if (
+          !String(ach.category || "").trim() &&
+          !String(ach.otherAchievement || "").trim()
+        ) {
+          stepErrors[`other.achievements.${idx}`] = `Achievement #${
+            idx + 1
+          }: Select Category / Achievement or click Remove`;
+        }
+      });
+      form.other.languageProficiency.forEach((lang: any, idx: number) => {
+        if (!String(lang.language || "").trim()) {
+          stepErrors[`other.languageProficiency.${idx}`] = `Language #${
+            idx + 1
+          }: Select Language or click Remove`;
         }
       });
     }
@@ -2065,6 +2246,8 @@ export function SevakRegistrationForm({
         return;
       }
 
+      const rawHeight = String(form.personal.height || "").trim();
+      const parsedHeight = rawHeight !== "" ? parseFloat(rawHeight) : NaN;
       const payload = {
         ...form,
         talimBatch: effectiveBatch,
@@ -2073,12 +2256,11 @@ export function SevakRegistrationForm({
           ...form.personal,
           sevakPhotoUrl,
           latestPhotoUrl,
-          height:
-            form.personal.height !== ""
-              ? parseFloat(form.personal.height)
-              : isEditMode
-              ? null
-              : undefined,
+          height: Number.isFinite(parsedHeight)
+            ? parsedHeight
+            : isEditMode
+            ? null
+            : undefined,
           hasGoggles: Boolean(form.personal.hasGoggles),
         },
         inspiredBy: {
@@ -2107,7 +2289,17 @@ export function SevakRegistrationForm({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const saved = await res.json();
+      const rawText = await res.text();
+      let saved: any = null;
+      try {
+        saved = rawText ? JSON.parse(rawText) : null;
+      } catch {
+        throw new Error(
+          res.ok
+            ? "Unexpected response from server while saving Sevak."
+            : `Registration failed (HTTP ${res.status}). Please retry.`
+        );
+      }
 
       if (!res.ok || !saved?._id) {
         toast.error(saved?.error || "Failed to save Sevak record.");
@@ -2324,11 +2516,15 @@ export function SevakRegistrationForm({
               <div data-field="rollNumber" className="space-y-1.5">
                 <label className="block text-xs font-medium text-slate-700">
                   Roll Number {!isPublicMode && <span className="text-rose-500">*</span>}
-                  {isPublicMode && (
+                  {isPublicMode ? (
                     <span className="ml-1.5 text-[10px] font-semibold text-blue-600">
                       (Auto-assigned)
                     </span>
-                  )}
+                  ) : nextSuggestedRoll && !isEditMode ? (
+                    <span className="ml-1.5 text-[10px] font-medium text-slate-500">
+                      (Next: #{nextSuggestedRoll})
+                    </span>
+                  ) : null}
                 </label>
                 <input
                   type="number"
@@ -2534,14 +2730,27 @@ export function SevakRegistrationForm({
                   Height (ft, e.g., 5.8)
                 </label>
                 <input
-                  type="number"
-                  step="0.01"
+                  type="text"
+                  inputMode="decimal"
+                  maxLength={5}
                   value={form.personal.height}
                   onChange={(e) => {
                     clearError("personal.height");
+                    const prevVal = String(form.personal.height || "");
+                    let raw = e.target.value.replace(/[^0-9.]/g, "");
+                    const firstDot = raw.indexOf(".");
+                    if (firstDot !== -1) {
+                      raw =
+                        raw.slice(0, firstDot + 1) +
+                        raw.slice(firstDot + 1).replace(/\./g, "").slice(0, 2);
+                    }
+                    const isTypingForward = e.target.value.length > prevVal.length;
+                    if (isTypingForward && /^[1-9]$/.test(raw) && !prevVal.includes(".")) {
+                      raw = `${raw}.`;
+                    }
                     setForm({
                       ...form,
-                      personal: { ...form.personal, height: e.target.value },
+                      personal: { ...form.personal, height: raw },
                     });
                   }}
                   placeholder="5.8"
@@ -3457,7 +3666,12 @@ export function SevakRegistrationForm({
               form.educations.map((edu: any, idx: number) => (
                 <div
                   key={idx}
-                  className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3"
+                  data-field={`educations.${idx}`}
+                  className={`p-4 rounded-xl border space-y-3 ${
+                    errors[`educations.${idx}`]
+                      ? "bg-rose-50/40 border-rose-400 ring-2 ring-rose-500/15"
+                      : "bg-slate-50 border-slate-200"
+                  }`}
                 >
                   <div className="flex items-center justify-between border-b border-slate-200/70 pb-2">
                     <span className="text-[11px] font-medium text-slate-500">
@@ -3466,6 +3680,7 @@ export function SevakRegistrationForm({
                     <button
                       type="button"
                       onClick={() => {
+                        clearError(`educations.${idx}`);
                         const next = form.educations.filter(
                           (_: any, i: number) => i !== idx
                         );
@@ -3476,6 +3691,11 @@ export function SevakRegistrationForm({
                       <Trash2 className="w-3.5 h-3.5" /> Remove
                     </button>
                   </div>
+                  {errors[`educations.${idx}`] && (
+                    <p className="text-[11px] font-medium text-rose-600">
+                      {errors[`educations.${idx}`]}
+                    </p>
+                  )}
 
                   <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                     <SearchableOptionSelect
@@ -3586,7 +3806,12 @@ export function SevakRegistrationForm({
                 return (
                   <div
                     key={idx}
-                    className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3"
+                    data-field={`employments.${idx}`}
+                    className={`p-4 rounded-xl border space-y-3 ${
+                      errors[`employments.${idx}`]
+                        ? "bg-rose-50/40 border-rose-400 ring-2 ring-rose-500/15"
+                        : "bg-slate-50 border-slate-200"
+                    }`}
                   >
                     <div className="flex items-center justify-between border-b border-slate-200/70 pb-2">
                       <span className="text-[11px] font-medium text-slate-500">
@@ -3595,6 +3820,7 @@ export function SevakRegistrationForm({
                       <button
                         type="button"
                         onClick={() => {
+                          clearError(`employments.${idx}`);
                           const next = form.employments.filter(
                             (_: any, i: number) => i !== idx
                           );
@@ -3605,6 +3831,11 @@ export function SevakRegistrationForm({
                         <Trash2 className="w-3.5 h-3.5" /> Remove
                       </button>
                     </div>
+                    {errors[`employments.${idx}`] && (
+                      <p className="text-[11px] font-medium text-rose-600">
+                        {errors[`employments.${idx}`]}
+                      </p>
+                    )}
 
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <div className="space-y-1.5">
@@ -3771,7 +4002,12 @@ export function SevakRegistrationForm({
             form.familyMembers.map((fam: any, idx: number) => (
               <div
                 key={idx}
-                className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3"
+                data-field={`familyMembers.${idx}`}
+                className={`p-4 rounded-xl border space-y-3 ${
+                  errors[`familyMembers.${idx}`]
+                    ? "bg-rose-50/40 border-rose-400 ring-2 ring-rose-500/15"
+                    : "bg-slate-50 border-slate-200"
+                }`}
               >
                 <div className="flex items-center justify-between border-b border-slate-200/70 pb-2">
                   <span className="text-[11px] font-medium text-slate-500">
@@ -3780,6 +4016,7 @@ export function SevakRegistrationForm({
                   <button
                     type="button"
                     onClick={() => {
+                      clearError(`familyMembers.${idx}`);
                       const next = form.familyMembers.filter(
                         (_: any, i: number) => i !== idx
                       );
@@ -3790,6 +4027,11 @@ export function SevakRegistrationForm({
                     <Trash2 className="w-3.5 h-3.5" /> Remove
                   </button>
                 </div>
+                {errors[`familyMembers.${idx}`] && (
+                  <p className="text-[11px] font-medium text-rose-600">
+                    {errors[`familyMembers.${idx}`]}
+                  </p>
+                )}
 
               <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                 <div className="space-y-1.5 min-w-0">
@@ -4155,12 +4397,20 @@ export function SevakRegistrationForm({
                       <input
                         type="radio"
                         checked={form.satsang.hasChhatralaya === val}
-                        onChange={() =>
+                        onChange={() => {
+                          clearError("satsang.chhatralayas.0");
                           setForm({
                             ...form,
-                            satsang: { ...form.satsang, hasChhatralaya: val },
-                          })
-                        }
+                            satsang: {
+                              ...form.satsang,
+                              hasChhatralaya: val,
+                              chhatralayas:
+                                val && form.satsang.chhatralayas.length === 0
+                                  ? [emptyChhatralaya()]
+                                  : form.satsang.chhatralayas,
+                            },
+                          });
+                        }}
                         className="cursor-pointer"
                       />
                       {val ? "Yes" : "No"}
@@ -4199,7 +4449,12 @@ export function SevakRegistrationForm({
                   form.satsang.chhatralayas.map((ch: any, idx: number) => (
                     <div
                       key={idx}
-                      className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3"
+                      data-field={`satsang.chhatralayas.${idx}`}
+                      className={`p-3.5 rounded-xl border space-y-3 ${
+                        errors[`satsang.chhatralayas.${idx}`]
+                          ? "bg-rose-50/40 border-rose-400 ring-2 ring-rose-500/15"
+                          : "bg-slate-50 border-slate-200"
+                      }`}
                     >
                       <div className="flex items-center justify-between border-b border-slate-200/70 pb-2">
                         <span className="text-[11px] font-medium text-slate-500">
@@ -4208,6 +4463,7 @@ export function SevakRegistrationForm({
                         <button
                           type="button"
                           onClick={() => {
+                            clearError(`satsang.chhatralayas.${idx}`);
                             const next = form.satsang.chhatralayas.filter(
                               (_: any, i: number) => i !== idx
                             );
@@ -4224,6 +4480,11 @@ export function SevakRegistrationForm({
                           <Trash2 className="w-3.5 h-3.5" /> Remove
                         </button>
                       </div>
+                      {errors[`satsang.chhatralayas.${idx}`] && (
+                        <p className="text-[11px] font-medium text-rose-600">
+                          {errors[`satsang.chhatralayas.${idx}`]}
+                        </p>
+                      )}
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <SmartDropdown
@@ -4319,12 +4580,20 @@ export function SevakRegistrationForm({
                       <input
                         type="radio"
                         checked={form.satsang.hasVidyamandir === val}
-                        onChange={() =>
+                        onChange={() => {
+                          clearError("satsang.vidyamandirs.0");
                           setForm({
                             ...form,
-                            satsang: { ...form.satsang, hasVidyamandir: val },
-                          })
-                        }
+                            satsang: {
+                              ...form.satsang,
+                              hasVidyamandir: val,
+                              vidyamandirs:
+                                val && form.satsang.vidyamandirs.length === 0
+                                  ? [emptyVidyamandir()]
+                                  : form.satsang.vidyamandirs,
+                            },
+                          });
+                        }}
                         className="cursor-pointer"
                       />
                       {val ? "Yes" : "No"}
@@ -4362,7 +4631,12 @@ export function SevakRegistrationForm({
                   form.satsang.vidyamandirs.map((vm: any, idx: number) => (
                     <div
                       key={idx}
-                      className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3"
+                      data-field={`satsang.vidyamandirs.${idx}`}
+                      className={`p-3.5 rounded-xl border space-y-3 ${
+                        errors[`satsang.vidyamandirs.${idx}`]
+                          ? "bg-rose-50/40 border-rose-400 ring-2 ring-rose-500/15"
+                          : "bg-slate-50 border-slate-200"
+                      }`}
                     >
                       <div className="flex items-center justify-between border-b border-slate-200/70 pb-2">
                         <span className="text-[11px] font-medium text-slate-500">
@@ -4371,6 +4645,7 @@ export function SevakRegistrationForm({
                         <button
                           type="button"
                           onClick={() => {
+                            clearError(`satsang.vidyamandirs.${idx}`);
                             const next = form.satsang.vidyamandirs.filter(
                               (_: any, i: number) => i !== idx
                             );
@@ -4387,6 +4662,11 @@ export function SevakRegistrationForm({
                           <Trash2 className="w-3.5 h-3.5" /> Remove
                         </button>
                       </div>
+                      {errors[`satsang.vidyamandirs.${idx}`] && (
+                        <p className="text-[11px] font-medium text-rose-600">
+                          {errors[`satsang.vidyamandirs.${idx}`]}
+                        </p>
+                      )}
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <SmartDropdown
@@ -4501,8 +4781,19 @@ export function SevakRegistrationForm({
               form.satsang.registeredKaryakar.map((rk: any, idx: number) => (
                 <div
                   key={idx}
-                  className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end p-3 rounded-xl bg-slate-50 border border-slate-200"
+                  data-field={`satsang.registeredKaryakar.${idx}`}
+                  className={`p-3 rounded-xl border space-y-2 ${
+                    errors[`satsang.registeredKaryakar.${idx}`]
+                      ? "bg-rose-50/40 border-rose-400 ring-2 ring-rose-500/15"
+                      : "bg-slate-50 border-slate-200"
+                  }`}
                 >
+                  {errors[`satsang.registeredKaryakar.${idx}`] && (
+                    <p className="text-[11px] font-medium text-rose-600">
+                      {errors[`satsang.registeredKaryakar.${idx}`]}
+                    </p>
+                  )}
+                  <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
                   <SmartDropdown
                 allowCreate={!isPublicMode}
                     label="Activity"
@@ -4510,6 +4801,7 @@ export function SevakRegistrationForm({
                     options={masters.KARYAKAR_ACTIVITY || []}
                     value={rk.activity}
                     onChange={(val) => {
+                      clearError(`satsang.registeredKaryakar.${idx}`);
                       const next = form.satsang.registeredKaryakar.map((item: any, i: number) =>
                         i === idx ? { ...item, activity: val } : item
                       );
@@ -4529,6 +4821,7 @@ export function SevakRegistrationForm({
                     options={masters.DESIGNATION || []}
                     value={rk.designation}
                     onChange={(val) => {
+                      clearError(`satsang.registeredKaryakar.${idx}`);
                       const next = form.satsang.registeredKaryakar.map((item: any, i: number) =>
                         i === idx ? { ...item, designation: val } : item
                       );
@@ -4547,6 +4840,7 @@ export function SevakRegistrationForm({
                       type="text"
                       value={rk.details}
                       onChange={(e) => {
+                        clearError(`satsang.registeredKaryakar.${idx}`);
                         const next = form.satsang.registeredKaryakar.map((item: any, i: number) =>
                           i === idx ? { ...item, details: e.target.value } : item
                         );
@@ -4561,6 +4855,7 @@ export function SevakRegistrationForm({
                   <button
                     type="button"
                     onClick={() => {
+                      clearError(`satsang.registeredKaryakar.${idx}`);
                       const next = form.satsang.registeredKaryakar.filter(
                         (_: any, i: number) => i !== idx
                       );
@@ -4573,6 +4868,7 @@ export function SevakRegistrationForm({
                   >
                     <Trash2 className="w-3.5 h-3.5" /> Remove
                   </button>
+                  </div>
                 </div>
               ))
             )}
@@ -4616,7 +4912,12 @@ export function SevakRegistrationForm({
               form.satsang.utsavSeva.map((ut: any, idx: number) => (
                 <div
                   key={idx}
-                  className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3"
+                  data-field={`satsang.utsavSeva.${idx}`}
+                  className={`p-4 rounded-xl border space-y-3 ${
+                    errors[`satsang.utsavSeva.${idx}`]
+                      ? "bg-rose-50/40 border-rose-400 ring-2 ring-rose-500/15"
+                      : "bg-slate-50 border-slate-200"
+                  }`}
                 >
                   <div className="flex items-center justify-between border-b border-slate-200/70 pb-2">
                     <span className="text-[11px] font-medium text-slate-500">
@@ -4625,6 +4926,7 @@ export function SevakRegistrationForm({
                     <button
                       type="button"
                       onClick={() => {
+                        clearError(`satsang.utsavSeva.${idx}`);
                         const next = form.satsang.utsavSeva.filter(
                           (_: any, i: number) => i !== idx
                         );
@@ -4638,6 +4940,11 @@ export function SevakRegistrationForm({
                       <Trash2 className="w-3.5 h-3.5" /> Remove
                     </button>
                   </div>
+                  {errors[`satsang.utsavSeva.${idx}`] && (
+                    <p className="text-[11px] font-medium text-rose-600">
+                      {errors[`satsang.utsavSeva.${idx}`]}
+                    </p>
+                  )}
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <div className="space-y-1.5">
                       <label className="block text-xs font-medium text-slate-700">
@@ -4778,7 +5085,12 @@ export function SevakRegistrationForm({
               form.other.talents.map((tal: any, idx: number) => (
                 <div
                   key={idx}
-                  className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3"
+                  data-field={`other.talents.${idx}`}
+                  className={`p-3.5 rounded-xl border space-y-3 ${
+                    errors[`other.talents.${idx}`]
+                      ? "bg-rose-50/40 border-rose-400 ring-2 ring-rose-500/15"
+                      : "bg-slate-50 border-slate-200"
+                  }`}
                 >
                   <div className="flex items-center justify-between border-b border-slate-200/70 pb-2">
                     <span className="text-[11px] font-medium text-slate-500">
@@ -4787,6 +5099,7 @@ export function SevakRegistrationForm({
                     <button
                       type="button"
                       onClick={() => {
+                        clearError(`other.talents.${idx}`);
                         const next = form.other.talents.filter(
                           (_: any, i: number) => i !== idx
                         );
@@ -4797,6 +5110,11 @@ export function SevakRegistrationForm({
                       <Trash2 className="w-3.5 h-3.5" /> Remove
                     </button>
                   </div>
+                  {errors[`other.talents.${idx}`] && (
+                    <p className="text-[11px] font-medium text-rose-600">
+                      {errors[`other.talents.${idx}`]}
+                    </p>
+                  )}
                   <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
                     <input
                       placeholder="Talent (e.g. Tabla)"
@@ -4880,7 +5198,12 @@ export function SevakRegistrationForm({
                 form.other.achievements.map((ach: any, idx: number) => (
                   <div
                     key={idx}
-                    className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3"
+                    data-field={`other.achievements.${idx}`}
+                    className={`p-3.5 rounded-xl border space-y-3 ${
+                      errors[`other.achievements.${idx}`]
+                        ? "bg-rose-50/40 border-rose-400 ring-2 ring-rose-500/15"
+                        : "bg-slate-50 border-slate-200"
+                    }`}
                   >
                     <div className="flex items-center justify-between border-b border-slate-200/70 pb-2">
                       <span className="text-[11px] font-medium text-slate-500">
@@ -4889,6 +5212,7 @@ export function SevakRegistrationForm({
                       <button
                         type="button"
                         onClick={() => {
+                          clearError(`other.achievements.${idx}`);
                           const next = form.other.achievements.filter(
                             (_: any, i: number) => i !== idx
                           );
@@ -4902,6 +5226,11 @@ export function SevakRegistrationForm({
                         <Trash2 className="w-3.5 h-3.5" /> Remove
                       </button>
                     </div>
+                    {errors[`other.achievements.${idx}`] && (
+                      <p className="text-[11px] font-medium text-rose-600">
+                        {errors[`other.achievements.${idx}`]}
+                      </p>
+                    )}
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                       <SmartDropdown
                 allowCreate={!isPublicMode}
@@ -5023,7 +5352,12 @@ export function SevakRegistrationForm({
               form.other.languageProficiency.map((langItem: any, idx: number) => (
                 <div
                   key={idx}
-                  className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-4"
+                  data-field={`other.languageProficiency.${idx}`}
+                  className={`p-4 rounded-xl border space-y-4 ${
+                    errors[`other.languageProficiency.${idx}`]
+                      ? "bg-rose-50/40 border-rose-400 ring-2 ring-rose-500/15"
+                      : "bg-slate-50 border-slate-200"
+                  }`}
                 >
                   <div className="flex items-center justify-between border-b border-slate-200/70 pb-2">
                     <span className="text-[11px] font-medium text-slate-500">
@@ -5032,6 +5366,7 @@ export function SevakRegistrationForm({
                     <button
                       type="button"
                       onClick={() => {
+                        clearError(`other.languageProficiency.${idx}`);
                         const next = form.other.languageProficiency.filter(
                           (_: any, i: number) => i !== idx
                         );
@@ -5045,6 +5380,11 @@ export function SevakRegistrationForm({
                       <Trash2 className="w-3.5 h-3.5" /> Remove
                     </button>
                   </div>
+                  {errors[`other.languageProficiency.${idx}`] && (
+                    <p className="text-[11px] font-medium text-rose-600">
+                      {errors[`other.languageProficiency.${idx}`]}
+                    </p>
+                  )}
 
                   <div className="max-w-md">
                     <SmartDropdown

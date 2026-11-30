@@ -7,6 +7,10 @@ import { useBatch } from "@/context/BatchContext";
 import { ROOM_ALLOCATION_CRITERIA } from "@/lib/engines/roomAllocator";
 import { Pagination } from "@/components/ui/Pagination";
 import {
+  downloadFormattedExcel,
+  downloadFormattedPdfTable,
+} from "@/lib/exportUtils";
+import {
   BedDouble,
   Upload,
   Wand2,
@@ -21,6 +25,7 @@ import {
   Search,
   Users,
   Download,
+  FileText,
   ChevronDown,
   Check,
 } from "lucide-react";
@@ -828,53 +833,108 @@ export default function RoomManagementPage() {
       .sort((a, b) => (a.sevakId.rollNumber || 0) - (b.sevakId.rollNumber || 0));
   }, [activeRoomwiseRoom]);
 
+  const buildRoomwiseExportRows = () => {
+    if (!activeRoomwiseRoom) return [];
+    if (activeRoomwiseOccupants.length === 0) {
+      return [
+        [
+          activeRoomwiseRoom.floor,
+          activeRoomwiseRoom.roomNumber,
+          activeRoomwiseRoom.side || "",
+          activeRoomwiseRoom.roomOccupancy,
+          activeRoomwiseRoom.activeLeader?.sevakName || "",
+          "",
+          "",
+          "(Empty Room)",
+          "",
+          "",
+        ],
+      ];
+    }
+    return activeRoomwiseOccupants.map((occ) => {
+      const s = occ.sevakId;
+      const isLeader = activeRoomwiseRoom.activeLeader?.sevakId === s._id;
+      return [
+        activeRoomwiseRoom.floor,
+        activeRoomwiseRoom.roomNumber,
+        activeRoomwiseRoom.side || "",
+        activeRoomwiseRoom.roomOccupancy,
+        activeRoomwiseRoom.activeLeader?.sevakName || "",
+        s.rollNumber ?? "",
+        s.ytkId,
+        `${s.personal?.firstName || ""} ${s.personal?.lastName || ""}`.trim() +
+          (isLeader ? " (Leader)" : ""),
+        occ.sleepingType,
+        occ.allocationType,
+      ];
+    });
+  };
+
+  const ROOMWISE_HEADERS = [
+    "Floor",
+    "Room No",
+    "Wing",
+    "Max Occupancy",
+    "Room Leader",
+    "Roll No",
+    "YTK ID",
+    "Sevak Name",
+    "Sleeping Type",
+    "Mode",
+  ];
+
   const handleExportRoomwise = () => {
     if (!activeRoomwiseRoom) {
       toast.error("Please select a room first to export.");
       return;
     }
-    const rows: Record<string, string | number>[] =
-      activeRoomwiseOccupants.length === 0
-        ? [
-            {
-              Floor: activeRoomwiseRoom.floor,
-              "Room No": activeRoomwiseRoom.roomNumber,
-              Wing: activeRoomwiseRoom.side || "",
-              "Max Occupancy": activeRoomwiseRoom.roomOccupancy,
-              "Room Leader": activeRoomwiseRoom.activeLeader?.sevakName || "",
-              "Roll No": "",
-              "YTK ID": "",
-              "Sevak Name": "(Empty Room)",
-              "Sleeping Type": "",
-              Mode: "",
-            },
-          ]
-        : activeRoomwiseOccupants.map((occ) => {
-            const s = occ.sevakId;
-            const isLeader = activeRoomwiseRoom.activeLeader?.sevakId === s._id;
-            return {
-              Floor: activeRoomwiseRoom.floor,
-              "Room No": activeRoomwiseRoom.roomNumber,
-              Wing: activeRoomwiseRoom.side || "",
-              "Max Occupancy": activeRoomwiseRoom.roomOccupancy,
-              "Room Leader": activeRoomwiseRoom.activeLeader?.sevakName || "",
-              "Roll No": s.rollNumber ?? "",
-              "YTK ID": s.ytkId,
-              "Sevak Name":
-                `${s.personal?.firstName || ""} ${s.personal?.lastName || ""}`.trim() +
-                (isLeader ? " (Leader)" : ""),
-              "Sleeping Type": occ.sleepingType,
-              Mode: occ.allocationType,
-            };
-          });
+    downloadFormattedExcel({
+      fileName: `Room-${activeRoomwiseRoom.roomNumber}-Sevaks${
+        selectedBatch ? `-${selectedBatch}` : ""
+      }.xlsx`,
+      sheetName: `Room ${activeRoomwiseRoom.roomNumber}`,
+      title: `Room ${activeRoomwiseRoom.roomNumber} Occupancy List`,
+      subtitle: `${activeRoomwiseRoom.floor}${
+        activeRoomwiseRoom.side ? ` · ${activeRoomwiseRoom.side}` : ""
+      }${selectedBatch ? ` · Batch ${selectedBatch}` : ""}`,
+      headers: ROOMWISE_HEADERS,
+      rows: buildRoomwiseExportRows(),
+    });
+    toast.success(`Exported Room ${activeRoomwiseRoom.roomNumber} to Excel.`);
+  };
 
-    const ws = XLSX.utils.json_to_sheet(rows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, `Room ${activeRoomwiseRoom.roomNumber}`);
-    XLSX.writeFile(
-      wb,
-      `Room-${activeRoomwiseRoom.roomNumber}-Sevaks${selectedBatch ? `-${selectedBatch}` : ""}.xlsx`
-    );
+  const handleExportRoomwisePdf = () => {
+    if (!activeRoomwiseRoom) {
+      toast.error("Please select a room first to export.");
+      return;
+    }
+    downloadFormattedPdfTable({
+      fileName: `Room-${activeRoomwiseRoom.roomNumber}-Sevaks${
+        selectedBatch ? `-${selectedBatch}` : ""
+      }.pdf`,
+      title: `Room ${activeRoomwiseRoom.roomNumber} Occupants`,
+      subtitle: `${activeRoomwiseRoom.floor}${
+        activeRoomwiseRoom.side ? ` · ${activeRoomwiseRoom.side}` : ""
+      }${selectedBatch ? ` · Batch ${selectedBatch}` : ""}`,
+      headers: [
+        "Roll No",
+        "YTK ID",
+        "Sevak Name",
+        "Sleeping Type",
+        "Mode",
+        "Room Leader",
+      ],
+      rows: buildRoomwiseExportRows().map((r) => [
+        r[5],
+        r[6],
+        r[7],
+        r[8],
+        r[9],
+        r[4],
+      ]),
+      orientation: "portrait",
+    });
+    toast.success(`Downloaded Room ${activeRoomwiseRoom.roomNumber} PDF.`);
   };
 
   useEffect(() => {
@@ -1722,14 +1782,24 @@ export default function RoomManagementPage() {
               </div>
 
               {activeRoomwiseRoom && (
-                <button
-                  type="button"
-                  onClick={handleExportRoomwise}
-                  className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  Export Room {activeRoomwiseRoom.roomNumber}
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleExportRoomwise}
+                    className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    Excel (.xlsx)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExportRoomwisePdf}
+                    className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    Download PDF
+                  </button>
+                </div>
               )}
             </div>
 

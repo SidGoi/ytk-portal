@@ -11,6 +11,7 @@ import {
   type SeatStatus,
 } from "@/lib/engines/seatingAllocator";
 import { downloadSeatingBlueprintPdf } from "@/lib/seatingPdf";
+import { buildAutoColWidths } from "@/lib/exportUtils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -155,6 +156,7 @@ export default function SeatingArrangementPage() {
   const [mapName, setMapName] = useState("");
   const [mapNotes, setMapNotes] = useState("");
   const [sectionsCount, setSectionsCount] = useState(2);
+  const [defaultBenchesPerBlock, setDefaultBenchesPerBlock] = useState(4);
   const [rows, setRows] = useState<RowConfig[]>(DEFAULT_ROWS);
   const [savingMap, setSavingMap] = useState(false);
 
@@ -171,7 +173,9 @@ export default function SeatingArrangementPage() {
   const [restrictionInput, setRestrictionInput] = useState("");
   const [negativeRestrictions, setNegativeRestrictions] = useState<number[][]>([]);
   const [draggedSeatId, setDraggedSeatId] = useState<string | null>(null);
+  const [draggedUnassignedRoll, setDraggedUnassignedRoll] = useState<number | null>(null);
   const [dragOverSeatId, setDragOverSeatId] = useState<string | null>(null);
+  const [dragOverUnassigned, setDragOverUnassigned] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [savingLayout, setSavingLayout] = useState(false);
   const [clearing, setClearing] = useState(false);
@@ -291,6 +295,7 @@ export default function SeatingArrangementPage() {
     setMapName("");
     setMapNotes("");
     setSectionsCount(2);
+    setDefaultBenchesPerBlock(4);
     setRows(DEFAULT_ROWS.map((r) => ({ ...r, sectionCounts: [...r.sectionCounts] })));
     setMapModalOpen(true);
   };
@@ -301,6 +306,8 @@ export default function SeatingArrangementPage() {
     setMapName(workingLayout.name);
     setMapNotes(workingLayout.notes || "");
     setSectionsCount(workingLayout.sectionsCount);
+    const firstBlockCount = workingLayout.rows[0]?.sectionCounts?.[0] || 4;
+    setDefaultBenchesPerBlock(firstBlockCount);
     setRows(
       workingLayout.rows.map((r) => ({
         rowLabel: r.rowLabel,
@@ -316,7 +323,21 @@ export default function SeatingArrangementPage() {
     setRows((prev) =>
       prev.map((r) => ({
         ...r,
-        sectionCounts: Array.from({ length: safe }, (_, idx) => r.sectionCounts[idx] ?? 4),
+        sectionCounts: Array.from(
+          { length: safe },
+          (_, idx) => r.sectionCounts[idx] ?? defaultBenchesPerBlock
+        ),
+      }))
+    );
+  };
+
+  const handleDefaultBenchesChange = (count: number) => {
+    const safe = Math.max(1, Math.min(20, count || 1));
+    setDefaultBenchesPerBlock(safe);
+    setRows((prev) =>
+      prev.map((r) => ({
+        ...r,
+        sectionCounts: Array(sectionsCount).fill(safe),
       }))
     );
   };
@@ -325,7 +346,7 @@ export default function SeatingArrangementPage() {
     const nextChar = String.fromCharCode(65 + rows.length);
     setRows((prev) => [
       ...prev,
-      { rowLabel: nextChar, sectionCounts: Array(sectionsCount).fill(4) },
+      { rowLabel: nextChar, sectionCounts: Array(sectionsCount).fill(defaultBenchesPerBlock) },
     ]);
   };
 
@@ -555,10 +576,31 @@ export default function SeatingArrangementPage() {
     }
   };
 
-  // Drag-and-Drop Seat Swapping
+  // Drag-and-Drop Seat Swapping + Unassigned Sevak Drop
   const handleDropOnSeat = (targetSeatId: string) => {
     setDragOverSeatId(null);
-    if (!draggedSeatId || draggedSeatId === targetSeatId || !workingLayout) {
+    if (!workingLayout) {
+      setDraggedSeatId(null);
+      setDraggedUnassignedRoll(null);
+      return;
+    }
+
+    // Case A: Dropping an Unassigned Sevak onto an Available seat
+    if (draggedUnassignedRoll !== null) {
+      const targetSeat = workingLayout.seats.find((s) => s.seatId === targetSeatId);
+      if (!targetSeat || targetSeat.status !== "Available") {
+        toast.error(`Seat ${targetSeatId} is not available for assignment.`);
+        setDraggedUnassignedRoll(null);
+        return;
+      }
+      handleAssignRollToSeat(targetSeatId, String(draggedUnassignedRoll));
+      toast.success(`Assigned Roll #${draggedUnassignedRoll} to Seat ${targetSeatId}.`);
+      setDraggedUnassignedRoll(null);
+      return;
+    }
+
+    // Case B: Swapping two seats
+    if (!draggedSeatId || draggedSeatId === targetSeatId) {
       setDraggedSeatId(null);
       return;
     }
@@ -584,6 +626,30 @@ export default function SeatingArrangementPage() {
     setWorkingLayout({ ...workingLayout, seats: updatedSeats });
     setDraggedSeatId(null);
     setDirty(true);
+  };
+
+  // Dragging an occupied Seat back into the Unassigned Sevaks pool unallocates that seat cleanly
+  const handleDropOnUnassignedPool = () => {
+    setDragOverUnassigned(false);
+    if (!draggedSeatId || !workingLayout) {
+      setDraggedSeatId(null);
+      return;
+    }
+    const targetSeat = workingLayout.seats.find((s) => s.seatId === draggedSeatId);
+    if (!targetSeat || targetSeat.assignedRollNo === null) {
+      setDraggedSeatId(null);
+      return;
+    }
+    const unassignedRoll = targetSeat.assignedRollNo;
+    const updatedSeats = workingLayout.seats.map((s) =>
+      s.seatId === draggedSeatId
+        ? { ...s, assignedRollNo: null, assignedSevakId: null, isPinned: false }
+        : s
+    );
+    setWorkingLayout({ ...workingLayout, seats: updatedSeats });
+    setDraggedSeatId(null);
+    setDirty(true);
+    toast.success(`Roll #${unassignedRoll} moved back to Unassigned Sevaks (Seat ${targetSeat.seatId} is now empty).`);
   };
 
   // Assign or clear a seat (clears student from any prior seat automatically)
@@ -656,28 +722,54 @@ export default function SeatingArrangementPage() {
   const handleDownloadSeatingExcel = () => {
     if (!workingLayout) return;
 
-    // Sheet 1: Visual Classroom Matrix
+    // Sheet 1: Notice-Board Visual Classroom Matrix
+    const sectionHeaderRow: string[] = ["Row"];
+    for (let secIdx = 0; secIdx < workingLayout.sectionsCount; secIdx++) {
+      if (secIdx > 0) sectionHeaderRow.push("Aisle");
+      const maxInBlock = Math.max(
+        1,
+        ...workingLayout.rows.map((r) => r.sectionCounts[secIdx] || 1)
+      );
+      for (let b = 0; b < maxInBlock; b++) {
+        sectionHeaderRow.push(`Block ${secIdx + 1}`);
+      }
+    }
+
     const gridRows: (string | number)[][] = [
       [`Yuva Talim Kendra — Classroom Seating Plan: ${workingLayout.name}`],
-      [`Batch: ${workingLayout.talimBatch}`, `Total Seats: ${seatStats.total}`, `Occupied: ${seatStats.occupied}`],
-      ["[ FRONT / PODIUM ]"],
+      [
+        `Batch: ${workingLayout.talimBatch}`,
+        `Total Seats: ${seatStats.total}`,
+        `Assigned: ${seatStats.occupied}`,
+        `Empty: ${seatStats.vacant}`,
+        `Generated: ${new Date().toLocaleDateString("en-IN")}`,
+      ],
+      ["[ FRONT OF CLASSROOM / PODIUM / STAGE ]"],
       [],
+      sectionHeaderRow,
     ];
 
     workingLayout.rows.forEach((r, rIdx) => {
       const line: string[] = [`Row ${r.rowLabel}`];
       for (let secIdx = 0; secIdx < workingLayout.sectionsCount; secIdx++) {
-        if (secIdx > 0) line.push("AISLE");
+        if (secIdx > 0) line.push("|");
+        const maxInBlock = Math.max(
+          1,
+          ...workingLayout.rows.map((row) => row.sectionCounts[secIdx] || 1)
+        );
         const blockSeats = workingLayout.seats
           .filter((s) => s.rowIndex === rIdx && s.sectionIndex === secIdx)
           .sort((a, b) => a.seatIndexInRow - b.seatIndexInRow);
-        for (const seat of blockSeats) {
-          if (seat.status !== "Available") {
-            line.push(`${seat.seatId}: [${seat.status}]`);
+        for (let b = 0; b < maxInBlock; b++) {
+          const seat = blockSeats[b];
+          if (!seat) {
+            line.push("");
+          } else if (seat.status !== "Available") {
+            line.push(`${seat.seatId} [${seat.status}]`);
           } else if (seat.assignedRollNo !== null) {
             const sv = sevakByRoll.get(seat.assignedRollNo);
             line.push(
-              `${seat.seatId}: Roll ${seat.assignedRollNo}${sv ? ` (${sv.fullName})` : ""}`
+              `${seat.seatId}: Roll ${seat.assignedRollNo}${sv ? ` - ${sv.fullName}` : ""}`
             );
           } else {
             line.push(`${seat.seatId}: Empty`);
@@ -687,46 +779,49 @@ export default function SeatingArrangementPage() {
       gridRows.push(line);
     });
 
-    // Sheet 2: Seat-by-Seat Directory
-    const directoryRows: (string | number)[][] = [
-      ["Seat ID", "Row", "Section", "Status", "Pinned", "Roll No", "YTK ID", "Sevak Name", "Height", "Goggles"],
-      ...workingLayout.seats.map((seat) => {
-        const sv = seat.assignedRollNo !== null ? sevakByRoll.get(seat.assignedRollNo) : undefined;
+    // Sheet 2: Student Notice Board Seat Lookup (sorted numerically by Roll No, zero ObjectIds)
+    const assignedRows = [...workingLayout.seats]
+      .filter((seat) => seat.status === "Available" && seat.assignedRollNo !== null)
+      .sort((a, b) => (a.assignedRollNo || 0) - (b.assignedRollNo || 0))
+      .map((seat) => {
+        const sv = sevakByRoll.get(seat.assignedRollNo!);
         return [
-          seat.seatId,
-          seat.rowLabel,
-          seat.sectionIndex + 1,
-          seat.status,
-          seat.isPinned ? "Yes" : "No",
           seat.assignedRollNo ?? "",
           sv?.ytkId || "",
           sv?.fullName || "",
-          sv?.height ?? "",
-          sv ? (sv.hasGoggles ? "Yes" : "No") : "",
+          seat.seatId,
+          `Row ${seat.rowLabel}`,
+          `Block ${seat.sectionIndex + 1}`,
+          seat.isPinned ? "Pinned" : "Standard",
+          sv?.hasGoggles ? "Yes" : "No",
         ];
-      }),
+      });
+
+    const lookupSheetRows: (string | number)[][] = [
+      [`Yuva Talim Kendra — Student Seating Notice Board (${workingLayout.name})`],
+      [`Batch: ${workingLayout.talimBatch}`, `Assigned Students: ${assignedRows.length}`],
+      [],
+      ["Roll No", "YTK ID", "Student Name", "Seat No", "Row", "Block", "Seat Lock", "Goggles"],
+      ...assignedRows,
     ];
 
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(gridRows), "Visual Chart");
-    const wsDir = XLSX.utils.aoa_to_sheet(directoryRows);
-    wsDir["!cols"] = [
-      { wch: 10 },
-      { wch: 8 },
-      { wch: 10 },
-      { wch: 12 },
-      { wch: 8 },
-      { wch: 10 },
-      { wch: 16 },
-      { wch: 28 },
-      { wch: 10 },
-      { wch: 10 },
-    ];
-    XLSX.utils.book_append_sheet(wb, wsDir, "Seat Directory");
+    const wsGrid = XLSX.utils.aoa_to_sheet(gridRows);
+    wsGrid["!cols"] = sectionHeaderRow.map((h) => ({
+      wch: h === "Aisle" ? 6 : h === "Row" ? 10 : 24,
+    }));
+    XLSX.utils.book_append_sheet(wb, wsGrid, "Visual Blueprint");
+
+    const wsLookup = XLSX.utils.aoa_to_sheet(lookupSheetRows);
+    wsLookup["!cols"] = buildAutoColWidths(
+      ["Roll No", "YTK ID", "Student Name", "Seat No", "Row", "Block", "Seat Lock", "Goggles"],
+      assignedRows
+    );
+    XLSX.utils.book_append_sheet(wb, wsLookup, "Student Seat Lookup");
 
     const slug = workingLayout.name.replace(/[^a-zA-Z0-9_-]+/g, "_").replace(/^_|_$/g, "");
     XLSX.writeFile(wb, `${slug || "Classroom"}_Seating_${workingLayout.talimBatch}.xlsx`);
-    toast.success("Seating chart downloaded.");
+    toast.success("Formatted seating arrangement Excel downloaded.");
   };
 
   return (
@@ -1145,14 +1240,21 @@ export default function SeatingArrangementPage() {
                               <div
                                 key={seat.seatId}
                                 draggable={seat.status === "Available"}
-                                onDragStart={() => setDraggedSeatId(seat.seatId)}
+                                onDragStart={() => {
+                                  setDraggedUnassignedRoll(null);
+                                  setDraggedSeatId(seat.seatId);
+                                }}
                                 onDragEnd={() => {
                                   setDraggedSeatId(null);
                                   setDragOverSeatId(null);
+                                  setDragOverUnassigned(false);
                                 }}
                                 onDragOver={(e) => {
                                   e.preventDefault();
-                                  if (draggedSeatId && draggedSeatId !== seat.seatId) {
+                                  if (
+                                    (draggedSeatId && draggedSeatId !== seat.seatId) ||
+                                    draggedUnassignedRoll !== null
+                                  ) {
                                     setDragOverSeatId(seat.seatId);
                                   }
                                 }}
@@ -1262,23 +1364,46 @@ export default function SeatingArrangementPage() {
             </div>
           </div>
 
-          {/* Unassigned Batch Sevaks Panel */}
-          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 space-y-3 print:hidden">
-            <div className="flex items-center justify-between gap-3">
+          {/* Unassigned Batch Sevaks Panel (Bidirectional Drag & Drop Target) */}
+          <div
+            onDragOver={(e) => {
+              if (draggedSeatId) {
+                e.preventDefault();
+                setDragOverUnassigned(true);
+              }
+            }}
+            onDragLeave={() => setDragOverUnassigned(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              handleDropOnUnassignedPool();
+            }}
+            className={`bg-white dark:bg-[#111] rounded-2xl border p-5 space-y-3 transition print:hidden ${
+              dragOverUnassigned
+                ? "border-2 border-dashed border-blue-500 bg-blue-50/40 dark:bg-blue-950/20"
+                : draggedSeatId
+                ? "border-2 border-dashed border-amber-400"
+                : "border-slate-200/80 dark:border-zinc-800 shadow-xs"
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Users className="w-4 h-4 text-blue-600" />
-                <h2 className="text-sm font-semibold text-slate-900">
+                <h2 className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
                   Unassigned Sevaks ({unassignedSevaks.length})
                 </h2>
               </div>
-              <span className="text-[11px] text-slate-500">
-                Click any Sevak to seat them in the next open slot
+              <span className="text-[11px] text-slate-500 dark:text-zinc-400">
+                {draggedSeatId
+                  ? "Drop seated Sevak here to unassign and empty their seat"
+                  : "Drag any chip onto a seat, click to auto-place, or drag a seat back here"}
               </span>
             </div>
 
             {unassignedSevaks.length === 0 ? (
-              <p className="text-xs text-emerald-700 bg-emerald-50 rounded-xl px-4 py-2.5 font-medium">
-                All eligible Sevaks in this batch are assigned seats.
+              <p className="text-xs text-emerald-700 bg-emerald-50 dark:bg-emerald-950/30 dark:text-emerald-300 rounded-xl px-4 py-2.5 font-medium">
+                {draggedSeatId
+                  ? "Drop here to unassign this Sevak from their current seat."
+                  : "All eligible Sevaks in this batch are assigned seats."}
               </p>
             ) : (
               <div className="flex flex-wrap gap-2 max-h-48 overflow-y-auto">
@@ -1286,11 +1411,20 @@ export default function SeatingArrangementPage() {
                   <button
                     key={sv._id}
                     type="button"
+                    draggable
+                    onDragStart={() => {
+                      setDraggedSeatId(null);
+                      setDraggedUnassignedRoll(sv.rollNo);
+                    }}
+                    onDragEnd={() => {
+                      setDraggedUnassignedRoll(null);
+                      setDragOverSeatId(null);
+                    }}
                     onClick={() => quickAssignToNextOpenSeat(sv)}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 px-3 py-1.5 text-xs transition cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#171717] hover:bg-blue-50 hover:border-blue-300 px-3 py-1.5 text-xs transition cursor-grab active:cursor-grabbing"
                   >
                     <span className="font-mono font-bold text-blue-600">#{sv.rollNo}</span>
-                    <span className="font-medium text-slate-800">{sv.fullName}</span>
+                    <span className="font-medium text-slate-800 dark:text-zinc-200">{sv.fullName}</span>
                     {sv.hasGoggles && (
                       <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">
                         Specs
@@ -1324,7 +1458,7 @@ export default function SeatingArrangementPage() {
           </DialogHeader>
 
           <form onSubmit={handleSaveClassroomMap} className="space-y-4 mt-2">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
               <div className="sm:col-span-2 space-y-1.5">
                 <Label htmlFor="hall-name" className="text-xs font-medium text-slate-700">
                   Classroom / Hall Name *
@@ -1340,7 +1474,7 @@ export default function SeatingArrangementPage() {
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="sections-count" className="text-xs font-medium text-slate-700">
-                  Sections / Aisles
+                  Sections / Blocks
                 </Label>
                 <Input
                   id="sections-count"
@@ -1349,6 +1483,21 @@ export default function SeatingArrangementPage() {
                   max={6}
                   value={sectionsCount}
                   onChange={(e) => handleSectionsChange(Number(e.target.value))}
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="benches-per-block" className="text-xs font-medium text-slate-700">
+                  Benches / Block
+                </Label>
+                <Input
+                  id="benches-per-block"
+                  type="number"
+                  min={1}
+                  max={20}
+                  value={defaultBenchesPerBlock}
+                  onChange={(e) => handleDefaultBenchesChange(Number(e.target.value))}
+                  title="Sets bench/seat count across all rows and blocks; customize individual blocks below if needed"
                   className="h-9 text-xs"
                 />
               </div>

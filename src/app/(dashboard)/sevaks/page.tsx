@@ -4,10 +4,14 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { useBatch } from "@/context/BatchContext";
-import { Pagination } from "@/components/ui/Pagination";
 import { TableRowsSkeleton } from "@/components/ui/PageSkeletons";
 import { FilterSelect, type FilterOption } from "@/components/ui/FilterSelect";
 import { ShareRegistrationLinkButton } from "@/components/sevaks/ShareRegistrationLinkButton";
+import { BulkPhotoUploadDialog } from "@/components/sevaks/BulkPhotoUploadDialog";
+import {
+  SevakDirectoryExportDialog,
+  type ExportableSevakRow,
+} from "@/components/sevaks/SevakDirectoryExportDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -30,47 +34,17 @@ import {
   Hash,
 } from "lucide-react";
 
-interface NamedValue {
-  _id?: string;
-  name?: string;
-}
-
 interface RoomOption {
   _id: string;
   roomNumber: string;
   floor: string;
 }
 
-interface SevakRow {
-  _id: string;
-  ytkId?: string;
-  rollNumber?: number;
-  rollNo?: number;
-  status: string;
-  personal?: {
-    firstName?: string;
-    middleName?: string;
-    lastName?: string;
+interface SevakRow extends ExportableSevakRow {
+  personal?: ExportableSevakRow["personal"] & {
     latestPhotoUrl?: string;
     sevakPhotoUrl?: string;
   };
-  addresses?: {
-    current?: {
-      cityVillage?: string | NamedValue;
-      cityArea?: string | NamedValue;
-    };
-    talimKshetra?: string | NamedValue;
-  };
-  contact?: {
-    primary?: {
-      mobileNo?: string;
-    };
-  };
-  roomAllocation?: {
-    roomId?: string;
-    roomNumber: string;
-    sleepingType: string;
-  } | null;
 }
 
 interface FilterMeta {
@@ -129,11 +103,6 @@ export default function SevakDirectoryPage() {
   const [sevaks, setSevaks] = useState<SevakRow[]>([]);
   const [kshetraMap, setKshetraMap] = useState<Record<string, string>>({});
   const [rooms, setRooms] = useState<RoomOption[]>([]);
-  const [pageState, setPageState] = useState<{ batch: string; page: number }>({
-    batch: selectedBatch,
-    page: 1,
-  });
-  const [totalPages, setTotalPages] = useState(1);
   const [total, setTotal] = useState(0);
 
   const [filters, setFilters] = useState<FilterState>(INITIAL_FILTERS);
@@ -150,10 +119,6 @@ export default function SevakDirectoryPage() {
   const [deleting, setDeleting] = useState(false);
   const metaLoadedBatchRef = useRef<string | null>(null);
 
-  const page = pageState.batch === selectedBatch ? pageState.page : 1;
-  const setPage = (newPage: number) =>
-    setPageState({ batch: selectedBatch, page: newPage });
-
   // Debounce free-text inputs (search & roll)
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -164,7 +129,7 @@ export default function SevakDirectoryPage() {
 
   const queryString = useMemo(() => {
     const params = new URLSearchParams();
-    params.set("page", String(page));
+    params.set("limit", "all");
     if (selectedBatch) params.set("batch", selectedBatch);
     if (debouncedText.search.trim()) params.set("search", debouncedText.search.trim());
     if (debouncedText.roll.trim()) params.set("roll", debouncedText.roll.trim());
@@ -184,7 +149,6 @@ export default function SevakDirectoryPage() {
     params.set("view", "directory");
     return params.toString();
   }, [
-    page,
     selectedBatch,
     debouncedText.search,
     debouncedText.roll,
@@ -209,13 +173,11 @@ export default function SevakDirectoryPage() {
 
   const updateFilter = <K extends keyof FilterState>(key: K, value: FilterState[K]) => {
     setFilters((prev) => ({ ...prev, [key]: value }));
-    setPage(1);
   };
 
   const clearAllFilters = () => {
     setFilters(INITIAL_FILTERS);
     setDebouncedText({ search: "", roll: "" });
-    setPage(1);
   };
 
   useEffect(() => {
@@ -228,7 +190,6 @@ export default function SevakDirectoryPage() {
       .then((res) => res.json())
       .then((data) => {
         setSevaks(data.sevaks || []);
-        setTotalPages(data.totalPages || 1);
         setTotal(data.total || 0);
         if (data.meta) {
           setMeta(data.meta);
@@ -429,6 +390,15 @@ export default function SevakDirectoryPage() {
           </p>
         </div>
         <div className="flex items-center flex-wrap gap-2">
+          <BulkPhotoUploadDialog
+            batch={selectedBatch}
+            onUploaded={() => setRefreshTick((t) => t + 1)}
+          />
+          <SevakDirectoryExportDialog
+            sevaks={sevaks}
+            batch={selectedBatch}
+            kshetraMap={kshetraMap}
+          />
           <ShareRegistrationLinkButton />
           <Link href="/sevaks/register">
             <Button className="rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs cursor-pointer">
@@ -512,7 +482,6 @@ export default function SevakDirectoryPage() {
                         ? ""
                         : prev.cityArea,
                   }));
-                  setPage(1);
                 }}
               />
             </div>
@@ -755,19 +724,19 @@ export default function SevakDirectoryPage() {
           )}
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-slate-200 bg-slate-50/60 text-[11px] font-semibold uppercase text-slate-500">
-                <th className="py-3 px-4">Roll No</th>
-                <th className="py-3 px-4">Photo</th>
-                <th className="py-3 px-4">YTK ID</th>
-                <th className="py-3 px-4">Full Name</th>
-                <th className="py-3 px-4">City / Area / Kshetra</th>
-                <th className="py-3 px-4">Room</th>
-                <th className="py-3 px-4">Mobile</th>
-                <th className="py-3 px-4">Sevak Status</th>
-                <th className="py-3 px-4 text-right">Actions</th>
+        <div className="overflow-x-auto max-h-[70vh] overflow-y-auto">
+          <table className="w-full min-w-[1060px] text-left border-collapse">
+            <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-[#161616]">
+              <tr className="border-b border-slate-200 dark:border-zinc-800 text-[11px] font-semibold uppercase text-slate-500">
+                <th className="py-3 px-4 whitespace-nowrap">Roll No</th>
+                <th className="py-3 px-4 whitespace-nowrap">Photo</th>
+                <th className="py-3 px-4 whitespace-nowrap">YTK ID</th>
+                <th className="py-3 px-4 min-w-[210px] whitespace-nowrap">Full Name</th>
+                <th className="py-3 px-4 min-w-[200px] whitespace-nowrap">City / Area / Kshetra</th>
+                <th className="py-3 px-4 min-w-[145px] whitespace-nowrap">Room</th>
+                <th className="py-3 px-4 whitespace-nowrap">Mobile</th>
+                <th className="py-3 px-4 min-w-[270px] whitespace-nowrap">Sevak Status</th>
+                <th className="py-3 px-4 text-right whitespace-nowrap">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
@@ -815,10 +784,10 @@ export default function SevakDirectoryPage() {
                       : kshetraMap[String(kshetraVal || "")] || String(kshetraVal || "") || "—";
                   return (
                     <tr key={s._id} className="hover:bg-slate-50/80">
-                      <td className="py-3 px-4 font-semibold text-slate-700">
+                      <td className="py-3 px-4 font-semibold text-slate-700 whitespace-nowrap">
                         {s.rollNumber ?? s.rollNo ?? "—"}
                       </td>
-                      <td className="py-3 px-4">
+                      <td className="py-3 px-4 whitespace-nowrap">
                         {avatarUrl ? (
                           <img
                             src={avatarUrl}
@@ -831,9 +800,9 @@ export default function SevakDirectoryPage() {
                           </div>
                         )}
                       </td>
-                      <td className="py-3 px-4 font-mono font-semibold text-blue-600">{s.ytkId}</td>
-                      <td className="py-3 px-4 font-medium text-slate-900">{fullName}</td>
-                      <td className="py-3 px-4 text-slate-600">
+                      <td className="py-3 px-4 font-mono font-semibold text-blue-600 whitespace-nowrap">{s.ytkId}</td>
+                      <td className="py-3 px-4 font-medium text-slate-900 whitespace-nowrap">{fullName}</td>
+                      <td className="py-3 px-4 text-slate-600 whitespace-nowrap">
                         <div className="font-medium text-slate-800">
                           {cityDisplay || "—"}
                           {areaDisplay ? (
@@ -844,20 +813,20 @@ export default function SevakDirectoryPage() {
                           {kshetraDisplay || "—"}
                         </div>
                       </td>
-                      <td className="py-3 px-4">
+                      <td className="py-3 px-4 whitespace-nowrap">
                         {s.roomAllocation ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700 whitespace-nowrap">
                             Rm {s.roomAllocation.roomNumber} · {s.roomAllocation.sleepingType}
                           </span>
                         ) : (
                           <span className="text-slate-400">—</span>
                         )}
                       </td>
-                      <td className="py-3 px-4 text-slate-600">
+                      <td className="py-3 px-4 text-slate-600 whitespace-nowrap">
                         {s.contact?.primary?.mobileNo || "—"}
                       </td>
-                      <td className="py-3 px-4">
-                        <div className="flex items-center gap-3">
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <div className="flex items-center gap-3 whitespace-nowrap">
                           {["Not Arrived", "Arrived", "Not Complete"].map((st) => (
                             <label key={st} className="inline-flex items-center gap-1 cursor-pointer">
                               <input
@@ -916,7 +885,15 @@ export default function SevakDirectoryPage() {
           </table>
         </div>
 
-        <Pagination page={page} totalPages={totalPages} totalItems={total} onPageChange={setPage} />
+        <div className="flex items-center justify-between border-t border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#111] px-4 py-3 text-xs text-slate-600 dark:text-zinc-400 rounded-b-xl">
+          <span>
+            Showing all <span className="font-semibold text-slate-900 dark:text-zinc-100">{sevaks.length}</span> matching Sevak(s)
+            {meta?.totalInBatch ? ` out of ${meta.totalInBatch} in batch` : ""}
+          </span>
+          <span className="text-[11px] text-slate-400">
+            Scroll vertically &amp; horizontally to view full details
+          </span>
+        </div>
       </div>
 
       {/* Delete Confirmation Popup */}

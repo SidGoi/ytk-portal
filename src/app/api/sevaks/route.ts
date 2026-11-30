@@ -313,11 +313,28 @@ export async function GET(req: Request) {
 
     await connectDB();
     const { searchParams } = new URL(req.url);
-    const page = Math.max(1, Number(searchParams.get("page") || 1));
-    const limit = Math.min(100, Math.max(1, Number(searchParams.get("limit") || 20)));
+    const mode = (searchParams.get("mode") || "").trim();
+    const batch = (searchParams.get("batch") || "").trim();
+
+    if (mode === "nextRoll") {
+      const rollFilter = batch ? { talimBatch: batch.toUpperCase() } : {};
+      const lastRollDoc = await Sevak.findOne(rollFilter)
+        .sort({ rollNumber: -1 })
+        .select("rollNumber")
+        .lean<{ rollNumber?: number } | null>();
+      return NextResponse.json({
+        nextRollNumber: Number(lastRollDoc?.rollNumber || 0) + 1,
+      });
+    }
+
+    const rawLimit = (searchParams.get("limit") || "").trim();
+    const isAll = rawLimit === "all";
+    const page = isAll ? 1 : Math.max(1, Number(searchParams.get("page") || 1));
+    const limit = isAll
+      ? 5000
+      : Math.min(5000, Math.max(1, Number(rawLimit || 20)));
     const search = (searchParams.get("search") || "").trim();
     const status = (searchParams.get("status") || "").trim();
-    const batch = (searchParams.get("batch") || "").trim();
     const roll = (searchParams.get("roll") || "").trim();
     const rollFrom = (searchParams.get("rollFrom") || "").trim();
     const rollTo = (searchParams.get("rollTo") || "").trim();
@@ -404,10 +421,19 @@ export async function GET(req: Request) {
       }
     }
 
-    const needMasters = includeMeta || Boolean(kshetra || bloodGroup || caste || category);
+    const needMasters =
+      includeMeta ||
+      view === "directory" ||
+      Boolean(kshetra || bloodGroup || caste || category);
     const masterItems: MasterDoc[] = [];
     if (needMasters) {
-      const cats = ["KSHETRA", "BLOOD_GROUP", "CASTE", "CATEGORY"];
+      const cats = [
+        "KSHETRA",
+        "BLOOD_GROUP",
+        "CASTE",
+        "CATEGORY",
+        "PREFERRED_LANGUAGE",
+      ];
       const catDocs = (await MasterItem.find({
         $or: [{ categoryKey: { $in: cats } }, { category: { $in: cats } }],
       })
@@ -495,10 +521,13 @@ export async function GET(req: Request) {
     const sortSpec = buildSortSpec(sort, Boolean(batch));
     const cityBaseQuery = batch ? { talimBatch: batch } : {};
 
-    const findQuery = Sevak.find(query).sort(sortSpec).skip((page - 1) * limit).limit(limit);
+    const findQuery = Sevak.find(query).sort(sortSpec);
+    if (!isAll) {
+      findQuery.skip((page - 1) * limit).limit(limit);
+    }
     if (view === "directory") {
       findQuery.select(
-        "ytkId talimBatch rollNumber status personal.firstName personal.middleName personal.lastName personal.latestPhotoUrl personal.sevakPhotoUrl addresses.current.cityVillage addresses.current.cityArea addresses.talimKshetra contact.primary.mobileNo"
+        "ytkId talimBatch rollNumber status personal addresses contact satsang.bapsId educations employments other.preferredLanguage createdAt"
       );
     }
 
@@ -530,10 +559,42 @@ export async function GET(req: Request) {
       ])
     );
 
-    const enrichedSevaks = sevaks.map((s) => ({
-      ...s,
-      roomAllocation: allocMap.get(s._id.toString()) || null,
-    }));
+    const masterById = new Map<string, string>();
+    for (const m of masterItems) {
+      masterById.set(String(m._id), m.name);
+    }
+    const resolveMasterLabel = (val: unknown): string => {
+      if (!val) return "";
+      if (typeof val === "object") {
+        const obj = val as { _id?: unknown; name?: unknown };
+        if (obj.name) return String(obj.name).trim();
+        if (obj._id) return masterById.get(String(obj._id)) || "";
+        return "";
+      }
+      const s = String(val).trim();
+      if (mongoose.Types.ObjectId.isValid(s)) {
+        return masterById.get(s) || "";
+      }
+      return s;
+    };
+
+    const enrichedSevaks = sevaks.map((s) => {
+      const personal = (s.personal || {}) as Record<string, unknown>;
+      const addresses = (s.addresses || {}) as Record<string, unknown>;
+      const other = (s.other || {}) as Record<string, unknown>;
+      return {
+        ...s,
+        roomAllocation: allocMap.get(s._id.toString()) || null,
+        resolvedNames: {
+          kshetra: resolveMasterLabel(addresses.talimKshetra),
+          submittedFromKshetra: resolveMasterLabel(addresses.submittedFromKshetra),
+          bloodGroup: resolveMasterLabel(personal.bloodGroup),
+          caste: resolveMasterLabel(personal.caste),
+          category: resolveMasterLabel(personal.category),
+          preferredLanguage: resolveMasterLabel(other.preferredLanguage),
+        },
+      };
+    });
 
     const cities = (rawCities as unknown[])
       .map((c) => (typeof c === "string" ? c.trim() : ""))
@@ -567,38 +628,103 @@ export async function POST(req: Request) {
     await connectDB();
     const rawBody = await req.json();
     const body = stripEmptyStrings(rawBody) as Record<string, unknown>;
+    delete body._id;
+    delete body.ytkId;
+    delete body.createdAt;
+    delete body.updatedAt;
 
     const batchCode = String(body.talimBatch || "").trim().toUpperCase();
     if (!batchCode) {
       return NextResponse.json({ error: "Talim Batch is required." }, { status: 400 });
     }
 
-    // Generate sequential YTK ID for this batch: e.g., YTK2026F001
-    const prefix = `YTK${batchCode}`;
-    const lastSevak = await Sevak.findOne({ ytkId: { $regex: `^${prefix}` } })
-      .sort({ ytkId: -1 })
-      .select("ytkId")
-      .lean<{ ytkId?: string } | null>();
-
-    let nextSeq = 1;
-    if (lastSevak?.ytkId) {
-      const numPart = String(lastSevak.ytkId).replace(prefix, "");
-      const parsed = parseInt(numPart, 10);
-      if (!Number.isNaN(parsed)) nextSeq = parsed + 1;
+    const rollNum = Number(body.rollNumber);
+    if (!Number.isInteger(rollNum) || rollNum < 1) {
+      return NextResponse.json(
+        { error: "Roll Number must be a positive whole number." },
+        { status: 400 }
+      );
     }
-    const ytkId = `${prefix}${String(nextSeq).padStart(3, "0")}`;
 
-    const created = await Sevak.create({
-      ...body,
-      talimBatch: batchCode,
-      ytkId,
-    });
+    const personal = (body.personal || {}) as Record<string, unknown>;
+    if (
+      !String(personal.firstName || "").trim() ||
+      !String(personal.middleName || "").trim() ||
+      !String(personal.lastName || "").trim() ||
+      !String(personal.birthDate || "").trim()
+    ) {
+      return NextResponse.json(
+        { error: "First Name, Middle Name, Last Name, and Birth Date are required." },
+        { status: 400 }
+      );
+    }
+
+    if (personal.height !== undefined) {
+      const parsedHeight = Number(personal.height);
+      if (Number.isFinite(parsedHeight) && parsedHeight > 0 && parsedHeight < 10) {
+        personal.height = parsedHeight;
+      } else {
+        delete personal.height;
+      }
+      body.personal = personal;
+    }
+
+    // Generate next numeric YTK ID for this batch (avoids lexicographical sort traps above 99/999)
+    const prefix = `YTK${batchCode}`;
+    const escapedPrefix = escapeRegex(prefix);
+    const existingIds = await Sevak.find({ ytkId: { $regex: `^${escapedPrefix}` } })
+      .select("ytkId")
+      .lean<Array<{ ytkId?: string }>>();
+
+    let maxSeq = 0;
+    for (const row of existingIds) {
+      const suffix = String(row.ytkId || "").replace(prefix, "");
+      const parsed = parseInt(suffix, 10);
+      if (!Number.isNaN(parsed) && parsed > maxSeq) maxSeq = parsed;
+    }
+
+    let created = null;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const ytkId = `${prefix}${String(maxSeq + 1 + attempt).padStart(3, "0")}`;
+      try {
+        created = await Sevak.create({
+          ...body,
+          talimBatch: batchCode,
+          rollNumber: rollNum,
+          ytkId,
+        });
+        break;
+      } catch (err: unknown) {
+        const mongoErr = err as { code?: number; keyPattern?: Record<string, unknown> };
+        if (mongoErr?.code === 11000 && mongoErr?.keyPattern?.ytkId) {
+          continue;
+        }
+        throw err;
+      }
+    }
+
+    if (!created) {
+      return NextResponse.json(
+        { error: "Could not assign a unique YTK ID. Please try again." },
+        { status: 500 }
+      );
+    }
 
     return NextResponse.json(created, { status: 201 });
   } catch (err: unknown) {
     console.error("POST /api/sevaks error:", err);
-    const mongoErr = err as { code?: number; message?: string };
+    const mongoErr = err as {
+      code?: number;
+      keyPattern?: Record<string, unknown>;
+      message?: string;
+    };
     if (mongoErr?.code === 11000) {
+      if (mongoErr?.keyPattern?.rollNumber || mongoErr?.keyPattern?.talimBatch) {
+        return NextResponse.json(
+          { error: "This Roll Number is already registered in this Talim Batch. Choose another Roll Number." },
+          { status: 400 }
+        );
+      }
       return NextResponse.json(
         { error: "A Sevak with this Roll Number or YTK ID already exists in this Talim Batch." },
         { status: 400 }

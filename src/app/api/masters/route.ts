@@ -42,6 +42,43 @@ export async function GET(req: Request) {
 
     const { searchParams } = new URL(req.url);
     const summary = searchParams.get("summary");
+    const exportAll = searchParams.get("export") === "all";
+
+    if (exportAll) {
+      await ensureBatchesSyncedToMasters();
+      const docs = await MasterItem.find().lean();
+
+      const idToName = new Map<string, string>();
+      for (const doc of docs) {
+        const d = doc as { items?: IMasterValue[] };
+        for (const it of d.items || []) {
+          idToName.set(String(it._id), it.name);
+        }
+      }
+
+      const categories = docs.map((doc) => {
+        const d = doc as {
+          categoryKey?: string;
+          category?: string;
+          items?: IMasterValue[];
+        };
+        const key = (d.categoryKey || d.category || "").toUpperCase();
+        const items = (Array.isArray(d.items) ? d.items : [])
+          .slice()
+          .sort(
+            (a, b) =>
+              (a.sortOrder ?? 0) - (b.sortOrder ?? 0) ||
+              (a.name || "").localeCompare(b.name || "")
+          )
+          .map((it) => ({
+            ...it,
+            _id: String(it._id),
+            parentName: it.parentId ? idToName.get(String(it.parentId)) || "" : "",
+          }));
+        return { categoryKey: key, items };
+      });
+      return NextResponse.json({ categories });
+    }
 
     if (summary === "1") {
       await ensureBatchesSyncedToMasters();

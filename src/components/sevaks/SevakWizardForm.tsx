@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import { SmartDropdown } from "@/components/ui/SmartDropdown";
 import { GujaratiInput } from "@/components/ui/GujaratiInput";
 import { FileUploader } from "@/components/ui/FileUploader";
@@ -281,7 +282,7 @@ export function SevakWizardForm({ initialData }: { initialData?: any }) {
         },
       }));
     } else {
-      alert("No existing Sevak found with that YTK ID or Mobile Number.");
+      toast.error("No existing Sevak found with that YTK ID or Mobile Number.");
     }
   };
 
@@ -373,7 +374,7 @@ export function SevakWizardForm({ initialData }: { initialData?: any }) {
       router.push("/sevaks");
       router.refresh();
     } else {
-      alert(saved?.error || "Failed to save Sevak record.");
+      toast.error(saved?.error || "Failed to save Sevak record.");
     }
   };
 

@@ -30,6 +30,11 @@ export default function RootLayout({
       <body
         className={`${googleSans.className} font-sans antialiased bg-slate-50 text-slate-900 dark:bg-black dark:text-neutral-100`}
       >
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function(){try{var raw=localStorage.getItem("ytk_accent_vars_cache");if(!raw)return;var vars=JSON.parse(raw);var root=document.documentElement;for(var k in vars){if(Object.prototype.hasOwnProperty.call(vars,k))root.style.setProperty(k,vars[k]);}}catch(e){}})();`,
+          }}
+        />
         <ThemeProvider>
           {children}
           <Toaster

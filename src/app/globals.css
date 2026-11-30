@@ -5,7 +5,18 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-  --color-brand: #2563eb;
+  --color-brand: var(--accent-600);
+  --color-blue-50: var(--accent-50);
+  --color-blue-100: var(--accent-100);
+  --color-blue-200: var(--accent-200);
+  --color-blue-300: var(--accent-300);
+  --color-blue-400: var(--accent-400);
+  --color-blue-500: var(--accent-500);
+  --color-blue-600: var(--accent-600);
+  --color-blue-700: var(--accent-700);
+  --color-blue-800: var(--accent-800);
+  --color-blue-900: var(--accent-900);
+  --color-blue-950: var(--accent-950);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-google-sans), sans-serif;
@@ -52,6 +63,18 @@
 
 :root {
   color-scheme: light;
+  --accent-50: #eff6ff;
+  --accent-100: #dbeafe;
+  --accent-200: #bfdbfe;
+  --accent-300: #93c5fd;
+  --accent-400: #60a5fa;
+  --accent-500: #3b82f6;
+  --accent-600: #2563eb;
+  --accent-700: #1d4ed8;
+  --accent-800: #1e40af;
+  --accent-900: #1e3a8a;
+  --accent-950: #172554;
+  --accent-contrast: #ffffff;
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
@@ -113,7 +136,7 @@
   --chart-5: #333333;
   --sidebar: #111111;
   --sidebar-foreground: #f5f5f5;
-  --sidebar-primary: #3b82f6;
+  --sidebar-primary: var(--accent-500);
   --sidebar-primary-foreground: #ffffff;
   --sidebar-accent: #222222;
   --sidebar-accent-foreground: #f5f5f5;
@@ -213,26 +236,30 @@
     color: #ffffff;
   }
 
-  /* Neutral-friendly active & status tints (no dark blue panels) */
+  /* Dynamic Accent Color Adaptation (preserves neutral #000/#111/#222 surfaces while reflecting chosen palette) */
   :where(.dark) .bg-blue-50,
   :where(.dark) .bg-blue-50\/50 {
-    background-color: #222222;
+    background-color: color-mix(in srgb, var(--accent-500) 14%, #161616);
   }
   :where(.dark) .hover\:bg-blue-50:hover {
-    background-color: #2a2a2a;
+    background-color: color-mix(in srgb, var(--accent-500) 22%, #1c1c1c);
   }
   :where(.dark) .border-blue-200,
   :where(.dark) .border-blue-200\/70,
   :where(.dark) .border-blue-200\/80,
   :where(.dark) .border-blue-300 {
-    border-color: #383838;
+    border-color: color-mix(in srgb, var(--accent-500) 34%, #262626);
   }
   :where(.dark) .text-blue-700,
   :where(.dark) .text-blue-800 {
-    color: #e5e5e5;
+    color: var(--accent-300);
   }
   :where(.dark) .text-blue-600 {
-    color: #60a5fa;
+    color: var(--accent-400);
+  }
+  .bg-blue-600.text-white,
+  .bg-brand.text-white {
+    color: var(--accent-contrast);
   }
 
   :where(.dark) .bg-emerald-50 {

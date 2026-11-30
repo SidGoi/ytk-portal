@@ -6,7 +6,11 @@ import RegistrationInvite from "@/models/RegistrationInvite";
 import BatchStore from "@/models/BatchStore";
 import { ensureBatchesSyncedToMasters } from "@/lib/batchSync";
 import { syncExpiredInvites } from "@/lib/registrationInvite";
-import { recordAuditLog } from "@/lib/auditLogger";
+import {
+  computeFieldChanges,
+  formatFieldChangesSummary,
+  recordAuditLog,
+} from "@/lib/auditLogger";
 
 function computeExpiryDate(input: {
   durationValue?: number | null;
@@ -167,9 +171,7 @@ export async function PATCH(req: Request) {
     return NextResponse.json({ error: "Invite ID is required." }, { status: 400 });
   }
 
-  const existing = await RegistrationInvite.findById(body.id).lean<{
-    expiresAt?: Date | null;
-  } | null>();
+  const existing = await RegistrationInvite.findById(body.id).lean<Record<string, unknown> | null>();
   if (!existing) {
     return NextResponse.json({ error: "Registration link not found." }, { status: 404 });
   }
@@ -181,7 +183,7 @@ export async function PATCH(req: Request) {
     if (
       body.isActive &&
       existing.expiresAt &&
-      new Date(existing.expiresAt).getTime() <= Date.now() &&
+      new Date(existing.expiresAt as string | Date).getTime() <= Date.now() &&
       !(Number(body.durationValue) > 0)
     ) {
       updateFields.expiresAt = null;
@@ -210,6 +212,9 @@ export async function PATCH(req: Request) {
     return NextResponse.json({ error: "Registration link not found." }, { status: 404 });
   }
 
+  const changes = computeFieldChanges(existing, updateFields);
+  const diffSummary = formatFieldChangesSummary(changes);
+
   await recordAuditLog({
     session,
     req,
@@ -218,9 +223,11 @@ export async function PATCH(req: Request) {
     targetId: body.id,
     targetLabel: String(updated.label || body.id),
     talimBatch: typeof updated.talimBatch === "string" ? updated.talimBatch : undefined,
-    description: `Updated registration link "${String(updated.label || body.id)}" (${Object.keys(updateFields).join(", ")})`,
+    description: `Updated registration link "${String(updated.label || body.id)}"${
+      diffSummary ? ` · ${diffSummary}` : ""
+    }`,
     severity: body.regenerate ? "WARNING" : "INFO",
-    metadata: { updatedFields: Object.keys(updateFields) },
+    metadata: { changes, updatedFields: Object.keys(updateFields) },
   });
 
   return NextResponse.json({ invite: serializeInvite(updated) });

@@ -9,6 +9,7 @@ import {
   RoomLeaderHistory,
 } from "@/models/RoomAllocation";
 import {
+  pickNextVyavasthaNumber,
   runAutoRoomAllocation,
   type AllocatableRoom,
   type AllocatableSevak,
@@ -30,6 +31,7 @@ interface PopulatedAllocationLean {
   roomId?: { toString(): string } | null;
   talimBatch?: string;
   sleepingType: string;
+  vyavasthaNumber?: number | null;
   roomNumber: string;
   sevakId?: SevakDocLean | null;
 }
@@ -48,10 +50,26 @@ interface HistoryLean {
 interface ManualAllocationItem {
   sevakId: string;
   sleepingType: "Bed" | "Bedding";
+  vyavasthaNumber: number | null;
 }
 
 function getErrorMessage(err: unknown, fallback: string): string {
   return err instanceof Error ? err.message : fallback;
+}
+
+function getTotalSlots(room: {
+  roomOccupancy: number;
+  bedCount: number;
+  beddingCount: number;
+}): number {
+  return Math.max(room.roomOccupancy, room.bedCount + room.beddingCount);
+}
+
+function getSleepingTypeForVyavastha(
+  room: { bedCount: number },
+  vyavasthaNumber: number
+): "Bed" | "Bedding" {
+  return vyavasthaNumber <= room.bedCount ? "Bed" : "Bedding";
 }
 
 export async function GET(req: Request) {
@@ -110,41 +128,63 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: "Please select a Room." }, { status: 400 });
       }
 
-      // Normalize single or multi-sevak payload
-      const rawItems: { sevakId?: unknown; sleepingType?: unknown }[] = Array.isArray(
-        body.allocations
-      )
-        ? (body.allocations as { sevakId?: unknown; sleepingType?: unknown }[])
+      const rawItems: {
+        sevakId?: unknown;
+        sleepingType?: unknown;
+        vyavasthaNumber?: unknown;
+      }[] = Array.isArray(body.allocations)
+        ? (body.allocations as {
+            sevakId?: unknown;
+            sleepingType?: unknown;
+            vyavasthaNumber?: unknown;
+          }[])
         : body.sevakId
-        ? [{ sevakId: body.sevakId, sleepingType: body.sleepingType }]
+        ? [
+            {
+              sevakId: body.sevakId,
+              sleepingType: body.sleepingType,
+              vyavasthaNumber: body.vyavasthaNumber,
+            },
+          ]
         : [];
 
       const seenSevaks = new Set<string>();
-      const items: ManualAllocationItem[] = [];
+      const rawNormalized: {
+        sevakId: string;
+        sleepingType: string;
+        vyavasthaNumber: number | null;
+      }[] = [];
+
       for (const entry of rawItems) {
         const sid = String(entry?.sevakId || "").trim();
-        const st = String(entry?.sleepingType || "");
-        if (!sid) continue;
-        if (st !== "Bed" && st !== "Bedding") {
+        if (!sid || seenSevaks.has(sid)) continue;
+        seenSevaks.add(sid);
+        const rawVyav = entry?.vyavasthaNumber;
+        const parsedVyav =
+          rawVyav !== undefined && rawVyav !== null && String(rawVyav).trim() !== ""
+            ? Number(rawVyav)
+            : null;
+        if (parsedVyav !== null && (!Number.isInteger(parsedVyav) || parsedVyav < 1)) {
           return NextResponse.json(
-            { error: "Sleeping type must be Bed or Bedding for all selected Sevaks." },
+            { error: "Vyavastha Number must be a positive whole number." },
             { status: 400 }
           );
         }
-        if (!seenSevaks.has(sid)) {
-          seenSevaks.add(sid);
-          items.push({ sevakId: sid, sleepingType: st });
-        }
+        rawNormalized.push({
+          sevakId: sid,
+          sleepingType: String(entry?.sleepingType || ""),
+          vyavasthaNumber: parsedVyav,
+        });
       }
 
-      if (items.length === 0) {
+      if (rawNormalized.length === 0) {
         return NextResponse.json(
           { error: "Please select at least one Sevak to allocate." },
           { status: 400 }
         );
       }
 
-      const sevakIds = items.map((i) => i.sevakId);
+      const sevakIds = rawNormalized.map((i) => i.sevakId);
 
       const [room, targetSevaks, existingAllocs, rawRoomOccupants] = await Promise.all([
         Room.findById(roomId),
@@ -156,7 +196,10 @@ export async function POST(req: Request) {
       ]);
 
       if (!room || !room.isActive) {
-        return NextResponse.json({ error: "Selected Room is invalid or inactive." }, { status: 400 });
+        return NextResponse.json(
+          { error: "Selected Room is invalid or inactive." },
+          { status: 400 }
+        );
       }
       if (targetSevaks.length !== sevakIds.length) {
         return NextResponse.json(
@@ -165,12 +208,7 @@ export async function POST(req: Request) {
         );
       }
 
-      const sevakMap = new Map(targetSevaks.map((s) => [s._id.toString(), s]));
-      const existingAllocMap = new Map(
-        existingAllocs.map((a) => [a.sevakId.toString(), a])
-      );
-
-      // Determine batch scope from selected batch or selected Sevaks
+      const totalSlots = getTotalSlots(room);
       const activeBatch =
         String(body.talimBatch || "").trim() ||
         String(targetSevaks[0]?.talimBatch || "").trim();
@@ -182,6 +220,52 @@ export async function POST(req: Request) {
               (o.talimBatch === activeBatch || o.sevakId?.talimBatch === activeBatch)
           )
         : rawRoomOccupants.filter((o) => Boolean(o.sevakId));
+
+      const usedVyavastha = new Set<number>();
+      for (const occ of sameBatchOccupants) {
+        if (typeof occ.vyavasthaNumber === "number" && occ.vyavasthaNumber >= 1) {
+          usedVyavastha.add(occ.vyavasthaNumber);
+        }
+      }
+
+      // Resolve sleepingType & validate explicit vyavasthaNumbers
+      const items: ManualAllocationItem[] = [];
+      for (const entry of rawNormalized) {
+        let sleepingType: "Bed" | "Bedding";
+        if (entry.vyavasthaNumber !== null) {
+          if (entry.vyavasthaNumber > totalSlots) {
+            return NextResponse.json(
+              {
+                error: `Vyavastha #${entry.vyavasthaNumber} exceeds Room ${room.roomNumber} capacity (${totalSlots}).`,
+              },
+              { status: 400 }
+            );
+          }
+          if (usedVyavastha.has(entry.vyavasthaNumber)) {
+            return NextResponse.json(
+              {
+                error: `Vyavastha #${entry.vyavasthaNumber} in Room ${room.roomNumber} is already assigned or selected twice.`,
+              },
+              { status: 400 }
+            );
+          }
+          usedVyavastha.add(entry.vyavasthaNumber);
+          sleepingType = getSleepingTypeForVyavastha(room, entry.vyavasthaNumber);
+        } else {
+          if (entry.sleepingType !== "Bed" && entry.sleepingType !== "Bedding") {
+            return NextResponse.json(
+              { error: "Sleeping type must be Bed or Bedding for all selected Sevaks." },
+              { status: 400 }
+            );
+          }
+          sleepingType = entry.sleepingType;
+        }
+        items.push({
+          sevakId: entry.sevakId,
+          sleepingType,
+          vyavasthaNumber: entry.vyavasthaNumber,
+        });
+      }
 
       if (sameBatchOccupants.length + items.length > room.roomOccupancy) {
         return NextResponse.json(
@@ -226,13 +310,23 @@ export async function POST(req: Request) {
         );
       }
 
+      const sevakMap = new Map(targetSevaks.map((s) => [s._id.toString(), s]));
+      const existingAllocMap = new Map(
+        existingAllocs.map((a) => [a.sevakId.toString(), a])
+      );
+
       const now = new Date();
       for (const item of items) {
         const sevak = sevakMap.get(item.sevakId)!;
         const existingAlloc = existingAllocMap.get(item.sevakId);
         const sevakBatch = String(sevak.talimBatch || activeBatch || "");
 
-        // If Sevak is leaving another room where they were active Room Leader, end that leadership
+        const assignedVyavastha =
+          item.vyavasthaNumber !== null
+            ? item.vyavasthaNumber
+            : pickNextVyavasthaNumber(room, item.sleepingType, usedVyavastha);
+        usedVyavastha.add(assignedVyavastha);
+
         if (existingAlloc && existingAlloc.roomId.toString() !== roomId) {
           await RoomLeaderHistory.updateMany(
             { roomId: existingAlloc.roomId, sevakId: item.sevakId, isActive: true },
@@ -248,6 +342,7 @@ export async function POST(req: Request) {
             roomId,
             roomNumber: room.roomNumber,
             sleepingType: item.sleepingType,
+            vyavasthaNumber: assignedVyavastha,
             allocationType: "Manual",
             criteriaUsed: [],
             allocatedBy: adminName,
@@ -262,6 +357,8 @@ export async function POST(req: Request) {
           sevakYtkId: sevak.ytkId,
           roomNumber: room.roomNumber,
           sleepingType: item.sleepingType,
+          previousVyavasthaNumber: existingAlloc?.vyavasthaNumber ?? null,
+          newVyavasthaNumber: assignedVyavastha,
           allocationType: "Manual",
           allocationDate: now,
           previousRoom: existingAlloc?.roomNumber || "",
@@ -330,7 +427,10 @@ export async function POST(req: Request) {
     );
     if (eligibleRooms.length === 0) {
       return NextResponse.json(
-        { error: "All active rooms are excluded. Please keep at least one room available for auto allocation." },
+        {
+          error:
+            "All active rooms are excluded. Please keep at least one room available for auto allocation.",
+        },
         { status: 400 }
       );
     }
@@ -383,7 +483,6 @@ export async function POST(req: Request) {
       (s) => !allocatedIds.has(s._id.toString())
     );
 
-    // Build history lookup per Sevak (matching roommates in the same room)
     const previousHistoryMap: Record<string, PreviousHistoryEntry> = {};
     const twelveHoursMs = 12 * 60 * 60 * 1000;
 
@@ -430,6 +529,7 @@ export async function POST(req: Request) {
       existingAllocations: currentAllocations.map((a) => ({
         roomId: a.roomId,
         sleepingType: a.sleepingType,
+        vyavasthaNumber: a.vyavasthaNumber,
         sevak: a.sevakId,
       })),
       previousHistoryMap,
@@ -450,6 +550,7 @@ export async function POST(req: Request) {
           roomId: roomIdStr,
           roomNumber: item.room.roomNumber,
           sleepingType: item.sleepingType,
+          vyavasthaNumber: item.vyavasthaNumber,
           allocationType: "Automatic",
           criteriaUsed: selectedCriteria,
           allocatedBy: adminName,
@@ -464,11 +565,13 @@ export async function POST(req: Request) {
         sevakYtkId: item.sevak.ytkId,
         roomNumber: item.room.roomNumber,
         sleepingType: item.sleepingType,
+        previousVyavasthaNumber: null,
+        newVyavasthaNumber: item.vyavasthaNumber,
         allocationType: "Automatic",
         allocationDate: now,
-        previousRoom: previousHistoryMap[item.sevak._id.toString()]?.lastRoom || "",
+        previousRoom: previousHistoryMap[sevakIdStr]?.lastRoom || "",
         previousSleepingType:
-          previousHistoryMap[item.sevak._id.toString()]?.lastSleepingType || "",
+          previousHistoryMap[sevakIdStr]?.lastSleepingType || "",
         newRoom: item.room.roomNumber,
         newSleepingType: item.sleepingType,
         criteriaUsed: selectedCriteria,
@@ -492,6 +595,214 @@ export async function POST(req: Request) {
     console.error("POST /api/room/allocate error:", err);
     return NextResponse.json(
       { error: getErrorMessage(err, "Failed to allocate rooms.") },
+      { status: 500 }
+    );
+  }
+}
+
+export async function PATCH(req: Request) {
+  try {
+    const session = await auth();
+    if (!session) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    const role = (session.user as SessionUser | undefined)?.role;
+    if (role !== "SUPER_ADMIN" && role !== "ADMIN") {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    await connectDB();
+    const body = (await req.json()) as {
+      sevakId?: string;
+      roomId?: string;
+      vyavasthaNumber?: number;
+      talimBatch?: string;
+    };
+    const sevakId = String(body.sevakId || "").trim();
+    const roomId = String(body.roomId || "").trim();
+    const vyavasthaNumber = Number(body.vyavasthaNumber);
+    const adminName = session.user?.name || "Admin";
+
+    if (!sevakId || !roomId || !Number.isInteger(vyavasthaNumber) || vyavasthaNumber < 1) {
+      return NextResponse.json(
+        { error: "Valid Sevak, Room, and Vyavastha Number are required." },
+        { status: 400 }
+      );
+    }
+
+    const [room, currentAlloc, sevak] = await Promise.all([
+      Room.findById(roomId),
+      RoomAllocation.findOne({ sevakId, roomId }),
+      Sevak.findById(sevakId),
+    ]);
+
+    if (!room || !room.isActive || !currentAlloc || !sevak) {
+      return NextResponse.json(
+        { error: "Room allocation record not found." },
+        { status: 404 }
+      );
+    }
+
+    const totalSlots = getTotalSlots(room);
+    if (vyavasthaNumber > totalSlots) {
+      return NextResponse.json(
+        { error: `Vyavastha Number must be between 1 and ${totalSlots}.` },
+        { status: 400 }
+      );
+    }
+
+    if (currentAlloc.vyavasthaNumber === vyavasthaNumber) {
+      return NextResponse.json({ success: true });
+    }
+
+    const activeBatch =
+      String(body.talimBatch || "").trim() ||
+      String(currentAlloc.talimBatch || sevak.talimBatch || "");
+
+    const roomOccupants = await RoomAllocation.find({
+      roomId,
+      sevakId: { $ne: sevakId },
+    })
+      .populate("sevakId", "ytkId personal talimBatch")
+      .lean<PopulatedAllocationLean[]>();
+
+    const sameBatchOthers = activeBatch
+      ? roomOccupants.filter(
+          (o) =>
+            Boolean(o.sevakId) &&
+            (o.talimBatch === activeBatch || o.sevakId?.talimBatch === activeBatch)
+        )
+      : roomOccupants.filter((o) => Boolean(o.sevakId));
+
+    const conflictOther = sameBatchOthers.find(
+      (o) => o.vyavasthaNumber === vyavasthaNumber
+    );
+
+    const newSleepingType = getSleepingTypeForVyavastha(room, vyavasthaNumber);
+    const oldVyavastha = currentAlloc.vyavasthaNumber ?? null;
+    const oldSleepingType = currentAlloc.sleepingType;
+    const now = new Date();
+
+    if (conflictOther && conflictOther.sevakId) {
+      // Determine target slot for the displaced occupant
+      const usedSet = new Set<number>();
+      for (const o of sameBatchOthers) {
+        if (
+          o._id.toString() !== conflictOther._id.toString() &&
+          typeof o.vyavasthaNumber === "number"
+        ) {
+          usedSet.add(o.vyavasthaNumber);
+        }
+      }
+      usedSet.add(vyavasthaNumber);
+
+      let otherNewVyavastha: number;
+      if (oldVyavastha !== null && !usedSet.has(oldVyavastha)) {
+        otherNewVyavastha = oldVyavastha;
+      } else {
+        otherNewVyavastha = pickNextVyavasthaNumber(
+          room,
+          conflictOther.sleepingType === "Bed" ? "Bed" : "Bedding",
+          usedSet
+        );
+      }
+
+      const otherNewSleeping = getSleepingTypeForVyavastha(room, otherNewVyavastha);
+      const otherOldSleeping = conflictOther.sleepingType;
+      const otherOldVyavastha = conflictOther.vyavasthaNumber ?? null;
+
+      await Promise.all([
+        RoomAllocation.findByIdAndUpdate(currentAlloc._id, {
+          $set: {
+            vyavasthaNumber,
+            sleepingType: newSleepingType,
+            allocationType: "Manual",
+            allocatedBy: adminName,
+          },
+        }),
+        RoomAllocation.findByIdAndUpdate(conflictOther._id, {
+          $set: {
+            vyavasthaNumber: otherNewVyavastha,
+            sleepingType: otherNewSleeping,
+            allocationType: "Manual",
+            allocatedBy: adminName,
+          },
+        }),
+        RoomAllocationHistory.create({
+          sevakId,
+          talimBatch: activeBatch,
+          sevakName: `${sevak.personal?.firstName || ""} ${sevak.personal?.lastName || ""}`.trim(),
+          sevakYtkId: sevak.ytkId,
+          roomNumber: room.roomNumber,
+          sleepingType: newSleepingType,
+          previousVyavasthaNumber: oldVyavastha,
+          newVyavasthaNumber: vyavasthaNumber,
+          allocationType: "Manual",
+          allocationDate: now,
+          previousRoom: room.roomNumber,
+          previousSleepingType: oldSleepingType,
+          newRoom: room.roomNumber,
+          newSleepingType,
+          criteriaUsed: [],
+          updatedBy: adminName,
+        }),
+        RoomAllocationHistory.create({
+          sevakId: conflictOther.sevakId._id.toString(),
+          talimBatch: activeBatch,
+          sevakName: `${conflictOther.sevakId.personal?.firstName || ""} ${conflictOther.sevakId.personal?.lastName || ""}`.trim(),
+          sevakYtkId: conflictOther.sevakId.ytkId,
+          roomNumber: room.roomNumber,
+          sleepingType: otherNewSleeping,
+          previousVyavasthaNumber: otherOldVyavastha,
+          newVyavasthaNumber: otherNewVyavastha,
+          allocationType: "Manual",
+          allocationDate: now,
+          previousRoom: room.roomNumber,
+          previousSleepingType: otherOldSleeping,
+          newRoom: room.roomNumber,
+          newSleepingType: otherNewSleeping,
+          criteriaUsed: [],
+          updatedBy: adminName,
+        }),
+      ]);
+
+      return NextResponse.json({ success: true, swapped: true });
+    }
+
+    await Promise.all([
+      RoomAllocation.findByIdAndUpdate(currentAlloc._id, {
+        $set: {
+          vyavasthaNumber,
+          sleepingType: newSleepingType,
+          allocationType: "Manual",
+          allocatedBy: adminName,
+        },
+      }),
+      RoomAllocationHistory.create({
+        sevakId,
+        talimBatch: activeBatch,
+        sevakName: `${sevak.personal?.firstName || ""} ${sevak.personal?.lastName || ""}`.trim(),
+        sevakYtkId: sevak.ytkId,
+        roomNumber: room.roomNumber,
+        sleepingType: newSleepingType,
+        previousVyavasthaNumber: oldVyavastha,
+        newVyavasthaNumber: vyavasthaNumber,
+        allocationType: "Manual",
+        allocationDate: now,
+        previousRoom: room.roomNumber,
+        previousSleepingType: oldSleepingType,
+        newRoom: room.roomNumber,
+        newSleepingType,
+        criteriaUsed: [],
+        updatedBy: adminName,
+      }),
+    ]);
+
+    return NextResponse.json({ success: true, swapped: false });
+  } catch (err: unknown) {
+    console.error("PATCH /api/room/allocate error:", err);
+    return NextResponse.json(
+      { error: getErrorMessage(err, "Failed to update Vyavastha Number.") },
       { status: 500 }
     );
   }

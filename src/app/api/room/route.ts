@@ -26,8 +26,9 @@ interface AllocationLean {
   _id: { toString(): string };
   roomId?: { toString(): string } | null;
   talimBatch?: string;
-  sevakId?: { _id?: { toString(): string }; talimBatch?: string } | null;
+  sevakId?: { _id?: { toString(): string }; talimBatch?: string; rollNumber?: number } | null;
   sleepingType: string;
+  vyavasthaNumber?: number | null;
 }
 
 interface LeaderLean {
@@ -77,7 +78,14 @@ export async function GET(req: Request) {
 
     const enriched = rooms.map((r) => {
       const rid = r._id.toString();
-      const occupants = batchAllocations.filter((a) => a.roomId?.toString() === rid);
+      const occupants = batchAllocations
+        .filter((a) => a.roomId?.toString() === rid)
+        .sort((a, b) => {
+          const av = typeof a.vyavasthaNumber === "number" ? a.vyavasthaNumber : Number.MAX_SAFE_INTEGER;
+          const bv = typeof b.vyavasthaNumber === "number" ? b.vyavasthaNumber : Number.MAX_SAFE_INTEGER;
+          if (av !== bv) return av - bv;
+          return (a.sevakId?.rollNumber || 0) - (b.sevakId?.rollNumber || 0);
+        });
       const occupantSevakIds = new Set(
         occupants.map((o) => o.sevakId?._id?.toString()).filter(Boolean)
       );

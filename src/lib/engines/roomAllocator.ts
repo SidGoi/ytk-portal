@@ -49,6 +49,7 @@ export interface AllocatableRoom {
 export interface ExistingAllocationRecord {
   roomId?: { toString(): string } | null;
   sleepingType: "Bed" | "Bedding" | string;
+  vyavasthaNumber?: number | null;
   sevak?: AllocatableSevak | null;
 }
 
@@ -64,6 +65,7 @@ interface RoomSlotState {
   room: AllocatableRoom;
   availableBeds: number;
   availableBedding: number;
+  usedVyavastha: Set<number>;
   assignedSevaks: AllocatableSevak[];
 }
 
@@ -74,6 +76,27 @@ function normVal(v: unknown): string {
     return String(rec._id || rec.name || "").trim();
   }
   return String(v).trim();
+}
+
+export function pickNextVyavasthaNumber(
+  room: Pick<AllocatableRoom, "bedCount" | "beddingCount" | "roomOccupancy">,
+  sleepingType: "Bed" | "Bedding",
+  usedSet: Set<number>
+): number {
+  const totalSlots = Math.max(room.roomOccupancy, room.bedCount + room.beddingCount);
+  if (sleepingType === "Bed") {
+    for (let n = 1; n <= room.bedCount; n++) {
+      if (!usedSet.has(n)) return n;
+    }
+  } else {
+    for (let n = room.bedCount + 1; n <= room.bedCount + room.beddingCount; n++) {
+      if (!usedSet.has(n)) return n;
+    }
+  }
+  for (let n = 1; n <= totalSlots; n++) {
+    if (!usedSet.has(n)) return n;
+  }
+  return totalSlots + 1;
 }
 
 export function runAutoRoomAllocation({
@@ -100,10 +123,17 @@ export function runAutoRoomAllocation({
       );
       const usedBeds = occupants.filter((o) => o.sleepingType === "Bed").length;
       const usedBedding = occupants.filter((o) => o.sleepingType === "Bedding").length;
+      const usedVyavastha = new Set<number>();
+      for (const o of occupants) {
+        if (typeof o.vyavasthaNumber === "number" && o.vyavasthaNumber >= 1) {
+          usedVyavastha.add(o.vyavasthaNumber);
+        }
+      }
       return {
         room,
         availableBeds: Math.max(0, room.bedCount - usedBeds),
         availableBedding: Math.max(0, room.beddingCount - usedBedding),
+        usedVyavastha,
         assignedSevaks: occupants
           .map((o) => o.sevak)
           .filter((s): s is AllocatableSevak => Boolean(s)),
@@ -114,6 +144,7 @@ export function runAutoRoomAllocation({
     sevak: AllocatableSevak;
     room: AllocatableRoom;
     sleepingType: "Bed" | "Bedding";
+    vyavasthaNumber: number;
   }[] = [];
 
   for (const sevak of sevaks) {
@@ -206,6 +237,13 @@ export function runAutoRoomAllocation({
       }
     }
 
+    const vyavasthaNumber = pickNextVyavasthaNumber(
+      bestState.room,
+      chosenSleeping,
+      bestState.usedVyavastha
+    );
+    bestState.usedVyavastha.add(vyavasthaNumber);
+
     if (chosenSleeping === "Bed") bestState.availableBeds -= 1;
     else bestState.availableBedding -= 1;
 
@@ -214,6 +252,7 @@ export function runAutoRoomAllocation({
       sevak,
       room: bestState.room,
       sleepingType: chosenSleeping,
+      vyavasthaNumber,
     });
   }
 

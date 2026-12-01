@@ -134,7 +134,6 @@ export const MASTER_REGISTRY: MasterDefinition[] = [
   { key: "INDUSTRY_TYPE", label: "Industry Type", group: "Education" },
   { key: "BUSINESS_TYPE", label: "Business Type", group: "Education" },
   { key: "TALENT", label: "Talent", group: "Education" },
-  { key: "TALENT_GRADE", label: "Talent Grade", group: "Education" },
   { key: "ACHIEVEMENT", label: "Achievement", group: "Education" },
 
   // 4. Satsang & Portal
@@ -148,6 +147,7 @@ export const MASTER_REGISTRY: MasterDefinition[] = [
   { key: "DESIGNATION", label: "Designation", group: "Satsang & Portal" },
   { key: "SWAYAMSEVAK_SEVA", label: "Swayamsevak Seva", group: "Satsang & Portal" },
   { key: "UTSAV", label: "Utsav", group: "Satsang & Portal" },
+  { key: "EVENT", label: "Events (Task Management)", group: "Satsang & Portal" },
   { key: "SEVA_DEPARTMENT", label: "Seva Department", group: "Satsang & Portal" },
   { key: "SKILLED_SEVA", label: "Skilled Seva", group: "Satsang & Portal" },
   { key: "SANT", label: "Sant", group: "Satsang & Portal" },

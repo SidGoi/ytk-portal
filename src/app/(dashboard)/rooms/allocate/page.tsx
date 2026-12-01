@@ -16,6 +16,8 @@ import {
   type SevakPdfColumnKey,
 } from "@/lib/roomPdf";
 import { Pagination } from "@/components/ui/Pagination";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { MasterStringSelect } from "@/components/ui/MasterStringSelect";
 import {
   downloadFormattedExcel,
   downloadFormattedPdfTable,
@@ -198,6 +200,14 @@ export default function RoomManagementPage() {
   const [page, setPage] = useState(1);
   const [allocHistoryPage, setAllocHistoryPage] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [confirmState, setConfirmState] = useState<{
+    open: boolean;
+    title: string;
+    description: string;
+    confirmLabel: string;
+    action: (() => Promise<void>) | null;
+  }>({ open: false, title: "", description: "", confirmLabel: "Confirm", action: null });
+  const [confirmLoading, setConfirmLoading] = useState(false);
 
   // Room Master Form & Edit state
   const [editingRoomId, setEditingRoomId] = useState<string | null>(null);
@@ -537,25 +547,32 @@ export default function RoomManagementPage() {
     }
   };
 
-  const handleDeleteRoom = async (room: RoomRow) => {
-    if (!confirm(`Delete Room ${room.roomNumber}?`)) return;
-    try {
-      const res = await fetch(`/api/room?id=${room._id}`, { method: "DELETE" });
-      const data = (await res.json().catch(() => ({}))) as { error?: string };
-      if (!res.ok) {
-        toast.error(data?.error || "Failed to delete room.");
-        return;
-      }
-      if (editingRoomId === room._id) resetRoomForm();
-      if (selectedRoomwiseId === room._id) {
-        setSelectedRoomwiseId("");
-        setSelectedLeaderSevakId("");
-      }
-      toast.success(`Room ${room.roomNumber} deleted.`);
-      await refreshAll();
-    } catch {
-      toast.error("Network error while deleting room.");
-    }
+  const handleDeleteRoom = (room: RoomRow) => {
+    setConfirmState({
+      open: true,
+      title: `Delete Room ${room.roomNumber}?`,
+      description: `Are you sure you want to delete Room ${room.roomNumber}? Any allocations in this room will be cleared.`,
+      confirmLabel: "Delete Room",
+      action: async () => {
+        try {
+          const res = await fetch(`/api/room?id=${room._id}`, { method: "DELETE" });
+          const data = (await res.json().catch(() => ({}))) as { error?: string };
+          if (!res.ok) {
+            toast.error(data?.error || "Failed to delete room.");
+            return;
+          }
+          if (editingRoomId === room._id) resetRoomForm();
+          if (selectedRoomwiseId === room._id) {
+            setSelectedRoomwiseId("");
+            setSelectedLeaderSevakId("");
+          }
+          toast.success(`Room ${room.roomNumber} deleted.`);
+          await refreshAll();
+        } catch {
+          toast.error("Network error while deleting room.");
+        }
+      },
+    });
   };
 
   // Compute live allocation lookup per Sevak in active batch
@@ -1005,22 +1022,29 @@ export default function RoomManagementPage() {
     }
   };
 
-  const handleUnallocateSevak = async (sevakId: string, label: string) => {
-    if (!confirm(`Remove ${label} from this room?`)) return;
-    try {
-      const res = await fetch(`/api/room/allocate?sevakId=${sevakId}`, {
-        method: "DELETE",
-      });
-      const data = (await res.json().catch(() => ({}))) as { error?: string };
-      if (!res.ok) {
-        toast.error(data?.error || "Failed to remove allocation.");
-        return;
-      }
-      toast.success(`${label} removed from room.`);
-      await refreshAll();
-    } catch {
-      toast.error("Network error while removing allocation.");
-    }
+  const handleUnallocateSevak = (sevakId: string, label: string) => {
+    setConfirmState({
+      open: true,
+      title: "Remove Room Allocation?",
+      description: `Are you sure you want to remove ${label} from this room?`,
+      confirmLabel: "Remove",
+      action: async () => {
+        try {
+          const res = await fetch(`/api/room/allocate?sevakId=${sevakId}`, {
+            method: "DELETE",
+          });
+          const data = (await res.json().catch(() => ({}))) as { error?: string };
+          if (!res.ok) {
+            toast.error(data?.error || "Failed to remove allocation.");
+            return;
+          }
+          toast.success(`${label} removed from room.`);
+          await refreshAll();
+        } catch {
+          toast.error("Network error while removing allocation.");
+        }
+      },
+    });
   };
 
   const handleSaveRoomLeader = async (roomId: string, sevakId: string) => {
@@ -1595,20 +1619,15 @@ export default function RoomManagementPage() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-[11px] font-semibold text-slate-700">Floor *</label>
-                  <input
+                  <MasterStringSelect
+                    label="Floor"
+                    category="FLOOR"
                     required
-                    list="floor-options"
                     placeholder="3rd Floor"
+                    extraOptions={floorOptions}
                     value={roomForm.floor}
-                    onChange={(e) => setRoomForm({ ...roomForm, floor: e.target.value })}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+                    onChange={(val) => setRoomForm({ ...roomForm, floor: val })}
                   />
-                  <datalist id="floor-options">
-                    {floorOptions.map((f) => (
-                      <option key={f} value={f} />
-                    ))}
-                  </datalist>
                 </div>
                 <div>
                   <label className="text-[11px] font-semibold text-slate-700">Room Number *</label>
@@ -1621,18 +1640,14 @@ export default function RoomManagementPage() {
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] font-semibold text-slate-700">Side / Wing</label>
-                  <select
+                  <MasterStringSelect
+                    label="Side / Wing"
+                    category="SIDE_WING"
+                    placeholder="Select Side / Wing"
+                    extraOptions={sideOptions}
                     value={roomForm.side}
-                    onChange={(e) => setRoomForm({ ...roomForm, side: e.target.value })}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
-                  >
-                    {sideOptions.map((s) => (
-                      <option key={s} value={s}>
-                        {s}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(val) => setRoomForm({ ...roomForm, side: val })}
+                  />
                 </div>
                 <div>
                   <label className="text-[11px] font-semibold text-slate-700">Max Occupancy *</label>
@@ -3696,6 +3711,25 @@ export default function RoomManagementPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={confirmState.open}
+        onOpenChange={(open) => setConfirmState((prev) => ({ ...prev, open }))}
+        title={confirmState.title}
+        description={confirmState.description}
+        confirmLabel={confirmState.confirmLabel}
+        loading={confirmLoading}
+        onConfirm={async () => {
+          if (!confirmState.action) return;
+          setConfirmLoading(true);
+          try {
+            await confirmState.action();
+            setConfirmState((prev) => ({ ...prev, open: false }));
+          } finally {
+            setConfirmLoading(false);
+          }
+        }}
+      />
     </div>
   );
 }

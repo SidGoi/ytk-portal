@@ -4,9 +4,12 @@ import { useEffect, useState } from "react";
 import { Menu, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { LoginToastListener } from "@/components/layout/LoginToastListener";
+import { TaskNotificationCenter } from "@/components/layout/TaskNotificationCenter";
 
 interface DashboardFrameProps {
   role?: string;
+  isPermanent?: boolean;
+  permissions?: unknown;
   userName?: string | null;
   batchSelector: React.ReactNode;
   children: React.ReactNode;
@@ -14,6 +17,8 @@ interface DashboardFrameProps {
 
 export function DashboardFrame({
   role,
+  isPermanent,
+  permissions,
   userName,
   batchSelector,
   children,
@@ -36,12 +41,14 @@ export function DashboardFrame({
 
       <Sidebar
         role={role}
+        isPermanent={isPermanent}
+        permissions={permissions}
         collapsed={collapsed}
         mobileOpen={mobileOpen}
         onCloseMobile={() => setMobileOpen(false)}
       />
 
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex flex-col min-w-0 overflow-x-clip">
         <header className="h-14 sm:h-16 bg-white dark:bg-[#111111] border-b border-slate-200 dark:border-[#262626] px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4 sticky top-0 z-30 print:hidden">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             {/* Mobile Drawer Trigger */}
@@ -74,7 +81,7 @@ export function DashboardFrame({
 
             <span className="h-4 w-px bg-slate-200 dark:bg-zinc-800 hidden sm:block shrink-0" />
 
-            <div className="text-xs text-slate-500 dark:text-zinc-400 truncate">
+            <div className="text-xs text-slate-500 dark:text-zinc-400 truncate max-w-[125px] sm:max-w-xs">
               <span className="hidden sm:inline">Jay Swaminarayan, </span>
               <span className="font-semibold text-slate-800 dark:text-zinc-100">
                 {userName}
@@ -82,10 +89,13 @@ export function DashboardFrame({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">{batchSelector}</div>
+          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+            <TaskNotificationCenter />
+            {batchSelector}
+          </div>
         </header>
 
-        <main className="flex-1 p-3 sm:p-5 lg:p-6 max-w-7xl w-full mx-auto min-w-0">
+        <main className="flex-1 p-3 sm:p-5 lg:p-6 max-w-7xl w-full mx-auto min-w-0 overflow-x-clip">
           {children}
         </main>
       </div>

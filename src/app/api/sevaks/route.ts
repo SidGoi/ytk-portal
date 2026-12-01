@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { connectDB } from "@/lib/db";
 import { auth } from "@/lib/auth";
 import { recordAuditLog } from "@/lib/auditLogger";
+
 import Sevak from "@/models/Sevak";
 import MasterItem from "@/models/MasterItem";
 import { RoomAllocation } from "@/models/RoomAllocation";
@@ -32,6 +33,7 @@ interface AllocationSummary {
 interface SevakFacetDoc {
   rollNumber?: number;
   status?: string;
+  availabilityStatus?: string;
   personal?: {
     firstName?: string;
     bloodGroup?: unknown;
@@ -194,7 +196,7 @@ async function computeFilterMeta(batch: string, masterItems: MasterDoc[]) {
   const baseFilter = batch ? { talimBatch: batch } : {};
   const docs = (await Sevak.find(baseFilter)
     .select(
-      "rollNumber status personal.firstName personal.bloodGroup personal.caste personal.category personal.maritalStatus addresses.current.cityVillage addresses.current.cityArea addresses.current.district addresses.current.taluka addresses.talimKshetra"
+      "rollNumber status availabilityStatus personal.firstName personal.bloodGroup personal.caste personal.category personal.maritalStatus addresses.current.cityVillage addresses.current.cityArea addresses.current.district addresses.current.taluka addresses.talimKshetra"
     )
     .lean()) as SevakFacetDoc[];
 
@@ -214,6 +216,11 @@ async function computeFilterMeta(batch: string, masterItems: MasterDoc[]) {
 
   const alphabetCounts: Record<string, number> = {};
   const statusCounts: Record<string, number> = {};
+  const availabilityCounts: Record<string, number> = {
+    Available: 0,
+    Sick: 0,
+    Unavailable: 0,
+  };
   const citiesMap = new Map<string, FacetItem>();
   const areasMap = new Map<string, FacetItem>();
   const districtsMap = new Map<string, FacetItem>();
@@ -241,6 +248,11 @@ async function computeFilterMeta(batch: string, masterItems: MasterDoc[]) {
     if (s.status) {
       statusCounts[s.status] = (statusCounts[s.status] || 0) + 1;
     }
+    const availKey =
+      s.availabilityStatus === "Sick" || s.availabilityStatus === "Unavailable"
+        ? s.availabilityStatus
+        : "Available";
+    availabilityCounts[availKey] = (availabilityCounts[availKey] || 0) + 1;
 
     const city = String(s.addresses?.current?.cityVillage || "").trim();
     const area = String(s.addresses?.current?.cityArea || "").trim();
@@ -279,6 +291,7 @@ async function computeFilterMeta(batch: string, masterItems: MasterDoc[]) {
     rollRange: minRoll !== null && maxRoll !== null ? { min: minRoll, max: maxRoll } : null,
     alphabetCounts,
     statusCounts,
+    availabilityCounts,
     cities: sortByLabel(Array.from(citiesMap.values())),
     cityAreas: sortByLabel(Array.from(areasMap.values())),
     districts: sortByLabel(Array.from(districtsMap.values())),
@@ -309,10 +322,8 @@ function stripEmptyStrings(obj: unknown): unknown {
 
 export async function GET(req: Request) {
   try {
-    const session = await auth();
+    const [session] = await Promise.all([auth(), connectDB()]);
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
-    await connectDB();
     const { searchParams } = new URL(req.url);
     const mode = (searchParams.get("mode") || "").trim();
     const batch = (searchParams.get("batch") || "").trim();
@@ -336,6 +347,7 @@ export async function GET(req: Request) {
       : Math.min(5000, Math.max(1, Number(rawLimit || 20)));
     const search = (searchParams.get("search") || "").trim();
     const status = (searchParams.get("status") || "").trim();
+    const availabilityStatus = (searchParams.get("availabilityStatus") || "").trim();
     const roll = (searchParams.get("roll") || "").trim();
     const rollFrom = (searchParams.get("rollFrom") || "").trim();
     const rollTo = (searchParams.get("rollTo") || "").trim();
@@ -358,6 +370,20 @@ export async function GET(req: Request) {
     const andClauses: MongoCondition[] = [];
     if (batch) andClauses.push({ talimBatch: batch });
     if (status) andClauses.push({ status });
+    if (availabilityStatus) {
+      if (availabilityStatus === "Available") {
+        andClauses.push({
+          $or: [
+            { availabilityStatus: "Available" },
+            { availabilityStatus: { $exists: false } },
+            { availabilityStatus: null },
+            { availabilityStatus: "" },
+          ],
+        });
+      } else {
+        andClauses.push({ availabilityStatus });
+      }
+    }
 
     const rollCondition = parseRollFilter(roll, rollFrom, rollTo);
     if (rollCondition) {
@@ -528,18 +554,19 @@ export async function GET(req: Request) {
     }
     if (view === "directory") {
       findQuery.select(
-        "ytkId talimBatch rollNumber status personal addresses contact satsang.bapsId educations employments other.preferredLanguage createdAt"
+        "ytkId talimBatch rollNumber status availabilityStatus personal addresses contact satsang.bapsId educations employments other.preferredLanguage createdAt"
       );
     }
 
-    const [sevaks, total, rawCities, meta] = await Promise.all([
+    const [sevaks, totalDocsCount, rawCities, meta] = await Promise.all([
       findQuery.lean<Array<{ _id: { toString(): string } } & Record<string, unknown>>>(),
-      Sevak.countDocuments(query),
+      isAll ? Promise.resolve(-1) : Sevak.countDocuments(query),
       view === "directory"
         ? Promise.resolve([])
         : Sevak.distinct("addresses.current.cityVillage", cityBaseQuery),
       includeMeta ? computeFilterMeta(batch, masterItems) : Promise.resolve(undefined),
     ]);
+    const total = isAll ? sevaks.length : totalDocsCount;
 
     const sevakIds = sevaks.map((s) => s._id.toString());
     const allocations =

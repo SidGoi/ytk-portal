@@ -5,6 +5,7 @@ import { auth } from "@/lib/auth";
 import { connectDB } from "@/lib/db";
 import { ensureBatchesSyncedToMasters, syncMastersToBatchStore } from "@/lib/batchSync";
 import BatchStore from "@/models/BatchStore";
+import User from "@/models/User";
 import { DashboardFrame } from "@/components/layout/DashboardFrame";
 import { BatchProvider } from "@/context/BatchContext";
 import { BatchSelector } from "@/components/layout/BatchSelector";
@@ -13,19 +14,47 @@ import { sortBatchesLatestFirst } from "@/lib/batchUtils";
 async function DashboardShell({ children }: { children: React.ReactNode }) {
   // Defer to request time before cookies/auth/Mongoose calls touch timestamps during prerendering.
   await connection();
-  const cookieStore = await cookies();
-  const [session, batchesList] = await Promise.all([
-    auth(),
-    connectDB().then(async () => {
-      await ensureBatchesSyncedToMasters();
+  const dbPromise = connectDB();
+  const [cookieStore, { session, liveUser }, batchesList] = await Promise.all([
+    cookies(),
+    auth().then(async (s) => {
+      const sUser = s?.user as { id?: string } | undefined;
+      if (!sUser?.id) return { session: s, liveUser: null };
+      await dbPromise;
+      const u = await User.findById(sUser.id)
+        .select("name role isPermanent permissions isActive")
+        .lean<{
+          name?: string;
+          role?: string;
+          isPermanent?: boolean;
+          permissions?: unknown;
+          isActive?: boolean;
+        } | null>();
+      return { session: s, liveUser: u };
+    }),
+    dbPromise.then(async () => {
       const store = await BatchStore.findOne({ key: "YTK_BATCHES" })
         .select("items")
         .lean<{ items?: Array<{ code: string; year: number; term: "F" | "S" }> } | null>();
       if (store?.items?.length) return store.items;
+      await ensureBatchesSyncedToMasters();
       return syncMastersToBatchStore();
     }),
   ]);
-  const role = (session?.user as { role?: string } | undefined)?.role;
+  const sessionUser = session?.user as
+    | { id?: string; role?: string; isPermanent?: boolean; permissions?: unknown }
+    | undefined;
+  let role = sessionUser?.role;
+  let isPermanent = sessionUser?.isPermanent;
+  let permissions = sessionUser?.permissions;
+  let userName = session?.user?.name;
+
+  if (liveUser && liveUser.isActive !== false) {
+    role = liveUser.role || role;
+    isPermanent = liveUser.isPermanent ?? isPermanent;
+    permissions = liveUser.permissions ?? permissions;
+    userName = liveUser.name || userName;
+  }
   const savedBatchCode = cookieStore.get("ytk_active_batch")?.value || "";
 
   const initialBatches = sortBatchesLatestFirst(batchesList || []).map((b) => ({
@@ -49,7 +78,9 @@ async function DashboardShell({ children }: { children: React.ReactNode }) {
     >
       <DashboardFrame
         role={role}
-        userName={session?.user?.name}
+        isPermanent={isPermanent}
+        permissions={permissions}
+        userName={userName}
         batchSelector={<BatchSelector />}
       >
         {children}

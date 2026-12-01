@@ -849,7 +849,7 @@ export default function AuditLogsPage() {
         </div>
 
         {isSuperAdmin && logs.length > 0 && selectedIds.length > 0 && (
-          <div className="flex items-center justify-between px-4 py-2.5 border-t border-slate-200 dark:border-zinc-800 bg-blue-50/50 dark:bg-blue-950/20 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-t border-slate-200 dark:border-zinc-800 bg-blue-50/50 dark:bg-blue-950/20 text-xs">
             <span className="inline-flex items-center gap-1.5 font-medium text-blue-700 dark:text-blue-300">
               <CheckSquare className="w-4 h-4" />
               {selectedIds.length} audit log(s) selected
@@ -952,6 +952,51 @@ export default function AuditLogsPage() {
                   </p>
                 </div>
               )}
+
+              {Array.isArray(inspectLog.metadata?.changes) &&
+                inspectLog.metadata.changes.length > 0 && (
+                  <div>
+                    <p className="text-slate-500 dark:text-zinc-400 font-medium mb-1.5">
+                      Field-Level Changes (Before → After)
+                    </p>
+                    <div className="rounded-lg border border-slate-200 dark:border-zinc-800 overflow-hidden">
+                      <table className="w-full text-[11px] text-left">
+                        <thead className="bg-slate-100 dark:bg-zinc-900 text-slate-600 dark:text-zinc-400">
+                          <tr>
+                            <th className="py-1.5 px-2.5 font-semibold">Field</th>
+                            <th className="py-1.5 px-2.5 font-semibold">Previous</th>
+                            <th className="py-1.5 px-2.5 font-semibold">New</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 dark:divide-zinc-800 bg-white dark:bg-[#111]">
+                          {(
+                            inspectLog.metadata.changes as Array<{
+                              field?: string;
+                              from?: unknown;
+                              to?: unknown;
+                            }>
+                          ).map((chg, idx) => (
+                            <tr key={`${chg.field || "f"}-${idx}`}>
+                              <td className="py-1.5 px-2.5 font-mono font-medium text-slate-800 dark:text-zinc-200">
+                                {chg.field || "—"}
+                              </td>
+                              <td className="py-1.5 px-2.5 text-rose-600 dark:text-rose-400 break-all">
+                                {typeof chg.from === "object"
+                                  ? JSON.stringify(chg.from)
+                                  : String(chg.from ?? "—")}
+                              </td>
+                              <td className="py-1.5 px-2.5 text-emerald-600 dark:text-emerald-400 font-medium break-all">
+                                {typeof chg.to === "object"
+                                  ? JSON.stringify(chg.to)
+                                  : String(chg.to ?? "—")}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
 
               {inspectLog.metadata && Object.keys(inspectLog.metadata).length > 0 && (
                 <div>

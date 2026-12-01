@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
-import { v2 as cloudinary } from "cloudinary";
 import { validateInviteToken } from "@/lib/registrationInvite";
+import {
+  resolveCloudinaryConfigWithDiagnostics,
+  signUploadWithConfig,
+  tryBuildEmbeddedImageFallback,
+  uploadBufferToCloudinary,
+} from "@/lib/cloudinaryConfig";
 
 const ALLOWED_FOLDERS = new Set([
   "ytk/sevak_photos",
@@ -8,25 +13,7 @@ const ALLOWED_FOLDERS = new Set([
   "ytk/bapa_interactions",
 ]);
 
-function getCloudinaryConfig() {
-  const cloudName =
-    process.env.CLOUDINARY_CLOUD_NAME ||
-    process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
-  const apiKey = process.env.CLOUDINARY_API_KEY;
-  const apiSecret = process.env.CLOUDINARY_API_SECRET;
-
-  if (!cloudName || !apiKey || !apiSecret) {
-    return null;
-  }
-
-  cloudinary.config({
-    cloud_name: cloudName,
-    api_key: apiKey,
-    api_secret: apiSecret,
-  });
-
-  return { cloudName, apiKey, apiSecret };
-}
+export const maxDuration = 60;
 
 function sanitizeFolder(raw: string | null): string {
   const folder = String(raw || "ytk/sevak_photos").trim();
@@ -43,28 +30,21 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: check.error }, { status: check.status });
     }
 
-    const cfg = getCloudinaryConfig();
-    if (!cfg) {
+    const folder = sanitizeFolder(searchParams.get("folder"));
+    const diag = await resolveCloudinaryConfigWithDiagnostics();
+    if (!diag.config) {
       return NextResponse.json(
-        { error: "Cloudinary credentials are missing in environment variables." },
-        { status: 500 }
+        {
+          code: "CLOUDINARY_UNCONFIGURED",
+          error:
+            diag.issue || "Cloudinary credentials are missing or invalid.",
+        },
+        { status: 503, headers: { "Cache-Control": "no-store" } }
       );
     }
 
-    const folder = sanitizeFolder(searchParams.get("folder"));
-    const timestamp = Math.round(Date.now() / 1000);
-    const signature = cloudinary.utils.api_sign_request(
-      { folder, timestamp },
-      cfg.apiSecret
-    );
-
-    return NextResponse.json({
-      cloudName: cfg.cloudName,
-      apiKey: cfg.apiKey,
-      timestamp,
-      signature,
-      folder,
-    });
+    const signed = signUploadWithConfig(diag.config, folder);
+    return NextResponse.json(signed, { headers: { "Cache-Control": "no-store" } });
   } catch (err: unknown) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Failed to prepare upload" },
@@ -87,13 +67,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: check.error }, { status: check.status });
     }
 
-    const cfg = getCloudinaryConfig();
-    if (!cfg) {
-      return NextResponse.json(
-        { error: "Cloudinary credentials are missing in environment variables." },
-        { status: 500 }
-      );
-    }
+    const diag = await resolveCloudinaryConfigWithDiagnostics();
 
     const file = fd.get("file");
     if (!(file instanceof File)) {
@@ -118,29 +92,28 @@ export async function POST(req: Request) {
       );
     }
 
-    const folder = sanitizeFolder(String(fd.get("folder") || ""));
-    const buffer = Buffer.from(await file.arrayBuffer());
-
-    const result = await new Promise<{ secure_url?: string }>((resolve, reject) => {
-      const stream = cloudinary.uploader.upload_stream(
-        { folder, resource_type: "auto" },
-        (error, uploaded) => {
-          if (error || !uploaded) {
-            reject(error || new Error("Cloudinary upload failed"));
-          } else {
-            resolve(uploaded);
-          }
-        }
-      );
-      stream.end(buffer);
-    });
-
-    if (!result.secure_url) {
+    if (!diag.config) {
+      const embedded = await tryBuildEmbeddedImageFallback(file, diag);
+      if (embedded) {
+        return NextResponse.json({
+          url: embedded.url,
+          fallback: "embedded",
+          warning: embedded.warning,
+        });
+      }
       return NextResponse.json(
-        { error: "Upload succeeded without URL." },
-        { status: 500 }
+        {
+          code: "CLOUDINARY_UNCONFIGURED",
+          error:
+            diag.issue || "Cloudinary credentials are missing or invalid.",
+        },
+        { status: 503 }
       );
     }
+
+    const folder = sanitizeFolder(String(fd.get("folder") || ""));
+    const buffer = Buffer.from(await file.arrayBuffer());
+    const result = await uploadBufferToCloudinary(buffer, folder);
 
     return NextResponse.json({ url: result.secure_url });
   } catch (err: unknown) {

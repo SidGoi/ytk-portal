@@ -59,7 +59,7 @@ export async function POST(req: Request) {
       );
     }
 
-    user.passwordHash = await bcrypt.hash(newPassword, 12);
+    user.passwordHash = await bcrypt.hash(newPassword, 10);
     await user.save();
 
     await recordAuditLog({

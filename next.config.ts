@@ -3,8 +3,10 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
+  compress: true,
   experimental: {
     proxyClientMaxBodySize: "20mb",
+    optimizePackageImports: ["lucide-react", "@base-ui/react"],
   },
   turbopack: {
     rules: {

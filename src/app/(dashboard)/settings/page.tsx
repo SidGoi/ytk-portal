@@ -4,6 +4,12 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useTheme } from "next-themes";
 import { toast } from "sonner";
+import { useAccentTheme } from "@/components/providers/ThemeProvider";
+import {
+  ACCENT_PRESETS,
+  DEFAULT_ACCENT_COLOR,
+  normalizeHexColor,
+} from "@/lib/themeColors";
 import { useBatch } from "@/context/BatchContext";
 import {
   formatInviteExpiry,
@@ -29,6 +35,13 @@ import {
   KeyRound,
   Loader2,
   RotateCw,
+  Pipette,
+  RotateCcw,
+  Cloud,
+  AlertTriangle,
+  CheckCircle2,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 
 type ThemeChoice = "light" | "dark" | "system";
@@ -58,6 +71,21 @@ interface WorkspacePrefs {
   defaultPageSize: number;
   compactTables: boolean;
   confirmDestructiveActions: boolean;
+}
+
+interface CloudinaryStatusPayload {
+  configured: boolean;
+  source: "env" | "database" | "invalid_placeholder" | "missing";
+  cloudName: string;
+  maskedApiKey: string;
+  hasSecret: boolean;
+  issue: string | null;
+  envStatus: "valid" | "placeholder" | "missing";
+  placeholderVars: string[];
+  missingVars: string[];
+  dbConfigured: boolean;
+  dbUpdatedAt: string | null;
+  dbUpdatedBy: string | null;
 }
 
 const PREFS_STORAGE_KEY = "ytk_workspace_prefs";
@@ -107,6 +135,8 @@ const THEME_OPTIONS: {
 export default function SettingsPage() {
   const mounted = useIsMounted();
   const { theme, resolvedTheme, setTheme } = useTheme();
+  const { accentColor, palette, setAccentColor, resetAccentColor } = useAccentTheme();
+  const [hexDraft, setHexDraft] = useState<string | null>(null);
   const { selectedBatch, batches } = useBatch();
   const activeBatch = selectedBatch || batches[0]?.code || "2027F";
 
@@ -136,6 +166,17 @@ export default function SettingsPage() {
   const [systemStatus, setSystemStatus] = useState<SystemStatusPayload | null>(null);
   const [syncingViews, setSyncingViews] = useState(false);
 
+  // Cloud Media Storage (Cloudinary) State
+  const [cloudStatus, setCloudStatus] = useState<CloudinaryStatusPayload | null>(null);
+  const [cloudNameInput, setCloudNameInput] = useState("");
+  const [cloudApiKeyInput, setCloudApiKeyInput] = useState("");
+  const [cloudApiSecretInput, setCloudApiSecretInput] = useState("");
+  const [showCloudSecret, setShowCloudSecret] = useState(false);
+  const [savingCloud, setSavingCloud] = useState(false);
+  const [verifyingCloud, setVerifyingCloud] = useState(false);
+  const [clearingCloud, setClearingCloud] = useState(false);
+  const [confirmClearCloud, setConfirmClearCloud] = useState(false);
+
   // Local Preferences State
   const [prefs, setPrefs] = useState<WorkspacePrefs>(() => {
     if (typeof window === "undefined") return DEFAULT_PREFS;
@@ -155,8 +196,12 @@ export default function SettingsPage() {
 
   useEffect(() => {
     let active = true;
-    Promise.all([fetch("/api/registration-links"), fetch("/api/settings/status")])
-      .then(async ([linksRes, statusRes]) => {
+    Promise.all([
+      fetch("/api/registration-links"),
+      fetch("/api/settings/status"),
+      fetch("/api/settings/cloudinary", { cache: "no-store" }),
+    ])
+      .then(async ([linksRes, statusRes, cloudRes]) => {
         if (!active) return;
         if (linksRes.ok) {
           const data = (await linksRes.json()) as {
@@ -167,6 +212,13 @@ export default function SettingsPage() {
         if (statusRes.ok) {
           const statusData = (await statusRes.json()) as SystemStatusPayload;
           setSystemStatus(statusData);
+        }
+        if (cloudRes.ok) {
+          const cloudData = (await cloudRes.json()) as CloudinaryStatusPayload;
+          setCloudStatus(cloudData);
+          if (cloudData.cloudName) {
+            setCloudNameInput(cloudData.cloudName);
+          }
         }
       })
       .catch(() => {})
@@ -187,6 +239,44 @@ export default function SettingsPage() {
         ? "Dark mode"
         : "Light mode";
     toast.success(`Switched to ${label}.`);
+  };
+
+  const activePreset = ACCENT_PRESETS.find(
+    (p) => p.hex.toLowerCase() === accentColor.toLowerCase()
+  );
+
+  const handleSelectAccent = (hex: string, label?: string) => {
+    setHexDraft(null);
+    setAccentColor(hex);
+    toast.success(
+      label ? `Theme color changed to ${label}.` : `Theme color set to ${hex.toUpperCase()}.`
+    );
+  };
+
+  const handleHexInputChange = (raw: string) => {
+    setHexDraft(raw);
+    const cleaned = raw.trim().replace(/^#/, "");
+    if (/^[0-9a-fA-F]{6}$/.test(cleaned)) {
+      const normalized = `#${cleaned.toLowerCase()}`;
+      setAccentColor(normalized);
+      setHexDraft(null);
+    }
+  };
+
+  const handleHexInputBlur = () => {
+    if (hexDraft === null) return;
+    const normalized = normalizeHexColor(hexDraft);
+    if (normalized) {
+      setAccentColor(normalized);
+      toast.success(`Theme color set to ${normalized.toUpperCase()}.`);
+    }
+    setHexDraft(null);
+  };
+
+  const handleResetAccent = () => {
+    setHexDraft(null);
+    resetAccentColor();
+    toast.success("Theme color reset to Royal Blue.");
   };
 
   const handleCreateInvite = async (e: React.FormEvent) => {
@@ -343,8 +433,94 @@ export default function SettingsPage() {
     toast.success("Workspace preference saved.");
   };
 
+  const handleVerifyCloudinary = async () => {
+    setVerifyingCloud(true);
+    try {
+      const res = await fetch("/api/settings/cloudinary", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "verify" }),
+      });
+      const data = (await res.json()) as {
+        verified?: boolean;
+        error?: string;
+        status?: CloudinaryStatusPayload;
+      };
+      if (data.status) setCloudStatus(data.status);
+      if (!res.ok || !data.verified) {
+        toast.error(data.error || "Cloudinary connection verification failed.");
+        return;
+      }
+      toast.success("Cloudinary credentials verified — uploads are ready.");
+    } finally {
+      setVerifyingCloud(false);
+    }
+  };
+
+  const handleSaveCloudinary = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (
+      !cloudNameInput.trim() ||
+      !cloudApiKeyInput.trim() ||
+      !cloudApiSecretInput.trim()
+    ) {
+      toast.error("Please enter Cloud Name, API Key, and API Secret.");
+      return;
+    }
+    setSavingCloud(true);
+    try {
+      const res = await fetch("/api/settings/cloudinary", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          cloudName: cloudNameInput.trim(),
+          apiKey: cloudApiKeyInput.trim(),
+          apiSecret: cloudApiSecretInput.trim(),
+        }),
+      });
+      const data = (await res.json()) as {
+        saved?: boolean;
+        error?: string;
+        status?: CloudinaryStatusPayload;
+      };
+      if (!res.ok || !data.saved) {
+        toast.error(data.error || "Could not verify or save Cloudinary keys.");
+        return;
+      }
+      if (data.status) setCloudStatus(data.status);
+      setCloudApiKeyInput("");
+      setCloudApiSecretInput("");
+      setShowCloudSecret(false);
+      toast.success("Cloudinary credentials verified and saved to portal database!");
+    } finally {
+      setSavingCloud(false);
+    }
+  };
+
+  const handleClearDbCloudinary = async () => {
+    setClearingCloud(true);
+    try {
+      const res = await fetch("/api/settings/cloudinary", { method: "DELETE" });
+      const data = (await res.json()) as {
+        deleted?: boolean;
+        error?: string;
+        status?: CloudinaryStatusPayload;
+      };
+      if (!res.ok) {
+        toast.error(data.error || "Failed to remove database credentials.");
+        return;
+      }
+      if (data.status) setCloudStatus(data.status);
+      setConfirmClearCloud(false);
+      toast.success("Saved database Cloudinary fallback removed.");
+    } finally {
+      setClearingCloud(false);
+    }
+  };
+
+  const isSuperAdmin = systemStatus?.user?.role === "SUPER_ADMIN";
   const isAdmin =
-    systemStatus?.user?.role === "SUPER_ADMIN" ||
+    isSuperAdmin ||
     systemStatus?.user?.role === "ADMIN";
 
   return (
@@ -418,7 +594,10 @@ export default function SettingsPage() {
                         className="w-7 rounded-md p-1 space-y-1"
                         style={{ backgroundColor: "#ffffff", border: "1px solid #e2e8f0" }}
                       >
-                        <div className="h-1.5 w-full rounded" style={{ backgroundColor: "#3b82f6" }} />
+                        <div
+                          className="h-1.5 w-full rounded"
+                          style={{ backgroundColor: mounted ? palette[500] : "#3b82f6" }}
+                        />
                         <div className="h-1 w-4 rounded" style={{ backgroundColor: "#e2e8f0" }} />
                         <div className="h-1 w-4 rounded" style={{ backgroundColor: "#e2e8f0" }} />
                       </div>
@@ -442,7 +621,10 @@ export default function SettingsPage() {
                         className="w-7 rounded-md p-1 space-y-1"
                         style={{ backgroundColor: "#111111", border: "1px solid #262626" }}
                       >
-                        <div className="h-1.5 w-full rounded" style={{ backgroundColor: "#e5e5e5" }} />
+                        <div
+                          className="h-1.5 w-full rounded"
+                          style={{ backgroundColor: mounted ? palette[400] : "#e5e5e5" }}
+                        />
                         <div className="h-1 w-4 rounded" style={{ backgroundColor: "#333333" }} />
                         <div className="h-1 w-4 rounded" style={{ backgroundColor: "#333333" }} />
                       </div>
@@ -468,7 +650,10 @@ export default function SettingsPage() {
                           className="flex-1 rounded p-1.5 space-y-1"
                           style={{ backgroundColor: "#ffffff", border: "1px solid #e2e8f0" }}
                         >
-                          <div className="h-1.5 w-full rounded" style={{ backgroundColor: "#3b82f6" }} />
+                          <div
+                            className="h-1.5 w-full rounded"
+                            style={{ backgroundColor: mounted ? palette[500] : "#3b82f6" }}
+                          />
                           <div className="h-1.5 w-2/3 rounded" style={{ backgroundColor: "#e2e8f0" }} />
                         </div>
                       </div>
@@ -481,7 +666,10 @@ export default function SettingsPage() {
                           className="flex-1 rounded p-1.5 space-y-1"
                           style={{ backgroundColor: "#111111", border: "1px solid #262626" }}
                         >
-                          <div className="h-1.5 w-full rounded" style={{ backgroundColor: "#e5e5e5" }} />
+                          <div
+                            className="h-1.5 w-full rounded"
+                            style={{ backgroundColor: mounted ? palette[400] : "#e5e5e5" }}
+                          />
                           <div className="h-1.5 w-2/3 rounded" style={{ backgroundColor: "#222222" }} />
                         </div>
                       </div>
@@ -518,6 +706,184 @@ export default function SettingsPage() {
               </button>
             );
           })}
+        </div>
+
+        {/* Accent Color Panel */}
+        <div className="px-5 pb-5 pt-4 border-t border-slate-200 dark:border-zinc-800 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-zinc-100 flex items-center gap-2">
+                <Pipette className="w-3.5 h-3.5 text-blue-600" />
+                UI Color Panel &amp; Accent Palette
+              </h3>
+              <p className="text-[11px] sm:text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                Pick a preset swatch or choose any custom color — buttons, active sidebar items, badges, tabs, and highlights update across the portal.
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {mounted && (
+                <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#1a1a1a] px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-zinc-300">
+                  <span
+                    className="w-2.5 h-2.5 rounded-full border border-black/10"
+                    style={{ backgroundColor: accentColor }}
+                  />
+                  {activePreset ? activePreset.name : "Custom"}{" "}
+                  <span className="font-mono text-slate-500 dark:text-zinc-400">
+                    {accentColor.toUpperCase()}
+                  </span>
+                </span>
+              )}
+              {mounted && accentColor.toLowerCase() !== DEFAULT_ACCENT_COLOR && (
+                <button
+                  type="button"
+                  onClick={handleResetAccent}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-zinc-800 px-2.5 py-1 text-[11px] font-medium text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  Reset
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+            {/* Preset Swatches + Custom Picker */}
+            <div className="lg:col-span-7 rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50/70 dark:bg-[#141414] p-4 space-y-4">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-zinc-400 mb-2.5">
+                  Preset Color Swatches
+                </p>
+                <div className="flex flex-wrap gap-2.5">
+                  {ACCENT_PRESETS.map((preset) => {
+                    const selected =
+                      mounted && accentColor.toLowerCase() === preset.hex.toLowerCase();
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => handleSelectAccent(preset.hex, preset.name)}
+                        title={`${preset.name} (${preset.hex})`}
+                        aria-label={`Select ${preset.name} theme color`}
+                        aria-pressed={selected}
+                        className={`group relative flex items-center gap-2 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-all cursor-pointer ${
+                          selected
+                            ? "border-blue-500 bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100 shadow-xs ring-2 ring-blue-500/20"
+                            : "border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/60 text-slate-700 dark:text-zinc-300 hover:border-slate-300 dark:hover:border-zinc-700"
+                        }`}
+                      >
+                        <span
+                          className="w-4 h-4 rounded-full shrink-0 flex items-center justify-center ring-1 ring-black/15"
+                          style={{ backgroundColor: preset.hex }}
+                        >
+                          {selected && <Check className="w-2.5 h-2.5 text-white stroke-[3]" />}
+                        </span>
+                        <span className="text-[11px]">{preset.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Custom Spectrum Picker & Hex Code */}
+              <div className="pt-3 border-t border-slate-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <label className="relative flex items-center gap-2.5 cursor-pointer">
+                    <span
+                      className="w-10 h-10 rounded-xl border-2 border-white dark:border-zinc-700 shadow-sm ring-1 ring-slate-300 dark:ring-zinc-700 block cursor-pointer"
+                      style={{ backgroundColor: mounted ? accentColor : DEFAULT_ACCENT_COLOR }}
+                    />
+                    <input
+                      type="color"
+                      value={mounted ? accentColor : DEFAULT_ACCENT_COLOR}
+                      onChange={(e) => setAccentColor(e.target.value)}
+                      aria-label="Custom accent color picker"
+                      className="sr-only"
+                    />
+                    <div>
+                      <span className="block text-xs font-semibold text-slate-800 dark:text-zinc-200">
+                        Custom Color Spectrum
+                      </span>
+                      <span className="block text-[11px] text-slate-500 dark:text-zinc-400">
+                        Click tile to pick any color
+                      </span>
+                    </div>
+                  </label>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <label
+                    htmlFor="accent-hex-input"
+                    className="text-[11px] font-medium text-slate-500 dark:text-zinc-400"
+                  >
+                    Hex:
+                  </label>
+                  <input
+                    id="accent-hex-input"
+                    type="text"
+                    maxLength={7}
+                    value={mounted ? hexDraft ?? accentColor.toUpperCase() : "#2563EB"}
+                    onChange={(e) => handleHexInputChange(e.target.value)}
+                    onBlur={handleHexInputBlur}
+                    placeholder="#2563EB"
+                    className="w-24 h-8 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2.5 font-mono text-xs text-slate-900 dark:text-zinc-100 uppercase focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Live UI Component Preview */}
+            <div className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#141414] p-4 flex flex-col justify-between gap-3">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-zinc-400 mb-2.5">
+                  Live UI Preview
+                </p>
+
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 text-white px-3 py-1.5 text-xs font-semibold shadow-xs">
+                      Primary Action
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 rounded-lg bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800 px-2.5 py-1.5 text-xs font-semibold text-blue-700 dark:text-blue-300">
+                      Active Sidebar Tab
+                    </span>
+                    <span className="inline-flex items-center rounded-full bg-blue-100 dark:bg-blue-950/40 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700 dark:text-blue-300">
+                      Badge
+                    </span>
+                  </div>
+
+                  <div className="rounded-lg border border-blue-500/40 bg-blue-50/40 dark:bg-blue-950/20 p-2.5 space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-medium text-blue-800 dark:text-blue-300">
+                        Active Focus &amp; Progress
+                      </span>
+                      <span className="font-semibold text-blue-600">72%</span>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-zinc-800 overflow-hidden">
+                      <div className="h-full w-[72%] rounded-full bg-blue-600 transition-all" />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Generated 6-stop shade bar */}
+              <div>
+                <p className="text-[10px] text-slate-400 dark:text-zinc-500 mb-1">
+                  Auto-generated UI shade scale
+                </p>
+                <div className="grid grid-cols-6 gap-1 h-4 rounded-md overflow-hidden border border-slate-200 dark:border-zinc-800">
+                  {([50, 100, 300, 500, 600, 800] as const).map((stop) => (
+                    <div
+                      key={stop}
+                      title={`Shade ${stop}: ${mounted ? palette[stop] : ""}`}
+                      style={{ backgroundColor: mounted ? palette[stop] : undefined }}
+                      className="h-full"
+                    />
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -722,7 +1088,7 @@ export default function SettingsPage() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Account Security */}
         <div className="bg-white dark:bg-[#111] rounded-2xl border border-slate-200/80 dark:border-zinc-800 shadow-xs overflow-hidden">
-          <div className="p-5 border-b border-slate-200 dark:border-zinc-800 flex items-center justify-between gap-3">
+          <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <div className="w-9 h-9 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
                 <ShieldCheck className="w-4 h-4" />
@@ -977,6 +1343,250 @@ export default function SettingsPage() {
           )}
         </div>
       </div>
+
+      {/* 5. Cloud Media Storage (Cloudinary) */}
+      {isAdmin && (
+        <div
+          id="cloud-storage"
+          className="bg-white dark:bg-[#111] rounded-2xl border border-slate-200/80 dark:border-zinc-800 shadow-xs overflow-hidden scroll-mt-20"
+        >
+          <div className="p-5 border-b border-slate-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+                <Cloud className="w-4 h-4" />
+              </div>
+              <div>
+                <h2 className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
+                  Cloud Media Storage (Cloudinary)
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-zinc-400">
+                  Powers Sevak Registration photo uploads and Bulk Folder Photo Upload on local and Vercel deployments.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {cloudStatus && (
+                <span
+                  className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full border ${
+                    cloudStatus.configured
+                      ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20"
+                      : "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20"
+                  }`}
+                >
+                  {cloudStatus.configured ? (
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                  ) : (
+                    <AlertTriangle className="w-3.5 h-3.5" />
+                  )}
+                  {cloudStatus.source === "env"
+                    ? "Active (Env)"
+                    : cloudStatus.source === "database"
+                    ? "Active (Portal DB)"
+                    : cloudStatus.source === "invalid_placeholder"
+                    ? "Placeholder Key Detected"
+                    : "Not Configured"}
+                </span>
+              )}
+
+              {isSuperAdmin && cloudStatus?.configured && (
+                <button
+                  type="button"
+                  onClick={() => void handleVerifyCloudinary()}
+                  disabled={verifyingCloud}
+                  className="h-8 px-3 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#171717] text-xs font-semibold text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-900 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  {verifyingCloud ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="w-3.5 h-3.5" />
+                  )}
+                  Verify Connection
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="p-5 space-y-4">
+            {cloudStatus?.issue && (
+              <div
+                className={`rounded-xl border p-3.5 text-xs flex items-start gap-2.5 ${
+                  cloudStatus.configured
+                    ? "border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/20 text-amber-800 dark:text-amber-200"
+                    : "border-rose-200 dark:border-rose-900/60 bg-rose-50/80 dark:bg-rose-950/30 text-rose-800 dark:text-rose-200"
+                }`}
+              >
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <p className="font-semibold">
+                    {cloudStatus.configured
+                      ? "Environment Warning (Database Fallback Active)"
+                      : "Action Required to Enable Photo Uploads"}
+                  </p>
+                  <p className="text-[11px] leading-relaxed">{cloudStatus.issue}</p>
+                </div>
+              </div>
+            )}
+
+            {cloudStatus && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                <div className="rounded-xl border border-slate-200/80 dark:border-zinc-800 bg-slate-50/70 dark:bg-[#161616] p-3">
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                    Cloud Name
+                  </p>
+                  <p className="font-mono font-semibold text-slate-900 dark:text-zinc-100 mt-0.5 truncate">
+                    {cloudStatus.cloudName || "Not set"}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-slate-200/80 dark:border-zinc-800 bg-slate-50/70 dark:bg-[#161616] p-3">
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                    API Key
+                  </p>
+                  <p className="font-mono font-semibold text-slate-900 dark:text-zinc-100 mt-0.5 truncate">
+                    {cloudStatus.maskedApiKey || "Not set / Invalid"}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-slate-200/80 dark:border-zinc-800 bg-slate-50/70 dark:bg-[#161616] p-3">
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                    API Secret Status
+                  </p>
+                  <p className="font-semibold text-slate-900 dark:text-zinc-100 mt-0.5">
+                    {cloudStatus.hasSecret ? "Present (Hidden)" : "Missing / Invalid"}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {isSuperAdmin ? (
+              <form
+                onSubmit={handleSaveCloudinary}
+                className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50/50 dark:bg-[#151515] p-4 space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-semibold text-slate-900 dark:text-zinc-100">
+                      Configure or Override Cloudinary Credentials
+                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                      Tested live against Cloudinary before saving into MongoDB fallback storage.
+                    </p>
+                  </div>
+                  {cloudStatus?.dbConfigured && (
+                    confirmClearCloud ? (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => void handleClearDbCloudinary()}
+                          disabled={clearingCloud}
+                          className="h-7 px-2.5 rounded-lg bg-rose-600 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                        >
+                          {clearingCloud ? "Removing..." : "Confirm Remove"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmClearCloud(false)}
+                          className="h-7 px-2.5 rounded-lg border border-slate-200 dark:border-zinc-700 text-[11px] font-medium text-slate-600 dark:text-zinc-300 cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmClearCloud(true)}
+                        className="h-7 px-2.5 rounded-lg border border-rose-200 dark:border-rose-900/60 text-rose-600 dark:text-rose-400 text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        Clear DB Fallback
+                      </button>
+                    )
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600 dark:text-zinc-300 mb-1">
+                      Cloud Name
+                    </label>
+                    <input
+                      type="text"
+                      value={cloudNameInput}
+                      onChange={(e) => setCloudNameInput(e.target.value)}
+                      placeholder="e.g. dlm33mfxl"
+                      autoComplete="off"
+                      className="w-full h-9 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#171717] px-3 text-xs font-mono text-slate-900 dark:text-zinc-100"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600 dark:text-zinc-300 mb-1">
+                      API Key
+                    </label>
+                    <input
+                      type="text"
+                      value={cloudApiKeyInput}
+                      onChange={(e) => setCloudApiKeyInput(e.target.value)}
+                      placeholder="Numeric Cloudinary API Key"
+                      autoComplete="off"
+                      className="w-full h-9 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#171717] px-3 text-xs font-mono text-slate-900 dark:text-zinc-100"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600 dark:text-zinc-300 mb-1">
+                      API Secret
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={showCloudSecret ? "text" : "password"}
+                        value={cloudApiSecretInput}
+                        onChange={(e) => setCloudApiSecretInput(e.target.value)}
+                        placeholder="Cloudinary API Secret"
+                        autoComplete="new-password"
+                        className="w-full h-9 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#171717] pl-3 pr-9 text-xs font-mono text-slate-900 dark:text-zinc-100"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowCloudSecret((prev) => !prev)}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200 cursor-pointer"
+                        title={showCloudSecret ? "Hide secret" : "Show secret"}
+                      >
+                        {showCloudSecret ? (
+                          <EyeOff className="w-3.5 h-3.5" />
+                        ) : (
+                          <Eye className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                    Find these values in your Cloudinary Dashboard under Programmable Media → API Keys.
+                  </p>
+                  <button
+                    type="submit"
+                    disabled={savingCloud}
+                    className="h-9 px-4 rounded-xl bg-brand text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                  >
+                    {savingCloud ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Cloud className="w-3.5 h-3.5" />
+                    )}
+                    {savingCloud ? "Verifying & Saving..." : "Verify & Save Credentials"}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                Only Super Admin can update Cloud Media Storage credentials.
+              </p>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

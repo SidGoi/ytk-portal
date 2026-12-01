@@ -4,21 +4,23 @@ import { connectDB } from "@/lib/db";
 import { auth } from "@/lib/auth";
 import AuditLog from "@/models/AuditLog";
 import { recordAuditLog } from "@/lib/auditLogger";
+import { hasModulePermission } from "@/lib/permissions";
 
 interface SessionUserLike {
   id?: string;
   name?: string | null;
   email?: string | null;
   role?: string;
+  isPermanent?: boolean;
+  permissions?: unknown;
 }
 
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function getRole(session: unknown): string {
-  const user = (session as { user?: SessionUserLike } | null)?.user;
-  return String(user?.role || "");
+function getSessionUser(session: unknown): SessionUserLike {
+  return ((session as { user?: SessionUserLike } | null)?.user || {});
 }
 
 export async function GET(req: Request) {
@@ -28,8 +30,9 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const role = getRole(session);
-    if (role !== "SUPER_ADMIN" && role !== "ADMIN") {
+    const me = getSessionUser(session);
+    const role = String(me.role || "");
+    if (!hasModulePermission(me, "logs", "view")) {
       await recordAuditLog({
         session,
         req,
@@ -142,19 +145,19 @@ export async function DELETE(req: Request) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const role = getRole(session);
-    if (role !== "SUPER_ADMIN") {
+    const me = getSessionUser(session);
+    if (!hasModulePermission(me, "logs", "delete")) {
       await recordAuditLog({
         session,
         req,
         action: "SECURITY",
         module: "AUDIT_LOGS",
-        description: "Denied attempt to delete audit logs (requires SUPER_ADMIN)",
+        description: "Denied attempt to delete audit logs (requires delete permission)",
         status: "DENIED",
         severity: "CRITICAL",
       });
       return NextResponse.json(
-        { error: "Only Super Admin can delete audit logs." },
+        { error: "You do not have permission to delete audit logs." },
         { status: 403 }
       );
     }

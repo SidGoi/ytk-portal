@@ -1,7 +1,6 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { Lock } from "lucide-react";
-import Sevak from "@/models/Sevak";
 import {
   loadRegistrationMasters,
   validateInviteToken,
@@ -35,22 +34,13 @@ async function PublicRegistrationLoader({
     );
   }
 
-  const [masters, lastRollDoc] = await Promise.all([
-    loadRegistrationMasters(),
-    Sevak.findOne({ talimBatch: check.invite.talimBatch })
-      .sort({ rollNumber: -1 })
-      .select("rollNumber")
-      .lean<{ rollNumber?: number } | null>(),
-  ]);
-
-  const suggestedRollNumber = Number(lastRollDoc?.rollNumber || 0) + 1;
+  const masters = await loadRegistrationMasters();
 
   return (
     <PublicRegistrationClient
       token={token}
       talimBatch={check.invite.talimBatch}
       label={check.invite.label || `Batch ${check.invite.talimBatch} Registration`}
-      suggestedRollNumber={suggestedRollNumber}
       masters={masters}
     />
   );

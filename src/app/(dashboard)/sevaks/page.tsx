@@ -12,6 +12,9 @@ import {
   SevakDirectoryExportDialog,
   type ExportableSevakRow,
 } from "@/components/sevaks/SevakDirectoryExportDialog";
+import { SevakProfileViewModal } from "@/components/sevaks/SevakProfileViewModal";
+import { downloadSevakProfilePdf } from "@/lib/sevakProfilePdf";
+import type { FullSevakProfile } from "@/types/sevakProfile";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -25,6 +28,8 @@ import {
 import {
   UserPlus,
   Search,
+  Eye,
+  FileDown,
   Pencil,
   Trash2,
   Loader2,
@@ -51,6 +56,7 @@ interface FilterMeta {
   totalInBatch: number;
   rollRange: { min: number; max: number } | null;
   statusCounts: Record<string, number>;
+  availabilityCounts?: Record<string, number>;
   cities: FilterOption[];
   cityAreas: FilterOption[];
   districts: FilterOption[];
@@ -77,6 +83,7 @@ interface FilterState {
   maritalStatus: string;
   hasGoggles: string;
   status: string;
+  availabilityStatus: string;
   sort: string;
 }
 
@@ -95,6 +102,7 @@ const INITIAL_FILTERS: FilterState = {
   maritalStatus: "",
   hasGoggles: "",
   status: "",
+  availabilityStatus: "",
   sort: "roll_asc",
 };
 
@@ -117,7 +125,28 @@ export default function SevakDirectoryPage() {
     ytkId?: string;
   } | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [viewSevakId, setViewSevakId] = useState<string | null>(null);
+  const [downloadingRowPdfId, setDownloadingRowPdfId] = useState<string | null>(null);
   const metaLoadedBatchRef = useRef<string | null>(null);
+
+  const handleDownloadRowProfilePdf = async (sevakId: string) => {
+    if (downloadingRowPdfId) return;
+    setDownloadingRowPdfId(sevakId);
+    try {
+      const res = await fetch(`/api/sevaks/${sevakId}?mode=profile`);
+      const data = (await res.json()) as FullSevakProfile & { error?: string };
+      if (!res.ok || !data?._id) {
+        toast.error(data?.error || "Failed to load Sevak profile for PDF.");
+        return;
+      }
+      await downloadSevakProfilePdf(data);
+      toast.success("Full Sevak Profile PDF downloaded!");
+    } catch {
+      toast.error("Failed to generate Sevak Profile PDF.");
+    } finally {
+      setDownloadingRowPdfId(null);
+    }
+  };
 
   // Debounce free-text inputs (search & roll)
   useEffect(() => {
@@ -145,6 +174,7 @@ export default function SevakDirectoryPage() {
     if (filters.maritalStatus) params.set("maritalStatus", filters.maritalStatus);
     if (filters.hasGoggles) params.set("hasGoggles", filters.hasGoggles);
     if (filters.status) params.set("status", filters.status);
+    if (filters.availabilityStatus) params.set("availabilityStatus", filters.availabilityStatus);
     if (filters.sort && filters.sort !== "roll_asc") params.set("sort", filters.sort);
     params.set("view", "directory");
     return params.toString();
@@ -164,6 +194,7 @@ export default function SevakDirectoryPage() {
     filters.maritalStatus,
     filters.hasGoggles,
     filters.status,
+    filters.availabilityStatus,
     filters.sort,
   ]);
 
@@ -258,6 +289,7 @@ export default function SevakDirectoryPage() {
       filters.category,
       filters.maritalStatus,
       filters.hasGoggles,
+      filters.availabilityStatus,
     ].filter(Boolean).length;
   }, [filters]);
 
@@ -268,6 +300,9 @@ export default function SevakDirectoryPage() {
     if (filters.city) chips.push({ key: "city", label: "City", value: filters.city });
     if (filters.cityArea) chips.push({ key: "cityArea", label: "City Area", value: filters.cityArea });
     if (filters.status) chips.push({ key: "status", label: "Status", value: filters.status });
+    if (filters.availabilityStatus) {
+      chips.push({ key: "availabilityStatus", label: "Availability", value: filters.availabilityStatus });
+    }
     if (filters.room) {
       const roomLbl =
         filters.room === "UNALLOCATED"
@@ -348,6 +383,46 @@ export default function SevakDirectoryPage() {
     }
   };
 
+  const updateAvailability = async (
+    id: string,
+    availabilityStatus: string,
+    prevAvailability: string
+  ) => {
+    if (availabilityStatus === prevAvailability) return;
+    setSevaks((prev) =>
+      prev.map((s) => (s._id === id ? { ...s, availabilityStatus } : s))
+    );
+    try {
+      const res = await fetch(`/api/sevaks/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ availabilityStatus }),
+      });
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        throw new Error(data?.error || "Failed to update availability.");
+      }
+      setMeta((prev) => {
+        if (!prev?.availabilityCounts) return prev;
+        const counts = { ...prev.availabilityCounts };
+        const prevKey = prevAvailability || "Available";
+        counts[prevKey] = Math.max(0, (counts[prevKey] || 0) - 1);
+        counts[availabilityStatus] = (counts[availabilityStatus] || 0) + 1;
+        return { ...prev, availabilityCounts: counts };
+      });
+      toast.success(`Availability updated to "${availabilityStatus}".`);
+    } catch (err: unknown) {
+      setSevaks((prev) =>
+        prev.map((s) =>
+          s._id === id ? { ...s, availabilityStatus: prevAvailability } : s
+        )
+      );
+      const message =
+        err instanceof Error ? err.message : "Failed to update availability.";
+      toast.error(message);
+    }
+  };
+
   const confirmDelete = async () => {
     if (!deleteTarget) return;
     setDeleting(true);
@@ -374,7 +449,7 @@ export default function SevakDirectoryPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center flex-wrap gap-2">
             <h1 className="text-xl font-semibold text-slate-900">Sevak Directory</h1>
             <span className="rounded-lg bg-blue-50 border border-blue-200/70 px-2.5 py-0.5 text-xs font-semibold text-blue-700">
               {selectedBatch ? `Batch ${selectedBatch}` : "All Batches"}
@@ -661,6 +736,37 @@ export default function SevakDirectoryPage() {
 
               <div>
                 <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  Availability
+                </label>
+                <select
+                  value={filters.availabilityStatus}
+                  onChange={(e) => updateFilter("availabilityStatus", e.target.value)}
+                  className="w-full h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-700 cursor-pointer"
+                >
+                  <option value="">All Availability</option>
+                  <option value="Available">
+                    Available
+                    {meta?.availabilityCounts?.Available
+                      ? ` (${meta.availabilityCounts.Available})`
+                      : ""}
+                  </option>
+                  <option value="Sick">
+                    Sick
+                    {meta?.availabilityCounts?.Sick
+                      ? ` (${meta.availabilityCounts.Sick})`
+                      : ""}
+                  </option>
+                  <option value="Unavailable">
+                    Unavailable
+                    {meta?.availabilityCounts?.Unavailable
+                      ? ` (${meta.availabilityCounts.Unavailable})`
+                      : ""}
+                  </option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">
                   Sort By
                 </label>
                 <select
@@ -725,26 +831,28 @@ export default function SevakDirectoryPage() {
         </div>
 
         <div className="overflow-x-auto max-h-[70vh] overflow-y-auto">
-          <table className="w-full min-w-[1060px] text-left border-collapse">
+          <table className="w-full min-w-[1180px] text-left border-collapse">
             <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-[#161616]">
               <tr className="border-b border-slate-200 dark:border-zinc-800 text-[11px] font-semibold uppercase text-slate-500">
+                <th className="py-3 px-4 whitespace-nowrap">View</th>
                 <th className="py-3 px-4 whitespace-nowrap">Roll No</th>
                 <th className="py-3 px-4 whitespace-nowrap">Photo</th>
                 <th className="py-3 px-4 whitespace-nowrap">YTK ID</th>
-                <th className="py-3 px-4 min-w-[210px] whitespace-nowrap">Full Name</th>
-                <th className="py-3 px-4 min-w-[200px] whitespace-nowrap">City / Area / Kshetra</th>
-                <th className="py-3 px-4 min-w-[145px] whitespace-nowrap">Room</th>
+                <th className="py-3 px-4 min-w-[200px] whitespace-nowrap">Full Name</th>
+                <th className="py-3 px-4 min-w-[190px] whitespace-nowrap">City / Area / Kshetra</th>
+                <th className="py-3 px-4 min-w-[135px] whitespace-nowrap">Room</th>
                 <th className="py-3 px-4 whitespace-nowrap">Mobile</th>
-                <th className="py-3 px-4 min-w-[270px] whitespace-nowrap">Sevak Status</th>
+                <th className="py-3 px-4 whitespace-nowrap">Availability</th>
+                <th className="py-3 px-4 min-w-[260px] whitespace-nowrap">Sevak Status</th>
                 <th className="py-3 px-4 text-right whitespace-nowrap">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
               {loading ? (
-                <TableRowsSkeleton rows={5} cols={9} />
+                <TableRowsSkeleton rows={5} cols={11} />
               ) : sevaks.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-10 text-center text-slate-400">
+                  <td colSpan={11} className="py-10 text-center text-slate-400">
                     {activeChips.length > 0 ? (
                       <div className="space-y-2">
                         <p>No Sevaks match the selected filters.</p>
@@ -782,8 +890,29 @@ export default function SevakDirectoryPage() {
                     typeof kshetraVal === "object" && kshetraVal !== null
                       ? kshetraVal.name || "—"
                       : kshetraMap[String(kshetraVal || "")] || String(kshetraVal || "") || "—";
+                  const avail = s.availabilityStatus || "Available";
+                  const availStyle =
+                    avail === "Sick"
+                      ? "bg-amber-50 text-amber-800 border-amber-200"
+                      : avail === "Unavailable"
+                      ? "bg-rose-50 text-rose-800 border-rose-200"
+                      : "bg-emerald-50 text-emerald-800 border-emerald-200";
                   return (
-                    <tr key={s._id} className="hover:bg-slate-50/80">
+                    <tr
+                      key={s._id}
+                      className="hover:bg-slate-50/70 dark:hover:bg-zinc-900/40 transition-colors"
+                    >
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => setViewSevakId(s._id)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-300 hover:text-blue-700 px-2.5 py-1 text-[11px] font-semibold text-slate-700 cursor-pointer transition"
+                          title="View Sevak Profile"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          View
+                        </button>
+                      </td>
                       <td className="py-3 px-4 font-semibold text-slate-700 whitespace-nowrap">
                         {s.rollNumber ?? s.rollNo ?? "—"}
                       </td>
@@ -800,8 +929,12 @@ export default function SevakDirectoryPage() {
                           </div>
                         )}
                       </td>
-                      <td className="py-3 px-4 font-mono font-semibold text-blue-600 whitespace-nowrap">{s.ytkId}</td>
-                      <td className="py-3 px-4 font-medium text-slate-900 whitespace-nowrap">{fullName}</td>
+                      <td className="py-3 px-4 font-mono font-semibold text-blue-600 whitespace-nowrap">
+                        {s.ytkId}
+                      </td>
+                      <td className="py-3 px-4 font-medium text-slate-900 whitespace-nowrap">
+                        <span>{fullName}</span>
+                      </td>
                       <td className="py-3 px-4 text-slate-600 whitespace-nowrap">
                         <div className="font-medium text-slate-800">
                           {cityDisplay || "—"}
@@ -824,6 +957,20 @@ export default function SevakDirectoryPage() {
                       </td>
                       <td className="py-3 px-4 text-slate-600 whitespace-nowrap">
                         {s.contact?.primary?.mobileNo || "—"}
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <select
+                          aria-label={`Availability for ${fullName}`}
+                          value={avail}
+                          onChange={(e) =>
+                            void updateAvailability(s._id, e.target.value, avail)
+                          }
+                          className={`h-7 rounded-full border px-2.5 text-[11px] font-semibold cursor-pointer focus:outline-none ${availStyle}`}
+                        >
+                          <option value="Available">Available</option>
+                          <option value="Sick">Sick</option>
+                          <option value="Unavailable">Unavailable</option>
+                        </select>
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">
                         <div className="flex items-center gap-3 whitespace-nowrap">
@@ -854,6 +1001,19 @@ export default function SevakDirectoryPage() {
                       </td>
                       <td className="py-3 px-4 text-right">
                         <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={downloadingRowPdfId === s._id}
+                            onClick={() => void handleDownloadRowProfilePdf(s._id)}
+                            title="Download Profile PDF"
+                            className="p-1.5 rounded-lg text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 cursor-pointer transition disabled:opacity-50"
+                          >
+                            {downloadingRowPdfId === s._id ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <FileDown className="w-3.5 h-3.5" />
+                            )}
+                          </button>
                           <Link
                             href={`/sevaks/${s._id}`}
                             title="Edit Sevak Profile"
@@ -885,7 +1045,7 @@ export default function SevakDirectoryPage() {
           </table>
         </div>
 
-        <div className="flex items-center justify-between border-t border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#111] px-4 py-3 text-xs text-slate-600 dark:text-zinc-400 rounded-b-xl">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#111] px-4 py-3 text-xs text-slate-600 dark:text-zinc-400 rounded-b-xl">
           <span>
             Showing all <span className="font-semibold text-slate-900 dark:text-zinc-100">{sevaks.length}</span> matching Sevak(s)
             {meta?.totalInBatch ? ` out of ${meta.totalInBatch} in batch` : ""}
@@ -895,6 +1055,12 @@ export default function SevakDirectoryPage() {
           </span>
         </div>
       </div>
+
+      {/* Read-Only Full Sevak Profile View & PDF Modal */}
+      <SevakProfileViewModal
+        sevakId={viewSevakId}
+        onClose={() => setViewSevakId(null)}
+      />
 
       {/* Delete Confirmation Popup */}
       <Dialog

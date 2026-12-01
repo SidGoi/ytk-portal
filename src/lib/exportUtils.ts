@@ -135,56 +135,67 @@ export function downloadFormattedPdfTable(params: {
   const colWidths = rawWeights.map((w) => (w / totalWeight) * usableW);
 
   const drawPageHeader = () => {
-    doc.setFillColor(15, 23, 42);
-    doc.roundedRect(marginX, 8, usableW, 14, 1.8, 1.8, "F");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(7);
+    doc.setTextColor(100, 116, 139);
+    doc.text("YUVA TALIM KENDRA", marginX, 10.5);
 
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(11);
-    doc.setTextColor(255, 255, 255);
-    doc.text(`Yuva Talim Kendra — ${params.title}`, marginX + 4, 14.5);
+    doc.setFontSize(12.5);
+    doc.setTextColor(15, 23, 42);
+    doc.text(params.title, marginX, 16);
 
     doc.setFont("helvetica", "normal");
-    doc.setFontSize(7.5);
-    doc.setTextColor(203, 213, 225);
+    doc.setFontSize(7.8);
+    doc.setTextColor(100, 116, 139);
     const meta = [
       ...(params.subtitle ? [params.subtitle] : []),
       `Records: ${cleanRows.length}`,
-      `Date: ${new Date().toLocaleDateString("en-IN")}`,
-    ].join("   |   ");
-    doc.text(meta, marginX + 4, 19.5);
+      new Date().toLocaleDateString("en-IN", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+      }),
+    ].join("   ·   ");
+    doc.text(meta, marginX, 20.8);
 
-    let y = 25;
+    doc.setDrawColor(30, 41, 59);
+    doc.setLineWidth(0.4);
+    doc.line(marginX, 23.2, pageWidth - marginX, 23.2);
+
+    let y = 26;
     if (params.summaryPills && params.summaryPills.length > 0) {
       doc.setFont("helvetica", "bold");
       doc.setFontSize(7.2);
       doc.setTextColor(51, 65, 85);
-      doc.text(params.summaryPills.join("   •   "), marginX, y + 2);
-      y += 6;
+      doc.text(params.summaryPills.join("   ·   "), marginX, y + 1.5);
+      y += 5;
     }
 
-    // Table Header
-    doc.setFillColor(241, 245, 249);
-    doc.setDrawColor(203, 213, 225);
-    doc.rect(marginX, y, usableW, 7.5, "FD");
+    // Minimal Hairline Table Header
+    doc.setDrawColor(148, 163, 184);
+    doc.setLineWidth(0.25);
+    doc.line(marginX, y, pageWidth - marginX, y);
+    doc.line(marginX, y + 6.8, pageWidth - marginX, y + 6.8);
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(7.5);
-    doc.setTextColor(30, 41, 59);
+    doc.setFontSize(7.4);
+    doc.setTextColor(51, 65, 85);
 
     let cx = marginX;
     params.headers.forEach((h, idx) => {
       const cw = colWidths[idx];
       const clipped = doc.splitTextToSize(h, Math.max(6, cw - 3))[0] || h;
-      doc.text(clipped, cx + 1.5, y + 5);
+      doc.text(clipped, cx + 1.5, y + 4.6);
       cx += cw;
     });
 
-    return y + 7.5;
+    return y + 6.8;
   };
 
   let curY = drawPageHeader();
   const baseFontSize = params.headers.length > 8 ? 6.8 : 7.5;
 
-  cleanRows.forEach((row, rIdx) => {
+  cleanRows.forEach((row) => {
     doc.setFont("helvetica", "normal");
     doc.setFontSize(baseFontSize);
 
@@ -192,7 +203,7 @@ export function downloadFormattedPdfTable(params: {
       doc.splitTextToSize(text, Math.max(6, colWidths[colIdx] - 3)) as string[]
     );
     const maxLines = Math.max(1, ...wrappedCells.map((lines) => lines.length));
-    const rowH = Math.max(6.2, maxLines * 3.4 + 2.6);
+    const rowH = Math.max(5.8, maxLines * 3.4 + 2.4);
 
     if (curY + rowH > bottomLimit) {
       doc.addPage();
@@ -201,23 +212,17 @@ export function downloadFormattedPdfTable(params: {
       doc.setFontSize(baseFontSize);
     }
 
-    if (rIdx % 2 === 1) {
-      doc.setFillColor(248, 250, 252);
-      doc.rect(marginX, curY, usableW, rowH, "F");
-    }
-    doc.setDrawColor(226, 232, 240);
-    doc.rect(marginX, curY, usableW, rowH, "S");
+    doc.setDrawColor(232, 236, 241);
+    doc.setLineWidth(0.15);
+    doc.line(marginX, curY + rowH, pageWidth - marginX, curY + rowH);
 
-    doc.setTextColor(30, 41, 59);
+    doc.setTextColor(15, 23, 42);
     let cx = marginX;
     wrappedCells.forEach((lines, colIdx) => {
       const cw = colWidths[colIdx];
       lines.forEach((line, lIdx) => {
-        doc.text(line, cx + 1.5, curY + 4 + lIdx * 3.4);
+        doc.text(line, cx + 1.5, curY + 3.9 + lIdx * 3.4);
       });
-      if (colIdx > 0) {
-        doc.line(cx, curY, cx, curY + rowH);
-      }
       cx += cw;
     });
 
@@ -229,12 +234,8 @@ export function downloadFormattedPdfTable(params: {
     doc.setPage(p);
     doc.setFont("helvetica", "normal");
     doc.setFontSize(7);
-    doc.setTextColor(100, 116, 139);
-    doc.text(
-      `Yuva Talim Kendra Official Report`,
-      marginX,
-      pageHeight - 6
-    );
+    doc.setTextColor(148, 163, 184);
+    doc.text("Yuva Talim Kendra", marginX, pageHeight - 6);
     doc.text(`Page ${p} of ${pageCount}`, pageWidth - marginX, pageHeight - 6, {
       align: "right",
     });

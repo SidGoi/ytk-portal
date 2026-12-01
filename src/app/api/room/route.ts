@@ -2,8 +2,17 @@ import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { auth } from "@/lib/auth";
 import Room from "@/models/Room";
+<<<<<<< HEAD
 import { RoomAllocation } from "@/models/RoomAllocation";
 import { recordAuditLog } from "@/lib/auditLogger";
+=======
+import { RoomAllocation, RoomLeaderHistory } from "@/models/RoomAllocation";
+import {
+  computeFieldChanges,
+  formatFieldChangesSummary,
+  recordAuditLog,
+} from "@/lib/auditLogger";
+>>>>>>> 0ea13d2efa18f87ca170c68745d0ccaeaade1b41
 
 interface SessionUser {
   name?: string | null;
@@ -435,6 +444,29 @@ export async function PATCH(req: Request) {
       );
     }
 
+    const beforeSnap = {
+      roomConfiguration: room.roomConfiguration,
+      floor: room.floor,
+      side: room.side,
+      roomNumber: room.roomNumber,
+      roomOccupancy: room.roomOccupancy,
+      bedCount: room.bedCount,
+      beddingCount: room.beddingCount,
+      totalSleepingCapacity: room.totalSleepingCapacity,
+    };
+    const afterSnap = {
+      roomConfiguration,
+      floor,
+      side,
+      roomNumber,
+      roomOccupancy,
+      bedCount,
+      beddingCount,
+      totalSleepingCapacity,
+    };
+    const changes = computeFieldChanges(beforeSnap, afterSnap);
+    const diffSummary = formatFieldChangesSummary(changes);
+
     const previousRoomNumber = room.roomNumber;
     room.roomConfiguration = roomConfiguration;
     room.floor = floor;
@@ -457,8 +489,8 @@ export async function PATCH(req: Request) {
       module: "ROOMS",
       targetId: String(room._id),
       targetLabel: `Room ${roomNumber}`,
-      description: `Updated Room ${roomNumber}${previousRoomNumber !== roomNumber ? ` (renamed from ${previousRoomNumber})` : ""}`,
-      metadata: { bedCount, beddingCount, roomOccupancy },
+      description: `Updated Room ${roomNumber}${diffSummary ? ` · ${diffSummary}` : ""}`,
+      metadata: { changes, bedCount, beddingCount, roomOccupancy },
     });
 
     return NextResponse.json(room);

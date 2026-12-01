@@ -1,17 +1,12 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { signOut } from "next-auth/react";
 import { toast } from "sonner";
 import { LogOut, Loader2 } from "lucide-react";
 
 export function SignOutButton({ collapsed = false }: { collapsed?: boolean }) {
   const [signingOut, setSigningOut] = useState(false);
-
-  useEffect(() => {
-    // Warm up /login document in browser cache for instant transition
-    fetch("/login", { method: "HEAD" }).catch(() => {});
-  }, []);
 
   const clearSessionDirect = async () => {
     const csrfRes = await fetch("/api/auth/csrf");
@@ -30,17 +25,35 @@ export function SignOutButton({ collapsed = false }: { collapsed?: boolean }) {
     }
   };
 
+  const unregisterPushSubscription = async () => {
+    try {
+      if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
+      const reg = await navigator.serviceWorker.getRegistration();
+      const sub = await reg?.pushManager?.getSubscription();
+      if (sub) {
+        await fetch("/api/push/subscribe", {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ endpoint: sub.endpoint }),
+        }).catch(() => {});
+      }
+    } catch {
+      // Best-effort cleanup
+    }
+  };
+
   const handleSignOut = async () => {
     if (signingOut) return;
     setSigningOut(true);
 
     try {
+      await unregisterPushSubscription();
       let completed = false;
       await Promise.race([
         signOut({ redirect: false }).then(() => {
           completed = true;
         }),
-        new Promise((resolve) => setTimeout(resolve, 3500)),
+        new Promise((resolve) => setTimeout(resolve, 1500)),
       ]);
       if (!completed) {
         await clearSessionDirect();

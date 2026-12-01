@@ -13,42 +13,53 @@ import {
   Database,
   Shield,
   CalendarCheck,
+  CheckSquare,
+  ClipboardList,
   ScrollText,
   Settings,
   X,
 } from "lucide-react";
 import { SignOutButton } from "@/components/layout/SignOutButton";
+import {
+  hasModulePermission,
+  type PermissionModuleKey,
+} from "@/lib/permissions";
 
 interface NavItem {
   label: string;
   href: string;
+  module: PermissionModuleKey;
   icon: typeof LayoutDashboard;
-  superAdminOnly?: boolean;
-  adminOnly?: boolean;
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { label: "Dashboard", href: "/", icon: LayoutDashboard },
-  { label: "Sevak Registration", href: "/sevaks/register", icon: UserPlus },
-  { label: "Sevak Directory", href: "/sevaks", icon: Users },
-  { label: "Attendance", href: "/attendance", icon: CalendarCheck },
-  { label: "Room Allocation", href: "/rooms/allocate", icon: BedDouble },
-  { label: "Seating Arrangement", href: "/seating", icon: Grid3X3 },
-  { label: "Exams & Marks", href: "/exams", icon: FileSpreadsheet },
-  { label: "Group Allocation", href: "/groups", icon: Network },
-  { label: "Master Data Hub", href: "/masters", icon: Database },
-  { label: "Audit Logs", href: "/logs", icon: ScrollText, adminOnly: true },
-  { label: "Users & Roles", href: "/users", icon: Shield, superAdminOnly: true },
-  { label: "Settings", href: "/settings", icon: Settings },
+  { label: "Dashboard", href: "/", module: "dashboard", icon: LayoutDashboard },
+  { label: "Sevak Registration", href: "/sevaks/register", module: "sevaks", icon: UserPlus },
+  { label: "Sevak Directory", href: "/sevaks", module: "sevaks", icon: Users },
+  { label: "Attendance", href: "/attendance", module: "attendance", icon: CalendarCheck },
+  { label: "Room Allocation", href: "/rooms/allocate", module: "rooms", icon: BedDouble },
+  { label: "Seating Arrangement", href: "/seating", module: "seating", icon: Grid3X3 },
+  { label: "Exams & Marks", href: "/exams", module: "exams", icon: FileSpreadsheet },
+  { label: "Group Allocation", href: "/groups", module: "groups", icon: Network },
+  { label: "My Task", href: "/tasks", module: "tasks", icon: CheckSquare },
+  { label: "Assign Task", href: "/tasks/assign", module: "assignTasks", icon: ClipboardList },
+  { label: "Master Data Hub", href: "/masters", module: "masters", icon: Database },
+  { label: "Audit Logs", href: "/logs", module: "logs", icon: ScrollText },
+  { label: "Users & Roles", href: "/users", module: "users", icon: Shield },
+  { label: "Settings", href: "/settings", module: "settings", icon: Settings },
 ];
 
 export function Sidebar({
   role,
+  isPermanent,
+  permissions,
   collapsed = false,
   mobileOpen = false,
   onCloseMobile,
 }: {
   role?: string;
+  isPermanent?: boolean;
+  permissions?: unknown;
   collapsed?: boolean;
   mobileOpen?: boolean;
   onCloseMobile?: () => void;
@@ -74,7 +85,7 @@ export function Sidebar({
           mobileOpen ? "translate-x-0 shadow-2xl" : "-translate-x-full md:translate-x-0"
         }`}
       >
-        <div className="overflow-y-auto overflow-x-hidden flex-1">
+        <div className="overflow-y-auto overflow-x-hidden flex-1 sidebar-scroll">
           {/* Brand Header: fixed px-[18px] keeps 36px logo locked dead-center in 72px desktop rail */}
           <div className="h-16 flex items-center justify-between px-[18px] border-b border-slate-200 dark:border-zinc-800 overflow-hidden">
             <div className="flex items-center min-w-0">
@@ -113,10 +124,8 @@ export function Sidebar({
 
           {/* Navigation */}
           <nav className="p-3 space-y-1">
-            {NAV_ITEMS.filter(
-              (item) =>
-                (!item.superAdminOnly || role === "SUPER_ADMIN") &&
-                (!item.adminOnly || role === "SUPER_ADMIN" || role === "ADMIN")
+            {NAV_ITEMS.filter((item) =>
+              hasModulePermission({ role, isPermanent, permissions }, item.module, "view")
             ).map((item) => {
               const Icon = item.icon;
               const active =

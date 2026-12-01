@@ -18,10 +18,13 @@ import {
   type PieSlice,
 } from "@/components/dashboard/RegisteredSevakPieChart";
 import { ensureBatchesSyncedToMasters } from "@/lib/batchSync";
+import { getLiveTaskActor } from "@/lib/taskHelpers";
 import {
   ArrowUpRight,
   BedDouble,
   CalendarCheck,
+  CheckSquare,
+  ClipboardList,
   FileSpreadsheet,
   Grid3X3,
   MapPin,
@@ -73,11 +76,19 @@ function getCityLabel(cityVillage?: string | { name?: string }): string {
 
 async function DashboardMetrics() {
   await connection();
-  const [cookieStore] = await Promise.all([cookies(), connectDB()]);
-  await ensureBatchesSyncedToMasters();
+  const dbPromise = connectDB();
+  const [cookieStore, taskActor, store] = await Promise.all([
+    cookies(),
+    getLiveTaskActor(),
+    dbPromise.then(() =>
+      BatchStore.findOne({ key: "YTK_BATCHES" }).select("items").lean()
+    ),
+  ]);
 
   const savedBatchCode = cookieStore.get("ytk_active_batch")?.value || "";
-  const store = await BatchStore.findOne({ key: "YTK_BATCHES" }).select("items").lean();
+  if (!(store as { items?: unknown[] } | null)?.items?.length) {
+    await ensureBatchesSyncedToMasters();
+  }
   const sortedBatches = sortBatchesLatestFirst(
     (store as { items?: Array<{ code: string; year: number; term: "F" | "S" }> } | null)?.items ||
       []
@@ -331,6 +342,10 @@ async function DashboardMetrics() {
   ];
 
   const quickActions = [
+    ...(taskActor?.canViewTasks ? [{ label: "My Task", href: "/tasks", icon: CheckSquare }] : []),
+    ...(taskActor?.canAssignTasks
+      ? [{ label: "Assign Task", href: "/tasks/assign", icon: ClipboardList }]
+      : []),
     { label: "Register Sevak", href: "/sevaks/register", icon: UserPlus },
     { label: "Allocate Rooms", href: "/rooms/allocate", icon: BedDouble },
     { label: "Seating Blueprint", href: "/seating", icon: Grid3X3 },

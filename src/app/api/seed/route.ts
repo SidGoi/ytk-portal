@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { connection } from "next/server";
 import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/db";
@@ -12,6 +13,7 @@ import {
 } from "@/lib/batchSync";
 
 export async function GET() {
+  await connection();
   try {
     await connectDB();
 
@@ -33,12 +35,13 @@ export async function GET() {
         );
       }
     } else {
-      const passwordHash = await bcrypt.hash(process.env.MASTER_ADMIN_PASSWORD, 12);
+      const passwordHash = await bcrypt.hash(process.env.MASTER_ADMIN_PASSWORD, 10);
       await User.create({
         name: "YTK Master Super Admin",
         email: process.env.MASTER_ADMIN_EMAIL,
         passwordHash,
         role: "SUPER_ADMIN",
+        isPermanent: true,
       });
     }
 

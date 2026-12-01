@@ -4,6 +4,7 @@ import { format } from "date-fns";
 import { toast } from "sonner";
 import { useBatch } from "@/context/BatchContext";
 import { SmartDropdown } from "@/components/ui/SmartDropdown";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   downloadFormattedExcel,
   downloadFormattedPdfTable,
@@ -27,6 +28,8 @@ export default function GroupAllocationPage() {
   const [sevaks, setSevaks] = useState<any[]>([]);
   const [sessions, setSessions] = useState<any[]>([]);
   const [activeSession, setActiveSession] = useState<any | null>(null);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deletingSession, setDeletingSession] = useState(false);
 
   // Configuration Inputs
   const [groupNameMaster, setGroupNameMaster] = useState("");
@@ -54,9 +57,9 @@ export default function GroupAllocationPage() {
 
   const loadData = useCallback(async () => {
     const [gRes, sRes, sessRes] = await Promise.all([
-      fetch("/api/masters/GROUP_NAME").then((r) => r.json()),
-      fetch(`/api/sevaks?page=1&limit=100&batch=${encodeURIComponent(selectedBatch)}`).then((r) => r.json()),
-      fetch(`/api/groups/allocate?batch=${encodeURIComponent(selectedBatch)}`).then((r) => r.json()),
+      fetch("/api/masters/GROUP_NAME", { cache: "no-store" }).then((r) => r.json()),
+      fetch(`/api/sevaks?limit=all&view=directory&batch=${encodeURIComponent(selectedBatch)}`).then((r) => r.json()),
+      fetch(`/api/groups/allocate?batch=${encodeURIComponent(selectedBatch)}`, { cache: "no-store" }).then((r) => r.json()),
     ]);
     setGroupNames(Array.isArray(gRes) ? gRes : []);
     setSevaks(sRes.sevaks || []);
@@ -68,13 +71,32 @@ export default function GroupAllocationPage() {
   }, [selectedBatch]);
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    let active = true;
+    Promise.all([
+      fetch("/api/masters/GROUP_NAME", { cache: "no-store" }).then((r) => r.json()),
+      fetch(`/api/sevaks?limit=all&view=directory&batch=${encodeURIComponent(selectedBatch)}`).then((r) => r.json()),
+      fetch(`/api/groups/allocate?batch=${encodeURIComponent(selectedBatch)}`, { cache: "no-store" }).then((r) => r.json()),
+    ])
+      .then(([gRes, sRes, sessRes]) => {
+        if (!active) return;
+        setGroupNames(Array.isArray(gRes) ? gRes : []);
+        setSevaks(sRes.sevaks || []);
+        const list = Array.isArray(sessRes) ? sessRes : [];
+        setSessions(list);
+        setActiveSession((curr: any) =>
+          curr && list.some((s: any) => s._id === curr._id) ? curr : list[0] || null
+        );
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [selectedBatch]);
 
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeBatch) {
-      alert("Please select or create a Talim Batch from the top-right menu.");
+      toast.error("Please select or create a Talim Batch from the top-right menu.");
       return;
     }
     const res = await fetch("/api/groups/allocate", {
@@ -94,7 +116,7 @@ export default function GroupAllocationPage() {
       setActiveSession(created);
       loadData();
     } else {
-      alert(created?.error || "Failed to generate groups.");
+      toast.error(created?.error || "Failed to generate groups.");
     }
   };
 
@@ -139,20 +161,20 @@ export default function GroupAllocationPage() {
   // Add Unassigned Member to Group
   const addUnassignedMember = (gIdx: number) => {
     const roll = Number(addMemberRoll[gIdx]);
-    const sv = sevaks.find((s) => s.rollNo === roll);
+    const sv = sevaks.find((s) => Number(s.rollNumber ?? s.rollNo) === roll);
     if (!sv) return;
 
     const updatedGroups = [...activeSession.groups];
     updatedGroups[gIdx].members.push({
       sevakId: sv._id,
-      rollNo: sv.rollNo,
+      rollNo: Number(sv.rollNumber ?? sv.rollNo ?? roll),
       ytkId: sv.ytkId,
       fullName: `${sv.personal.firstName} ${sv.personal.lastName}`.trim(),
-      city: sv.addresses?.current?.cityVillage?.name || "",
-      kshetra: sv.addresses?.talimKshetra?.name || "",
-      roomNumber: "",
+      city: sanitizeExportCell(sv.addresses?.current?.cityVillage) || "",
+      kshetra: sv.resolvedNames?.kshetra || sanitizeExportCell(sv.addresses?.talimKshetra) || "",
+      roomNumber: sv.roomAllocation?.roomNumber || "",
       seatId: "",
-      preferredLanguage: "",
+      preferredLanguage: sv.resolvedNames?.preferredLanguage || "",
     });
     setActiveSession({ ...activeSession, groups: updatedGroups });
     setAddMemberRoll({ ...addMemberRoll, [gIdx]: "" });
@@ -219,25 +241,32 @@ export default function GroupAllocationPage() {
     }
   };
 
-  const handleDeleteSession = async () => {
+  const handleDeleteSession = () => {
     if (!activeSession?._id) return;
-    const ok = window.confirm(
-      `Delete group allocation session "${activeSession.groupBaseName}"? This cannot be undone.`
-    );
-    if (!ok) return;
-    const res = await fetch(
-      `/api/groups/allocate?id=${encodeURIComponent(activeSession._id)}`,
-      { method: "DELETE" }
-    );
-    const data = await res.json();
-    if (!res.ok) {
-      toast.error(data?.error || "Failed to delete group session.");
-      return;
+    setConfirmDeleteOpen(true);
+  };
+
+  const confirmDeleteSession = async () => {
+    if (!activeSession?._id) return;
+    setDeletingSession(true);
+    try {
+      const res = await fetch(
+        `/api/groups/allocate?id=${encodeURIComponent(activeSession._id)}`,
+        { method: "DELETE" }
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data?.error || "Failed to delete group session.");
+        return;
+      }
+      const nextSessions = sessions.filter((s) => s._id !== activeSession._id);
+      setSessions(nextSessions);
+      setActiveSession(nextSessions[0] || null);
+      setConfirmDeleteOpen(false);
+      toast.success("Group allocation session deleted.");
+    } finally {
+      setDeletingSession(false);
     }
-    const nextSessions = sessions.filter((s) => s._id !== activeSession._id);
-    setSessions(nextSessions);
-    setActiveSession(nextSessions[0] || null);
-    toast.success("Group allocation session deleted.");
   };
 
   const buildGroupExportRows = () => {
@@ -307,8 +336,25 @@ export default function GroupAllocationPage() {
   const assignedRolls = new Set(
     (activeSession?.groups || []).flatMap((g: any) => g.members.map((m: any) => m.rollNo))
   );
-  const unassignedPool = sevaks.filter((s) => !assignedRolls.has(s.rollNo));
+  const unassignedPool = sevaks.filter(
+    (s) => !assignedRolls.has(Number(s.rollNumber ?? s.rollNo))
+  );
   const allInactive = activeSession?.groups?.every((g: any) => !g.isActive) ?? false;
+
+  // Group saved sessions by Group Name (e.g., "Ravi Sabha", "Team Seva") for tab navigation
+  const groupNameTabs = Array.from(
+    sessions.reduce((map, s: any) => {
+      const name = String(s.groupBaseName || "Untitled Group").trim();
+      const existing = map.get(name) || [];
+      existing.push(s);
+      map.set(name, existing);
+      return map;
+    }, new Map<string, any[]>())
+  ) as Array<[string, any[]]>;
+
+  const activeGroupBaseName = activeSession?.groupBaseName || "";
+  const sessionsForActiveName =
+    groupNameTabs.find(([name]) => name === activeGroupBaseName)?.[1] || [];
 
   return (
     <div className="space-y-6">
@@ -565,6 +611,70 @@ export default function GroupAllocationPage() {
         </div>
       </form>
 
+      {/* Group Name Tabs (e.g. Ravi Sabha) */}
+      {groupNameTabs.length > 0 && (
+        <div className="bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-xs space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              Group Name
+            </span>
+            <span className="text-[11px] text-slate-400">
+              Click a Group Name tab to view all generated groups
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {groupNameTabs.map(([name, matchingSessions]) => {
+              const isSelected = name === activeGroupBaseName;
+              const latestSession = matchingSessions[0];
+              const totalGroups = latestSession?.groups?.length || 0;
+              return (
+                <button
+                  key={name}
+                  type="button"
+                  onClick={() => setActiveSession(latestSession)}
+                  className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold transition cursor-pointer ${
+                    isSelected
+                      ? "bg-blue-600 text-white border-blue-600 shadow-xs"
+                      : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                  }`}
+                >
+                  <span>{name}</span>
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                      isSelected
+                        ? "bg-white/20 text-white"
+                        : "bg-slate-200/80 text-slate-600"
+                    }`}
+                  >
+                    {totalGroups} Group{totalGroups === 1 ? "" : "s"}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {sessionsForActiveName.length > 1 && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100 text-[11px]">
+              <span className="text-slate-500 mr-1">Saved Generations:</span>
+              {sessionsForActiveName.map((sess: any) => (
+                <button
+                  key={sess._id}
+                  type="button"
+                  onClick={() => setActiveSession(sess)}
+                  className={`rounded-lg px-2.5 py-1 border font-medium transition cursor-pointer ${
+                    activeSession?._id === sess._id
+                      ? "bg-blue-50 border-blue-300 text-blue-700"
+                      : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
+                  }`}
+                >
+                  {format(new Date(sess.generatedAt), "dd MMM, HH:mm")} ({sess.groups?.length || 0} groups)
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* 2. Generated Groups Roster, Deactivation Controls & Post-Generation Management */}
       {activeSession && (
         <div className="space-y-4">
@@ -647,11 +757,14 @@ export default function GroupAllocationPage() {
                     className="flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                   >
                     <option value="">Add unassigned Sevak...</option>
-                    {unassignedPool.map((sv) => (
-                      <option key={sv._id} value={sv.rollNo}>
-                        Roll {sv.rollNo} - {sv.personal?.firstName} {sv.personal?.lastName}
-                      </option>
-                    ))}
+                    {unassignedPool.map((sv) => {
+                      const rNo = Number(sv.rollNumber ?? sv.rollNo ?? 0);
+                      return (
+                        <option key={sv._id} value={rNo}>
+                          Roll {rNo} - {sv.personal?.firstName} {sv.personal?.lastName}
+                        </option>
+                      );
+                    })}
                   </select>
                   <button
                     type="button"
@@ -702,6 +815,16 @@ export default function GroupAllocationPage() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={confirmDeleteOpen}
+        onOpenChange={setConfirmDeleteOpen}
+        title="Delete Group Allocation Session?"
+        description={`Are you sure you want to delete "${activeSession?.groupBaseName || "this session"}"? This action cannot be undone.`}
+        confirmLabel="Delete Session"
+        loading={deletingSession}
+        onConfirm={confirmDeleteSession}
+      />
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import {
   resolveCloudinaryConfigWithDiagnostics,
   signUploadWithConfig,
+  tryBuildEmbeddedImageFallback,
   uploadBufferToCloudinary,
 } from "@/lib/cloudinaryConfig";
 
@@ -35,10 +36,11 @@ export async function GET(req: Request) {
     if (!diag.config) {
       return NextResponse.json(
         {
+          code: "CLOUDINARY_UNCONFIGURED",
           error:
             diag.issue || "Cloudinary credentials are missing or invalid.",
         },
-        { status: 500, headers: { "Cache-Control": "no-store" } }
+        { status: 503, headers: { "Cache-Control": "no-store" } }
       );
     }
 
@@ -60,15 +62,6 @@ export async function POST(req: Request) {
     }
 
     const diag = await resolveCloudinaryConfigWithDiagnostics();
-    if (!diag.config) {
-      return NextResponse.json(
-        {
-          error:
-            diag.issue || "Cloudinary credentials are missing or invalid.",
-        },
-        { status: 500 }
-      );
-    }
 
     let formData: FormData;
     try {
@@ -95,6 +88,25 @@ export async function POST(req: Request) {
       return NextResponse.json(
         { error: "File size must be under 15 MB" },
         { status: 400 }
+      );
+    }
+
+    if (!diag.config) {
+      const embedded = await tryBuildEmbeddedImageFallback(file, diag);
+      if (embedded) {
+        return NextResponse.json({
+          url: embedded.url,
+          fallback: "embedded",
+          warning: embedded.warning,
+        });
+      }
+      return NextResponse.json(
+        {
+          code: "CLOUDINARY_UNCONFIGURED",
+          error:
+            diag.issue || "Cloudinary credentials are missing or invalid.",
+        },
+        { status: 503 }
       );
     }
 

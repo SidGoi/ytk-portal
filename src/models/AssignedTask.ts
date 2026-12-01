@@ -20,6 +20,7 @@ export interface IAssignedTask extends Document {
   eventId: Types.ObjectId | null;
   eventName: string;
   frequency: AssignedTaskFrequency;
+  refreshTimeIST: string;
   description: string;
   note: string;
   assignedTo: Types.ObjectId;
@@ -69,6 +70,11 @@ const AssignedTaskSchema = new Schema<IAssignedTask>(
       enum: ["ONE_TIME", "DAILY", "WEEKLY"],
       default: "ONE_TIME",
       index: true,
+    },
+    refreshTimeIST: {
+      type: String,
+      trim: true,
+      default: "04:00",
     },
     description: { type: String, required: true, trim: true },
     note: { type: String, trim: true, default: "" },

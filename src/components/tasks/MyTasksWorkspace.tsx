@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import {
   CheckSquare,
@@ -18,9 +19,18 @@ import {
   ArrowUpRight,
   StickyNote,
 } from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { AssignedTaskDTO } from "@/lib/taskHelpers";
+import { formatRefreshTimeISTLabel } from "@/lib/taskTime";
 
 function formatIstDateTime(iso: string | null): string {
   if (!iso) return "";
@@ -45,6 +55,10 @@ export function MyTasksWorkspace({
   canEditTasks: boolean;
   canAssignTasks: boolean;
 }) {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const urlTaskId = searchParams.get("taskId");
+
   const [tasks, setTasks] = useState<AssignedTaskDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [dailyKey, setDailyKey] = useState("");
@@ -53,6 +67,23 @@ export function MyTasksWorkspace({
   const [searchQuery, setSearchQuery] = useState("");
   const [expandedHistory, setExpandedHistory] = useState<Record<string, boolean>>({});
   const [nowTs, setNowTs] = useState<number>(() => Date.now());
+  const [swFocusedTaskId, setSwFocusedTaskId] = useState<string | null>(null);
+  const [dismissedTaskId, setDismissedTaskId] = useState<string | null>(null);
+
+  const activeFocusTaskId =
+    swFocusedTaskId ||
+    (urlTaskId && dismissedTaskId !== urlTaskId ? urlTaskId : null);
+  const focusedTask = activeFocusTaskId
+    ? tasks.find((t) => t._id === activeFocusTaskId) || null
+    : null;
+
+  const closeFocusedTask = useCallback(() => {
+    setSwFocusedTaskId(null);
+    if (urlTaskId) {
+      setDismissedTaskId(urlTaskId);
+      router.replace("/tasks", { scroll: false });
+    }
+  }, [router, urlTaskId]);
 
   const loadTasks = useCallback(async () => {
     try {
@@ -80,10 +111,44 @@ export function MyTasksWorkspace({
     void Promise.resolve().then(() => {
       if (active) void loadTasks();
     });
+
+    const handleSwMessage = (event: MessageEvent) => {
+      const data = event.data as { type?: string; taskId?: string | null } | undefined;
+      if (data?.type === "YTK_SHOW_TASK") {
+        setSwFocusedTaskId(data.taskId || null);
+        setDismissedTaskId(null);
+        void loadTasks();
+      }
+    };
+
+    if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+      navigator.serviceWorker.addEventListener("message", handleSwMessage);
+    }
+
     return () => {
       active = false;
+      if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+        navigator.serviceWorker.removeEventListener("message", handleSwMessage);
+      }
     };
   }, [loadTasks]);
+
+  useEffect(() => {
+    if (!urlTaskId && dismissedTaskId) {
+      void Promise.resolve().then(() => setDismissedTaskId(null));
+    }
+  }, [urlTaskId, dismissedTaskId]);
+
+  useEffect(() => {
+    if (!activeFocusTaskId) return;
+    void Promise.resolve().then(() => {
+      setFilterStatus("ALL");
+      setFilterType("ALL");
+      setSearchQuery("");
+      const el = document.getElementById(`task-card-${activeFocusTaskId}`);
+      el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+  }, [activeFocusTaskId, tasks.length]);
 
   const handleToggleComplete = async (task: AssignedTaskDTO) => {
     if (!canEditTasks) return;
@@ -153,7 +218,7 @@ export function MyTasksWorkspace({
             {dailyKey && (
               <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-700">
                 <Clock className="w-3 h-3 text-blue-600" />
-                Cycle {dailyKey} · Auto-refreshes 4:00 AM IST
+                Cycle {dailyKey} · Auto-Refresh Active
               </span>
             )}
           </div>
@@ -281,11 +346,16 @@ export function MyTasksWorkspace({
               new Date(task.deadlineAt as string).getTime() < nowTs;
             const showHist = Boolean(expandedHistory[task._id]);
 
+            const isHighlighted = activeFocusTaskId === task._id;
+
             return (
               <div
+                id={`task-card-${task._id}`}
                 key={task._id}
                 className={`rounded-2xl border bg-white p-4 sm:p-5 shadow-xs transition-all space-y-3 ${
-                  isCompleted
+                  isHighlighted
+                    ? "ring-2 ring-blue-500 border-blue-400 bg-blue-50/25"
+                    : isCompleted
                     ? "border-emerald-200/80 bg-emerald-50/15"
                     : isOverdue
                     ? "border-rose-200 bg-rose-50/20"
@@ -362,9 +432,9 @@ export function MyTasksWorkspace({
                       >
                         <Repeat className="w-3 h-3" />
                         {task.frequency === "DAILY"
-                          ? "Daily (Refreshes 4 AM IST)"
+                          ? `Daily (Refreshes ${formatRefreshTimeISTLabel(task.refreshTimeIST)})`
                           : task.frequency === "WEEKLY"
-                          ? "Weekly (Refreshes Mon 4 AM IST)"
+                          ? `Weekly (Refreshes Mon ${formatRefreshTimeISTLabel(task.refreshTimeIST)})`
                           : "One-Time Task"}
                       </span>
 
@@ -469,6 +539,128 @@ export function MyTasksWorkspace({
           })
         )}
       </div>
+
+      {/* Deep-Link Focused Task Dialog (opened via Notification "Show Task" button) */}
+      <Dialog
+        open={Boolean(focusedTask)}
+        onOpenChange={(open) => {
+          if (!open) closeFocusedTask();
+        }}
+      >
+        <DialogContent className="sm:max-w-lg rounded-2xl p-5 sm:p-6">
+          {focusedTask && (() => {
+            const focusedCompleted = focusedTask.status === "COMPLETED";
+            const focusedOverdue =
+              !focusedCompleted &&
+              focusedTask.hasDeadline &&
+              Boolean(focusedTask.deadlineAt) &&
+              new Date(focusedTask.deadlineAt as string).getTime() < nowTs;
+
+            return (
+              <>
+                <DialogHeader>
+                  <div className="flex flex-wrap items-center gap-2 mb-1">
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                        focusedCompleted
+                          ? "bg-emerald-100 text-emerald-800"
+                          : focusedOverdue
+                          ? "bg-rose-100 text-rose-800"
+                          : "bg-amber-100 text-amber-800"
+                      }`}
+                    >
+                      {focusedCompleted
+                        ? "Completed"
+                        : focusedOverdue
+                        ? "Overdue · Pending"
+                        : "Pending Task"}
+                    </span>
+                    {focusedTask.taskType === "EVENT_BASED" && focusedTask.eventName && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[11px] font-semibold">
+                        <CalendarDays className="w-3 h-3" />
+                        Event: {focusedTask.eventName}
+                      </span>
+                    )}
+                  </div>
+                  <DialogTitle className="text-base font-semibold text-slate-900 leading-snug text-left">
+                    {focusedTask.description}
+                  </DialogTitle>
+                  <DialogDescription className="text-xs text-slate-500 text-left">
+                    Assigned by {focusedTask.assignedByName} ·{" "}
+                    {focusedTask.frequency === "DAILY"
+                      ? `Daily (Refreshes ${formatRefreshTimeISTLabel(focusedTask.refreshTimeIST)})`
+                      : focusedTask.frequency === "WEEKLY"
+                      ? `Weekly (Refreshes Mon ${formatRefreshTimeISTLabel(focusedTask.refreshTimeIST)})`
+                      : "One-Time Task"}
+                  </DialogDescription>
+                </DialogHeader>
+
+                <div className="space-y-2.5 text-xs">
+                  {focusedTask.hasDeadline && focusedTask.deadlineAt && (
+                    <div
+                      className={`rounded-xl px-3 py-2 flex items-center gap-2 font-medium ${
+                        focusedOverdue
+                          ? "bg-rose-50 border border-rose-200 text-rose-800"
+                          : "bg-slate-50 border border-slate-200 text-slate-700"
+                      }`}
+                    >
+                      <Clock className="w-4 h-4 shrink-0" />
+                      <span>
+                        Deadline: {formatIstDateTime(focusedTask.deadlineAt)}
+                      </span>
+                    </div>
+                  )}
+
+                  {focusedTask.note && (
+                    <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2.5 text-slate-700 flex items-start gap-2">
+                      <StickyNote className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
+                      <span>{focusedTask.note}</span>
+                    </div>
+                  )}
+
+                  {focusedTask.missedDates.length > 0 && (
+                    <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] font-medium text-amber-800 flex items-center gap-2">
+                      <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                      <span>
+                        Date Task Not Completed:{" "}
+                        {focusedTask.missedDates
+                          .slice(0, 3)
+                          .map((m) => m.cycleDateLabel)
+                          .join(", ")}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                <DialogFooter className="gap-2 sm:justify-end">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={closeFocusedTask}
+                    className="rounded-xl text-xs cursor-pointer"
+                  >
+                    View in List
+                  </Button>
+                  {canEditTasks && (
+                    <Button
+                      type="button"
+                      onClick={() => void handleToggleComplete(focusedTask)}
+                      className={`rounded-xl text-xs text-white cursor-pointer ${
+                        focusedCompleted
+                          ? "bg-amber-600 hover:bg-amber-700"
+                          : "bg-emerald-600 hover:bg-emerald-700"
+                      }`}
+                    >
+                      <Check className="w-3.5 h-3.5 mr-1.5" />
+                      {focusedCompleted ? "Move Back to Pending" : "Mark Completed"}
+                    </Button>
+                  )}
+                </DialogFooter>
+              </>
+            );
+          })()}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

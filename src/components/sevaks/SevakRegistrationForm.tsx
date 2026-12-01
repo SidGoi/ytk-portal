@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo, useRef, useId, useSyncExternalStore } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { useBatch } from "@/context/BatchContext";
@@ -6469,9 +6470,17 @@ export function SevakRegistrationForm({
         <div className="rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-800 flex items-start justify-between gap-3">
           <div className="flex items-start gap-2.5 min-w-0">
             <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-            <div className="space-y-0.5 min-w-0">
+            <div className="space-y-1.5 min-w-0">
               <p className="font-semibold">Unable to submit registration</p>
               <p className="text-[11px] leading-relaxed break-words">{submitError}</p>
+              {!isPublicMode && /cloudinary/i.test(submitError) && (
+                <Link
+                  href="/settings"
+                  className="inline-flex items-center gap-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white px-2.5 py-1 text-[11px] font-semibold transition"
+                >
+                  Open Cloud Media Storage Settings
+                </Link>
+              )}
             </div>
           </div>
           <button

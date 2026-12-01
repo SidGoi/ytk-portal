@@ -206,17 +206,22 @@ async function getDatabaseCloudinaryConfig(): Promise<{
       !isPlaceholderCredential(apiKey) &&
       !isPlaceholderCredential(apiSecret);
 
-    const entry: DbCacheEntry = {
-      expiresAt: now + DB_CACHE_TTL_MS,
+    if (valid && cloudName && apiKey && apiSecret) {
+      dbCache = {
+        expiresAt: now + DB_CACHE_TTL_MS,
+        config: { cloudName, apiKey, apiSecret },
+        updatedAt: doc?.updatedAt ? new Date(doc.updatedAt).toISOString() : null,
+        updatedBy: doc?.updatedByName || doc?.updatedByEmail || null,
+      };
+    } else {
+      // Never cache missing credentials so DB updates in Settings take effect immediately across workers
+      dbCache = null;
+    }
+
+    return {
       config: valid ? { cloudName, apiKey, apiSecret } : null,
       updatedAt: doc?.updatedAt ? new Date(doc.updatedAt).toISOString() : null,
       updatedBy: doc?.updatedByName || doc?.updatedByEmail || null,
-    };
-    dbCache = entry;
-    return {
-      config: entry.config,
-      updatedAt: entry.updatedAt,
-      updatedBy: entry.updatedBy,
     };
   } catch (err) {
     console.error("Failed to load StorageConfig from MongoDB:", err);
@@ -395,6 +400,35 @@ export async function uploadBufferToCloudinary(
     );
     stream.end(buffer);
   });
+}
+
+const EMBEDDED_IMAGE_EXT_RE = /\.(jpg|jpeg|png|webp|bmp|heic|heif)$/i;
+const MAX_EMBEDDED_IMAGE_BYTES = 450 * 1024;
+
+/**
+ * When Cloudinary credentials are unavailable or hold placeholders, allows small
+ * compressed image uploads to fall back cleanly to an inline base64 Data URL so
+ * registrations do not stall. Larger files or PDFs/audio still require Cloudinary.
+ */
+export async function tryBuildEmbeddedImageFallback(
+  file: File,
+  diag: CloudinaryDiagnostics
+): Promise<{ url: string; warning: string } | null> {
+  const mime = String(file.type || "").toLowerCase();
+  const isImage =
+    mime.startsWith("image/") || EMBEDDED_IMAGE_EXT_RE.test(file.name);
+  if (!isImage || file.size > MAX_EMBEDDED_IMAGE_BYTES) {
+    return null;
+  }
+
+  const outMime = mime.startsWith("image/") ? mime : "image/jpeg";
+  const buf = Buffer.from(await file.arrayBuffer());
+  return {
+    url: `data:${outMime};base64,${buf.toString("base64")}`,
+    warning:
+      diag.issue ||
+      "Cloudinary is not configured yet; photo saved inline.",
+  };
 }
 
 /**

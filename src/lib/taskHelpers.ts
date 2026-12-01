@@ -7,6 +7,7 @@ import TaskCycleLog from "@/models/TaskCycleLog";
 import TaskNotification, { type TaskNotificationType } from "@/models/TaskNotification";
 import User from "@/models/User";
 import { sendWebPushToUser } from "@/lib/webPushServer";
+import { normalizeRefreshTimeIST } from "@/lib/taskTime";
 
 export interface TaskActor {
   id: string;
@@ -45,6 +46,7 @@ export interface AssignedTaskDTO {
   eventId: string | null;
   eventName: string;
   frequency: AssignedTaskFrequency;
+  refreshTimeIST: string;
   description: string;
   note: string;
   assignedToId: string;
@@ -130,6 +132,15 @@ export async function listActivePortalUsers(): Promise<PortalUserOption[]> {
   }));
 }
 
+export function formatTaskActorLabel(name: string, role?: string): string {
+  const cleanName = (name || "").trim() || "Admin";
+  if (/admin/i.test(cleanName)) return cleanName;
+  if (role === "SUPER_ADMIN" || role === "ADMIN") {
+    return `Admin (${cleanName})`;
+  }
+  return cleanName;
+}
+
 export async function createTaskNotification(params: {
   recipientId: string | Types.ObjectId;
   taskId: string | Types.ObjectId | null;
@@ -141,6 +152,7 @@ export async function createTaskNotification(params: {
   actorName: string;
 }): Promise<void> {
   try {
+    const taskIdStr = params.taskId ? params.taskId.toString() : null;
     await TaskNotification.create({
       recipientId: params.recipientId,
       taskId: params.taskId,
@@ -152,11 +164,20 @@ export async function createTaskNotification(params: {
       actorName: params.actorName,
       isRead: false,
     });
+    const targetUrl = taskIdStr
+      ? `/tasks?taskId=${encodeURIComponent(taskIdStr)}`
+      : "/tasks";
+    const pushTag =
+      params.type === "TASK_REMINDER"
+        ? `ytk-reminder-${taskIdStr || "alert"}-${Date.now()}`
+        : `ytk-${params.type.toLowerCase()}-${taskIdStr || "alert"}`;
+
     await sendWebPushToUser(params.recipientId.toString(), {
       title: params.title,
       body: params.message,
-      url: "/tasks",
-      tag: `ytk-${params.type.toLowerCase()}`,
+      url: targetUrl,
+      tag: pushTag,
+      taskId: taskIdStr,
     });
   } catch (err) {
     console.error("Failed to create task notification:", err);
@@ -175,6 +196,7 @@ export interface RawAssignedTaskDoc {
   eventId?: Types.ObjectId | string | null;
   eventName?: string;
   frequency: AssignedTaskFrequency;
+  refreshTimeIST?: string;
   description: string;
   note?: string;
   assignedTo: Types.ObjectId | string;
@@ -242,6 +264,7 @@ export async function hydrateAssignedTasks(
       eventId: d.eventId ? d.eventId.toString() : null,
       eventName: d.eventName || "",
       frequency: d.frequency,
+      refreshTimeIST: normalizeRefreshTimeIST(d.refreshTimeIST),
       description: d.description,
       note: d.note || "",
       assignedToId,

@@ -244,29 +244,35 @@ export function BulkPhotoUploadDialog({
   const fetchFreshUploadAuth = async (): Promise<{
     authPayload: UploadAuthPayload | null;
     errorMessage?: string;
+    code?: string;
   }> => {
     const res = await fetchFreshUploadSignature("ytk/bulk_photos");
     if (res.authPayload) {
       setUploadConfigError(null);
       return res;
     }
-    if (res.errorMessage) {
+    if (res.errorMessage && res.code !== "CLOUDINARY_UNCONFIGURED") {
       setUploadConfigError(res.errorMessage);
+    } else {
+      setUploadConfigError(null);
     }
     return {
       authPayload: null,
       errorMessage: res.errorMessage,
+      code: res.code,
     };
   };
 
   const uploadSinglePhoto = async (
     file: File,
-    activeAuth: UploadAuthPayload | null
+    activeAuth: UploadAuthPayload | null,
+    knownUnconfigured = false
   ): Promise<string> => {
     return uploadMediaFile({
       file,
       folder: "ytk/bulk_photos",
       cachedAuth: activeAuth,
+      knownUnconfigured,
     });
   };
 
@@ -282,12 +288,21 @@ export function BulkPhotoUploadDialog({
     const failedItems: UnmatchedFileItem[] = [];
 
     try {
-      const { authPayload: activeAuth, errorMessage: authErr } =
-        await fetchFreshUploadAuth();
+      const {
+        authPayload: activeAuth,
+        errorMessage: authErr,
+        code: authCode,
+      } = await fetchFreshUploadAuth();
 
-      if (!activeAuth && authErr) {
+      const isUnconfigured = authCode === "CLOUDINARY_UNCONFIGURED";
+      if (!activeAuth && authErr && !isUnconfigured) {
         toast.error(`Upload config error: ${authErr}`);
         return;
+      }
+      if (isUnconfigured) {
+        toast.info(
+          "Cloudinary not configured — saving compressed photos directly in portal storage."
+        );
       }
 
       // Direct Cloudinary allows 4 concurrent uploads; Vercel proxy uses 2 to avoid timeouts
@@ -299,7 +314,7 @@ export function BulkPhotoUploadDialog({
           const idx = cursor++;
           const task = matched[idx];
           try {
-            const url = await uploadSinglePhoto(task.file, activeAuth);
+            const url = await uploadSinglePhoto(task.file, activeAuth, isUnconfigured);
             uploadedItems.push({ task, url });
           } catch (err: unknown) {
             failedItems.push({

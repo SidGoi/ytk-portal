@@ -2,27 +2,35 @@ import mongoose from "mongoose";
 import AssignedTask, { type AssignedTaskFrequency } from "@/models/AssignedTask";
 import TaskCycleLog from "@/models/TaskCycleLog";
 import User from "@/models/User";
+import {
+  DEFAULT_REFRESH_TIME_IST,
+  getShiftMsForRefreshTimeIST,
+  normalizeRefreshTimeIST,
+} from "@/lib/taskTime";
 
-// 4:00 AM IST cutoff: IST = UTC+5:30 (+19,800,000 ms).
-// Shifting by +5h30m - 4h00m = +1h30m (+5,400,000 ms) aligns UTC midnight with 4:00 AM IST.
-const IST_4AM_SHIFT_MS = 5_400_000;
 const DAY_MS = 86_400_000;
 
 function pad2(n: number): string {
   return String(n).padStart(2, "0");
 }
 
-/** Daily cycle key ("YYYY-MM-DD") anchored to 4:00 AM IST. */
-export function getDailyCycleKeyIST(date: Date = new Date()): string {
-  const shifted = new Date(date.getTime() + IST_4AM_SHIFT_MS);
+/** Daily cycle key ("YYYY-MM-DD") anchored to `refreshTimeIST` (default 4:00 AM IST). */
+export function getDailyCycleKeyIST(
+  date: Date = new Date(),
+  refreshTimeIST: string = DEFAULT_REFRESH_TIME_IST
+): string {
+  const shifted = new Date(date.getTime() + getShiftMsForRefreshTimeIST(refreshTimeIST));
   return `${shifted.getUTCFullYear()}-${pad2(shifted.getUTCMonth() + 1)}-${pad2(
     shifted.getUTCDate()
   )}`;
 }
 
-/** ISO week key ("YYYY-Www") anchored to Monday 4:00 AM IST. */
-export function getWeeklyCycleKeyIST(date: Date = new Date()): string {
-  const shifted = new Date(date.getTime() + IST_4AM_SHIFT_MS);
+/** ISO week key ("YYYY-Www") anchored to Monday `refreshTimeIST` (default 4:00 AM IST). */
+export function getWeeklyCycleKeyIST(
+  date: Date = new Date(),
+  refreshTimeIST: string = DEFAULT_REFRESH_TIME_IST
+): string {
+  const shifted = new Date(date.getTime() + getShiftMsForRefreshTimeIST(refreshTimeIST));
   const utc = new Date(
     Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth(), shifted.getUTCDate())
   );
@@ -35,10 +43,11 @@ export function getWeeklyCycleKeyIST(date: Date = new Date()): string {
 
 export function getCycleKeyForFrequency(
   frequency: AssignedTaskFrequency,
-  date: Date = new Date()
+  date: Date = new Date(),
+  refreshTimeIST: string = DEFAULT_REFRESH_TIME_IST
 ): string {
-  if (frequency === "DAILY") return getDailyCycleKeyIST(date);
-  if (frequency === "WEEKLY") return getWeeklyCycleKeyIST(date);
+  if (frequency === "DAILY") return getDailyCycleKeyIST(date, refreshTimeIST);
+  if (frequency === "WEEKLY") return getWeeklyCycleKeyIST(date, refreshTimeIST);
   return "ONCE";
 }
 
@@ -111,41 +120,53 @@ function enumerateWeeklyKeysBetween(fromKey: string, targetKey: string): string[
 }
 
 /**
- * Refreshes Daily tasks every morning at 4:00 AM IST and Weekly tasks every Monday 4:00 AM IST.
+ * Refreshes Daily and Weekly tasks based on each task's configured `refreshTimeIST` (default 4:00 AM IST).
  * Persists missed cycles (`NOT_COMPLETED`) and completed cycles (`COMPLETED`) cleanly into TaskCycleLog
  * so both Super Admin and assigned users can inspect incomplete dates ("Date Task Not Completed").
  */
 export async function ensureRecurringTaskRefreshIST(
   now: Date = new Date()
 ): Promise<{ refreshedCount: number; dailyKey: string; weeklyKey: string }> {
-  const dailyKey = getDailyCycleKeyIST(now);
-  const weeklyKey = getWeeklyCycleKeyIST(now);
+  const dailyKey = getDailyCycleKeyIST(now, DEFAULT_REFRESH_TIME_IST);
+  const weeklyKey = getWeeklyCycleKeyIST(now, DEFAULT_REFRESH_TIME_IST);
 
   const recurringTasks = await AssignedTask.find({
-    $or: [
-      { frequency: "DAILY", currentCycleKey: { $lt: dailyKey } },
-      { frequency: "WEEKLY", currentCycleKey: { $lt: weeklyKey } },
-    ],
-  }).lean<
-    Array<{
-      _id: mongoose.Types.ObjectId;
-      assignedTo: mongoose.Types.ObjectId;
-      taskType: "TASK" | "EVENT_BASED";
-      eventName?: string;
-      frequency: "ONE_TIME" | "DAILY" | "WEEKLY";
-      description: string;
-      status: "PENDING" | "COMPLETED";
-      currentCycleKey: string;
-      completedAt?: Date | null;
-      deadlineAt?: Date | null;
-    }>
-  >();
+    frequency: { $in: ["DAILY", "WEEKLY"] },
+  })
+    .select(
+      "assignedTo taskType eventName frequency refreshTimeIST description status currentCycleKey completedAt deadlineAt"
+    )
+    .lean<
+      Array<{
+        _id: mongoose.Types.ObjectId;
+        assignedTo: mongoose.Types.ObjectId;
+        taskType: "TASK" | "EVENT_BASED";
+        eventName?: string;
+        frequency: "ONE_TIME" | "DAILY" | "WEEKLY";
+        refreshTimeIST?: string;
+        description: string;
+        status: "PENDING" | "COMPLETED";
+        currentCycleKey: string;
+        completedAt?: Date | null;
+        deadlineAt?: Date | null;
+      }>
+    >();
 
   if (recurringTasks.length === 0) {
     return { refreshedCount: 0, dailyKey, weeklyKey };
   }
 
-  const userIds = Array.from(new Set(recurringTasks.map((t) => String(t.assignedTo))));
+  const tasksToRollover = recurringTasks.filter((task) => {
+    const refreshTime = normalizeRefreshTimeIST(task.refreshTimeIST);
+    const targetKey = getCycleKeyForFrequency(task.frequency, now, refreshTime);
+    return task.currentCycleKey < targetKey;
+  });
+
+  if (tasksToRollover.length === 0) {
+    return { refreshedCount: 0, dailyKey, weeklyKey };
+  }
+
+  const userIds = Array.from(new Set(tasksToRollover.map((t) => String(t.assignedTo))));
   const users = await User.find({ _id: { $in: userIds } })
     .select("name email")
     .lean<Array<{ _id: { toString(): string }; name?: string; email?: string }>>();
@@ -156,8 +177,9 @@ export async function ensureRecurringTaskRefreshIST(
 
   let refreshedCount = 0;
 
-  for (const task of recurringTasks) {
-    const targetKey = task.frequency === "WEEKLY" ? weeklyKey : dailyKey;
+  for (const task of tasksToRollover) {
+    const refreshTime = normalizeRefreshTimeIST(task.refreshTimeIST);
+    const targetKey = getCycleKeyForFrequency(task.frequency, now, refreshTime);
     if (task.currentCycleKey >= targetKey) continue;
 
     // Atomically lock rollover on previous cycleKey so concurrent requests never double-process

@@ -13,6 +13,7 @@ import User from "@/models/User";
 import {
   buildUserMap,
   createTaskNotification,
+  formatTaskActorLabel,
   getLiveTaskActor,
   hydrateAssignedTasks,
   type RawAssignedTaskDoc,
@@ -21,6 +22,10 @@ import {
   formatCycleDateLabel,
   getCycleKeyForFrequency,
 } from "@/lib/taskRollover";
+import {
+  DEFAULT_REFRESH_TIME_IST,
+  normalizeRefreshTimeIST,
+} from "@/lib/taskTime";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -65,6 +70,7 @@ export async function PATCH(req: Request, context: RouteContext) {
       taskType?: AssignedTaskType;
       eventId?: string | null;
       frequency?: AssignedTaskFrequency;
+      refreshTimeIST?: string | null;
       description?: string;
       note?: string;
       assignedTo?: string;
@@ -155,6 +161,7 @@ export async function PATCH(req: Request, context: RouteContext) {
       task.lastReminderAt = now;
       await task.save();
 
+      const actorLabel = formatTaskActorLabel(actor.name, actor.role);
       const eventPrefix =
         task.taskType === "EVENT_BASED" && task.eventName
           ? `[Event: ${task.eventName}] `
@@ -164,7 +171,7 @@ export async function PATCH(req: Request, context: RouteContext) {
         taskId: task._id,
         type: "TASK_REMINDER",
         title: "Task Reminder",
-        message: `Reminder from ${actor.name}: Please complete "${eventPrefix}${task.description}".`,
+        message: `${actorLabel} reminded you for '${eventPrefix}${task.description}'.`,
         eventName: task.eventName || "",
         frequency: task.frequency,
         actorName: actor.name,
@@ -224,6 +231,7 @@ export async function PATCH(req: Request, context: RouteContext) {
       }
       await task.save();
 
+      const actorLabel = formatTaskActorLabel(actor.name, actor.role);
       const eventPrefix =
         task.taskType === "EVENT_BASED" && task.eventName
           ? `[Event: ${task.eventName}] `
@@ -233,7 +241,7 @@ export async function PATCH(req: Request, context: RouteContext) {
         taskId: task._id,
         type: "TASK_PASSED",
         title: "Task Passed to You",
-        message: `${actor.name} passed "${eventPrefix}${task.description}" from ${prevName} to you.`,
+        message: `${actorLabel} passed task to you for '${eventPrefix}${task.description}' (from ${prevName}).`,
         eventName: task.eventName || "",
         frequency: task.frequency,
         actorName: actor.name,
@@ -319,15 +327,28 @@ export async function PATCH(req: Request, context: RouteContext) {
         );
       }
 
+      const nextRefreshTimeIST =
+        nextFreq === "ONE_TIME"
+          ? DEFAULT_REFRESH_TIME_IST
+          : normalizeRefreshTimeIST(
+              body.refreshTimeIST ?? task.refreshTimeIST ?? DEFAULT_REFRESH_TIME_IST
+            );
+      const nextCycleKey = getCycleKeyForFrequency(nextFreq, now, nextRefreshTimeIST);
+      const prevCycleKey = task.currentCycleKey;
+      const frequencyChanged = task.frequency !== nextFreq;
+
       task.taskType = nextTaskType;
       task.eventId = eventId as never;
       task.eventName = eventName;
-      if (task.frequency !== nextFreq) {
+      task.refreshTimeIST = nextRefreshTimeIST;
+      if (frequencyChanged || prevCycleKey !== nextCycleKey) {
         task.frequency = nextFreq;
-        task.currentCycleKey = getCycleKeyForFrequency(nextFreq, now);
-        task.status = "PENDING";
-        task.completedAt = null;
-        task.completedBy = null;
+        task.currentCycleKey = nextCycleKey;
+        if (frequencyChanged || nextCycleKey > prevCycleKey) {
+          task.status = "PENDING";
+          task.completedAt = null;
+          task.completedBy = null;
+        }
       }
       task.description = description;
       task.note = String(body.note ?? task.note).trim();
@@ -335,12 +356,17 @@ export async function PATCH(req: Request, context: RouteContext) {
       task.deadlineAt = deadlineAt;
       await task.save();
 
+      const actorLabel = formatTaskActorLabel(actor.name, actor.role);
+      const eventPrefix =
+        task.taskType === "EVENT_BASED" && eventName
+          ? `[Event: ${eventName}] `
+          : "";
       await createTaskNotification({
         recipientId: task.assignedTo,
         taskId: task._id,
         type: "TASK_UPDATED",
         title: "Assigned Task Updated",
-        message: `${actor.name} updated task details for "${description}".`,
+        message: `${actorLabel} updated task for '${eventPrefix}${description}'.`,
         eventName,
         frequency: task.frequency,
         actorName: actor.name,

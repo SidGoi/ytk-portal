@@ -11,6 +11,7 @@ import User from "@/models/User";
 import {
   buildUserMap,
   createTaskNotification,
+  formatTaskActorLabel,
   getLiveTaskActor,
   hydrateAssignedTasks,
   listActivePortalUsers,
@@ -20,6 +21,10 @@ import {
   ensureRecurringTaskRefreshIST,
   getCycleKeyForFrequency,
 } from "@/lib/taskRollover";
+import {
+  DEFAULT_REFRESH_TIME_IST,
+  normalizeRefreshTimeIST,
+} from "@/lib/taskTime";
 
 const NO_STORE_HEADERS = { "Cache-Control": "no-store, max-age=0" };
 
@@ -102,6 +107,7 @@ export async function POST(req: Request) {
       taskType?: AssignedTaskType;
       eventId?: string | null;
       frequency?: AssignedTaskFrequency;
+      refreshTimeIST?: string | null;
       description?: string;
       note?: string;
       assignedTo?: string;
@@ -116,6 +122,10 @@ export async function POST(req: Request) {
       body.frequency === "DAILY" || body.frequency === "WEEKLY"
         ? body.frequency
         : "ONE_TIME";
+    const refreshTimeIST =
+      frequency === "ONE_TIME"
+        ? DEFAULT_REFRESH_TIME_IST
+        : normalizeRefreshTimeIST(body.refreshTimeIST);
     const description = String(body.description || "").trim();
     const note = String(body.note || "").trim();
     const assignedTo = String(body.assignedTo || "").trim();
@@ -183,13 +193,14 @@ export async function POST(req: Request) {
     }
 
     const now = new Date();
-    const currentCycleKey = getCycleKeyForFrequency(frequency, now);
+    const currentCycleKey = getCycleKeyForFrequency(frequency, now, refreshTimeIST);
 
     const created = await AssignedTask.create({
       taskType,
       eventId,
       eventName,
       frequency,
+      refreshTimeIST,
       description,
       note,
       assignedTo,
@@ -200,6 +211,7 @@ export async function POST(req: Request) {
       currentCycleKey,
     });
 
+    const actorLabel = formatTaskActorLabel(actor.name, actor.role);
     const eventPrefix =
       taskType === "EVENT_BASED" && eventName ? `[Event: ${eventName}] ` : "";
     await createTaskNotification({
@@ -210,7 +222,7 @@ export async function POST(req: Request) {
         taskType === "EVENT_BASED"
           ? "New Event Task Assigned"
           : "New Task Assigned",
-      message: `${actor.name} assigned "${eventPrefix}${description}" to you.`,
+      message: `${actorLabel} assigned you for '${eventPrefix}${description}'.`,
       eventName,
       frequency,
       actorName: actor.name,

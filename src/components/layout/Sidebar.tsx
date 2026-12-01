@@ -34,8 +34,6 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { label: "Dashboard", href: "/", module: "dashboard", icon: LayoutDashboard },
-  { label: "My Task", href: "/tasks", module: "tasks", icon: CheckSquare },
-  { label: "Assign Task", href: "/tasks/assign", module: "assignTasks", icon: ClipboardList },
   { label: "Sevak Registration", href: "/sevaks/register", module: "sevaks", icon: UserPlus },
   { label: "Sevak Directory", href: "/sevaks", module: "sevaks", icon: Users },
   { label: "Attendance", href: "/attendance", module: "attendance", icon: CalendarCheck },
@@ -43,6 +41,8 @@ const NAV_ITEMS: NavItem[] = [
   { label: "Seating Arrangement", href: "/seating", module: "seating", icon: Grid3X3 },
   { label: "Exams & Marks", href: "/exams", module: "exams", icon: FileSpreadsheet },
   { label: "Group Allocation", href: "/groups", module: "groups", icon: Network },
+  { label: "My Task", href: "/tasks", module: "tasks", icon: CheckSquare },
+  { label: "Assign Task", href: "/tasks/assign", module: "assignTasks", icon: ClipboardList },
   { label: "Master Data Hub", href: "/masters", module: "masters", icon: Database },
   { label: "Audit Logs", href: "/logs", module: "logs", icon: ScrollText },
   { label: "Users & Roles", href: "/users", module: "users", icon: Shield },

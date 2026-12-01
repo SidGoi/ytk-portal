@@ -35,6 +35,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import type { AssignedTaskDTO, PortalUserOption } from "@/lib/taskHelpers";
+import {
+  DEFAULT_REFRESH_TIME_IST,
+  formatRefreshTimeISTLabel,
+  normalizeRefreshTimeIST,
+} from "@/lib/taskTime";
 
 interface EventOption {
   _id: string;
@@ -85,11 +90,13 @@ export function AssignTaskWorkspace() {
   const [dailyKey, setDailyKey] = useState("");
   const [loading, setLoading] = useState(true);
   const [nowTs, setNowTs] = useState<number>(() => Date.now());
+  const [activeView, setActiveView] = useState<"list" | "assign">("list");
 
   // Assign Task Form state
   const [taskType, setTaskType] = useState<"TASK" | "EVENT_BASED">("TASK");
   const [eventId, setEventId] = useState("");
   const [frequency, setFrequency] = useState<"ONE_TIME" | "DAILY" | "WEEKLY">("ONE_TIME");
+  const [refreshTimeIST, setRefreshTimeIST] = useState(DEFAULT_REFRESH_TIME_IST);
   const [description, setDescription] = useState("");
   const [assignedTo, setAssignedTo] = useState("");
   const [hasDeadline, setHasDeadline] = useState(false);
@@ -113,6 +120,7 @@ export function AssignTaskWorkspace() {
   const [editFrequency, setEditFrequency] = useState<"ONE_TIME" | "DAILY" | "WEEKLY">(
     "ONE_TIME"
   );
+  const [editRefreshTimeIST, setEditRefreshTimeIST] = useState(DEFAULT_REFRESH_TIME_IST);
   const [editDescription, setEditDescription] = useState("");
   const [editAssignedTo, setEditAssignedTo] = useState("");
   const [editHasDeadline, setEditHasDeadline] = useState(false);
@@ -196,6 +204,7 @@ export function AssignTaskWorkspace() {
           taskType,
           eventId: taskType === "EVENT_BASED" ? eventId : null,
           frequency,
+          refreshTimeIST: frequency === "ONE_TIME" ? DEFAULT_REFRESH_TIME_IST : refreshTimeIST,
           description: description.trim(),
           assignedTo,
           hasDeadline,
@@ -215,7 +224,9 @@ export function AssignTaskWorkspace() {
       setHasDeadline(false);
       setDeadlineDate("");
       setDeadlineTime("");
+      setRefreshTimeIST(DEFAULT_REFRESH_TIME_IST);
       await loadWorkspace();
+      setActiveView("list");
     } catch {
       toast.error("Network error assigning task.");
     } finally {
@@ -251,6 +262,7 @@ export function AssignTaskWorkspace() {
     setEditType(task.taskType);
     setEditEventId(task.eventId || "");
     setEditFrequency(task.frequency);
+    setEditRefreshTimeIST(normalizeRefreshTimeIST(task.refreshTimeIST));
     setEditDescription(task.description);
     setEditAssignedTo(task.assignedToId);
     setEditHasDeadline(Boolean(task.hasDeadline));
@@ -285,6 +297,10 @@ export function AssignTaskWorkspace() {
           taskType: editType,
           eventId: editType === "EVENT_BASED" ? editEventId : null,
           frequency: editFrequency,
+          refreshTimeIST:
+            editFrequency === "ONE_TIME"
+              ? DEFAULT_REFRESH_TIME_IST
+              : editRefreshTimeIST,
           description: editDescription.trim(),
           assignedTo: editAssignedTo,
           hasDeadline: editHasDeadline,
@@ -407,7 +423,7 @@ export function AssignTaskWorkspace() {
             {dailyKey && (
               <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-700">
                 <Clock className="w-3 h-3 text-blue-600" />
-                Cycle {dailyKey} · 4:00 AM IST Refresh
+                Cycle {dailyKey} · Default 4:00 AM IST Refresh
               </span>
             )}
           </div>
@@ -424,12 +440,55 @@ export function AssignTaskWorkspace() {
         </Link>
       </div>
 
-      {/* Main Split Grid: Assign Task Form (Left) + Summary & List (Right/Bottom) */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-        {/* Card 1: Assign Task Builder */}
+      {/* Top Two-Button Slider Switcher: View Assigned Task (default) vs Assign Task */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div
+          role="tablist"
+          aria-label="Assign Task Control View"
+          className="relative grid grid-cols-2 w-full sm:w-[400px] rounded-2xl bg-slate-100 dark:bg-zinc-800/80 p-1 border border-slate-200/80 dark:border-zinc-700/80 shadow-xs"
+        >
+          <span
+            aria-hidden="true"
+            className={`pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-0.25rem)] rounded-xl bg-white dark:bg-[#161616] shadow-xs transition-transform duration-200 ease-out ${
+              activeView === "assign" ? "translate-x-full" : "translate-x-0"
+            }`}
+          />
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeView === "list"}
+            onClick={() => setActiveView("list")}
+            className={`relative z-10 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+              activeView === "list"
+                ? "text-blue-700 dark:text-blue-400"
+                : "text-slate-600 dark:text-zinc-300 hover:text-slate-900"
+            }`}
+          >
+            <ClipboardList className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">View Assigned Task ({tasks.length})</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeView === "assign"}
+            onClick={() => setActiveView("assign")}
+            className={`relative z-10 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+              activeView === "assign"
+                ? "text-blue-700 dark:text-blue-400"
+                : "text-slate-600 dark:text-zinc-300 hover:text-slate-900"
+            }`}
+          >
+            <Plus className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">Assign Task</span>
+          </button>
+        </div>
+      </div>
+
+      {/* VIEW 1: ASSIGN NEW TASK FORM */}
+      {activeView === "assign" && (
         <form
           onSubmit={handleAssignSubmit}
-          className="xl:col-span-5 bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 space-y-4"
+          className="max-w-3xl mx-auto bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 sm:p-6 space-y-4"
         >
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <div className="flex items-center gap-2">
@@ -507,8 +566,8 @@ export function AssignTaskWorkspace() {
               {(
                 [
                   { key: "ONE_TIME", label: "One-Time", sub: "No refresh" },
-                  { key: "DAILY", label: "Daily", sub: "4 AM refresh" },
-                  { key: "WEEKLY", label: "Weekly", sub: "Mon 4 AM" },
+                  { key: "DAILY", label: "Daily", sub: "Custom / 4 AM IST" },
+                  { key: "WEEKLY", label: "Weekly", sub: "Mon custom / 4 AM" },
                 ] as const
               ).map((opt) => (
                 <button
@@ -526,6 +585,44 @@ export function AssignTaskWorkspace() {
                 </button>
               ))}
             </div>
+
+            {frequency !== "ONE_TIME" && (
+              <div className="rounded-xl border border-blue-200/80 bg-blue-50/40 p-3 space-y-2 mt-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5 text-blue-600" />
+                    Refresh Time (IST)
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] font-semibold text-blue-700">
+                      {formatRefreshTimeISTLabel(refreshTimeIST)}
+                    </span>
+                    {refreshTimeIST !== DEFAULT_REFRESH_TIME_IST && (
+                      <button
+                        type="button"
+                        onClick={() => setRefreshTimeIST(DEFAULT_REFRESH_TIME_IST)}
+                        className="text-[10px] font-semibold text-slate-600 hover:text-blue-700 underline cursor-pointer"
+                      >
+                        Reset 4:00 AM
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <Input
+                  type="time"
+                  value={refreshTimeIST}
+                  onChange={(e) =>
+                    setRefreshTimeIST(e.target.value || DEFAULT_REFRESH_TIME_IST)
+                  }
+                  className="h-9 text-xs rounded-xl bg-white"
+                />
+                <p className="text-[10px] text-slate-500">
+                  Default is 4:00 AM IST. Completed tasks automatically reset to Pending at{" "}
+                  {frequency === "WEEKLY" ? "Monday " : "every "}
+                  {formatRefreshTimeISTLabel(refreshTimeIST)}.
+                </p>
+              </div>
+            )}
           </div>
 
           {/* 3. Task Description */}
@@ -617,17 +714,30 @@ export function AssignTaskWorkspace() {
             />
           </div>
 
-          <Button
-            type="submit"
-            disabled={submitting}
-            className="w-full h-10 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
-          >
-            {submitting ? "Assigning Task..." : "Assign Task & Notify User"}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2.5 pt-1">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={submitting}
+              onClick={() => setActiveView("list")}
+              className="h-10 rounded-xl text-xs font-semibold cursor-pointer"
+            >
+              Back to Assigned List
+            </Button>
+            <Button
+              type="submit"
+              disabled={submitting}
+              className="flex-1 h-10 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+            >
+              {submitting ? "Assigning Task..." : "Assign Task & Notify User"}
+            </Button>
+          </div>
         </form>
+      )}
 
-        {/* Card 2: Assigned Task List & Management */}
-        <div className="xl:col-span-7 space-y-4">
+      {/* VIEW 2 (DEFAULT): ASSIGNED TASK LIST & MANAGEMENT */}
+      {activeView === "list" && (
+        <div className="space-y-4">
           {/* Summary Stats */}
           <div className="grid grid-cols-3 gap-2 sm:gap-3">
             <div className="rounded-2xl bg-white border border-slate-200/80 p-2.5 sm:p-3.5 shadow-xs">
@@ -683,7 +793,7 @@ export function AssignTaskWorkspace() {
               </select>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="inline-flex rounded-xl bg-slate-100 p-0.5 text-[11px] font-semibold">
                 {(
                   [
@@ -706,6 +816,24 @@ export function AssignTaskWorkspace() {
                   </button>
                 ))}
               </div>
+
+              {(searchQuery ||
+                filterUserId !== "ALL" ||
+                filterType !== "ALL" ||
+                filterStatus !== "ALL") && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery("");
+                    setFilterUserId("ALL");
+                    setFilterType("ALL");
+                    setFilterStatus("ALL");
+                  }}
+                  className="text-[11px] font-semibold text-blue-600 hover:underline cursor-pointer"
+                >
+                  Clear Filters
+                </button>
+              )}
             </div>
           </div>
 
@@ -762,9 +890,9 @@ export function AssignTaskWorkspace() {
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 font-medium">
                             <Repeat className="w-3 h-3" />
                             {task.frequency === "DAILY"
-                              ? "Daily (4 AM Refresh)"
+                              ? `Daily (${formatRefreshTimeISTLabel(task.refreshTimeIST)} Refresh)`
                               : task.frequency === "WEEKLY"
-                              ? "Weekly"
+                              ? `Weekly (Mon ${formatRefreshTimeISTLabel(task.refreshTimeIST)})`
                               : "One-Time"}
                           </span>
 
@@ -935,7 +1063,7 @@ export function AssignTaskWorkspace() {
             </div>
           )}
         </div>
-      </div>
+      )}
 
       {/* Edit Task Modal */}
       <Dialog
@@ -1005,8 +1133,8 @@ export function AssignTaskWorkspace() {
                   className="w-full h-9 rounded-xl border border-slate-300 bg-white px-2.5 text-xs"
                 >
                   <option value="ONE_TIME">One-Time</option>
-                  <option value="DAILY">Daily (4 AM IST Refresh)</option>
-                  <option value="WEEKLY">Weekly (Mon 4 AM IST)</option>
+                  <option value="DAILY">Daily Refresh</option>
+                  <option value="WEEKLY">Weekly (Mon) Refresh</option>
                 </select>
               </div>
 
@@ -1027,6 +1155,28 @@ export function AssignTaskWorkspace() {
                 </select>
               </div>
             </div>
+
+            {editFrequency !== "ONE_TIME" && (
+              <div className="rounded-xl border border-blue-200/80 bg-blue-50/40 p-3 space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-xs font-medium text-slate-700 flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5 text-blue-600" />
+                    Refresh Time (IST) · Default 4:00 AM
+                  </label>
+                  <span className="text-[11px] font-semibold text-blue-700">
+                    {formatRefreshTimeISTLabel(editRefreshTimeIST)}
+                  </span>
+                </div>
+                <Input
+                  type="time"
+                  value={editRefreshTimeIST}
+                  onChange={(e) =>
+                    setEditRefreshTimeIST(e.target.value || DEFAULT_REFRESH_TIME_IST)
+                  }
+                  className="h-9 text-xs rounded-xl bg-white"
+                />
+              </div>
+            )}
 
             <div className="space-y-1">
               <label className="text-xs font-medium text-slate-700 block">

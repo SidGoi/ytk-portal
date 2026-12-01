@@ -90,6 +90,10 @@ async function compressPass(file: File, maxDim: number, quality: number): Promis
   }
 }
 
+function isImageFile(file: File): boolean {
+  return file.type.startsWith("image/") || IMAGE_EXT_RE.test(file.name);
+}
+
 /**
  * Compresses image files adaptively so they stay fast and strictly within both
  * Vercel's 4.5 MB serverless limit and Cloudinary's free tier 10 MB limit.
@@ -100,11 +104,7 @@ export async function compressImageToLimit(
 ): Promise<File> {
   const isAnimatedOrVector =
     file.type === "image/gif" || file.type === "image/svg+xml";
-  const isImage =
-    !isAnimatedOrVector &&
-    (file.type.startsWith("image/") || IMAGE_EXT_RE.test(file.name));
-
-  if (!isImage || file.size <= softThresholdBytes) {
+  if (isAnimatedOrVector || !isImageFile(file) || file.size <= softThresholdBytes) {
     return file;
   }
 
@@ -123,10 +123,31 @@ export async function compressImageToLimit(
   }
 }
 
+async function compressImageForEmbeddedFallback(file: File): Promise<File> {
+  if (!isImageFile(file)) return file;
+  const targetMax = 350 * 1024;
+  try {
+    let out = await compressPass(file, 720, 0.74);
+    if (out && out.size > targetMax) {
+      out = (await compressPass(out, 540, 0.64)) || out;
+    }
+    if (out && out.size > targetMax) {
+      out = (await compressPass(out, 420, 0.56)) || out;
+    }
+    return out && out.size < file.size ? out : file;
+  } catch {
+    return file;
+  }
+}
+
 export async function fetchFreshUploadSignature(
   folder: string,
   publicToken?: string
-): Promise<{ authPayload: UploadSignaturePayload | null; errorMessage?: string }> {
+): Promise<{
+  authPayload: UploadSignaturePayload | null;
+  errorMessage?: string;
+  code?: string;
+}> {
   const url = publicToken
     ? `/api/public/upload?token=${encodeURIComponent(publicToken)}&folder=${encodeURIComponent(folder)}`
     : `/api/upload?folder=${encodeURIComponent(folder)}`;
@@ -139,6 +160,7 @@ export async function fetchFreshUploadSignature(
       timestamp?: number;
       folder?: string;
       signature?: string;
+      code?: string;
       error?: string;
     }>(res);
 
@@ -162,6 +184,7 @@ export async function fetchFreshUploadSignature(
 
     return {
       authPayload: null,
+      code: data?.code,
       errorMessage:
         data?.error || (rawText ? rawText.slice(0, 140) : `HTTP ${res.status}`),
     };
@@ -215,16 +238,25 @@ export async function uploadMediaFile(params: {
   folder: string;
   publicToken?: string;
   cachedAuth?: UploadSignaturePayload | null;
+  knownUnconfigured?: boolean;
 }): Promise<string> {
-  const { file, folder, publicToken, cachedAuth } = params;
-  const prepared = await compressImageToLimit(file);
+  const { file, folder, publicToken, cachedAuth, knownUnconfigured } = params;
+  let prepared = await compressImageToLimit(file);
   let directError = "";
+  let unconfigured = Boolean(knownUnconfigured);
 
   let activeAuth = cachedAuth || null;
-  if (!activeAuth) {
+  if (!activeAuth && !unconfigured) {
     const fresh = await fetchFreshUploadSignature(folder, publicToken);
     activeAuth = fresh.authPayload;
+    if (fresh.code === "CLOUDINARY_UNCONFIGURED") {
+      unconfigured = true;
+    }
     if (fresh.errorMessage) directError = fresh.errorMessage;
+  }
+
+  if (unconfigured && isImageFile(file)) {
+    prepared = await compressImageForEmbeddedFallback(file);
   }
 
   if (activeAuth) {

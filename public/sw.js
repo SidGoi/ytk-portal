@@ -14,6 +14,7 @@ self.addEventListener("push", (event) => {
     body: "You have a new task notification.",
     url: "/tasks",
     tag: "ytk-task-alert",
+    taskId: null,
   };
 
   if (event.data) {
@@ -25,6 +26,7 @@ self.addEventListener("push", (event) => {
           body: parsed.body || payload.body,
           url: parsed.url || payload.url,
           tag: parsed.tag || payload.tag,
+          taskId: parsed.taskId || null,
         };
       }
     } catch {
@@ -41,19 +43,39 @@ self.addEventListener("push", (event) => {
     renotify: true,
     requireInteraction: false,
     vibrate: [180, 90, 180],
-    data: { url: payload.url || "/tasks" },
+    actions: [
+      {
+        action: "show_task",
+        title: "Show Task",
+      },
+    ],
+    data: {
+      url: payload.url || "/tasks",
+      taskId: payload.taskId || null,
+    },
   };
 
-  event.waitUntil(self.registration.showNotification(payload.title, options));
+  event.waitUntil(
+    self.registration.showNotification(payload.title, options).catch(() => {
+      const fallbackOptions = {
+        body: options.body,
+        icon: options.icon,
+        badge: options.badge,
+        tag: options.tag,
+        renotify: options.renotify,
+        vibrate: options.vibrate,
+        data: options.data,
+      };
+      return self.registration.showNotification(payload.title, fallbackOptions);
+    })
+  );
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const rawUrl =
-    (event.notification &&
-      event.notification.data &&
-      event.notification.data.url) ||
-    "/tasks";
+  const notifData = (event.notification && event.notification.data) || {};
+  const rawUrl = notifData.url || "/tasks";
+  const taskId = notifData.taskId || null;
 
   event.waitUntil(
     self.clients
@@ -63,8 +85,15 @@ self.addEventListener("notificationclick", (event) => {
         for (const client of clientList) {
           if (client.url.startsWith(self.location.origin) && "focus" in client) {
             return client.focus().then((focused) => {
-              if (focused && "navigate" in focused) {
-                return focused.navigate(targetHref);
+              if (focused) {
+                focused.postMessage({
+                  type: "YTK_SHOW_TASK",
+                  url: targetHref,
+                  taskId,
+                });
+                if ("navigate" in focused && focused.url !== targetHref) {
+                  return focused.navigate(targetHref);
+                }
               }
               return focused;
             });

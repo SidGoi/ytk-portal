@@ -82,6 +82,7 @@ export interface WebPushPayload {
   body: string;
   url?: string;
   tag?: string;
+  taskId?: string | null;
 }
 
 /**
@@ -120,6 +121,7 @@ export async function sendWebPushToUser(
       body: payload.body,
       url: payload.url || "/tasks",
       tag: payload.tag || "ytk-task-alert",
+      taskId: payload.taskId || null,
     });
 
     const usedIds: mongoose.Types.ObjectId[] = [];

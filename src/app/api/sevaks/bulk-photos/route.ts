@@ -4,7 +4,10 @@ import mongoose from "mongoose";
 import { connectDB } from "@/lib/db";
 import { auth } from "@/lib/auth";
 import { recordAuditLog } from "@/lib/auditLogger";
-import { createCloudinarySignature } from "@/lib/cloudinaryConfig";
+import {
+  resolveCloudinaryConfigWithDiagnostics,
+  signUploadWithConfig,
+} from "@/lib/cloudinaryConfig";
 import Sevak from "@/models/Sevak";
 
 export const maxDuration = 60;
@@ -59,10 +62,17 @@ export async function GET(req: Request) {
       latestPhotoUrl: s.personal?.latestPhotoUrl || "",
     }));
 
-    const uploadAuth = createCloudinarySignature(folder);
+    const diag = await resolveCloudinaryConfigWithDiagnostics();
+    const uploadAuth = diag.config
+      ? signUploadWithConfig(diag.config, folder)
+      : null;
 
     return NextResponse.json(
-      { sevaks, uploadAuth },
+      {
+        sevaks,
+        uploadAuth,
+        uploadConfigError: diag.config ? null : diag.issue,
+      },
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch (err: unknown) {

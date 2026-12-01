@@ -285,7 +285,9 @@ export async function uploadMediaFile(params: {
         ? rawText.slice(0, 140)
         : `HTTP ${proxyRes.status}`);
     throw new Error(
-      directError ? `${proxyError} (Direct: ${directError})` : proxyError
+      directError && directError !== proxyError
+        ? `${proxyError} (Direct: ${directError})`
+        : proxyError
     );
   }
 

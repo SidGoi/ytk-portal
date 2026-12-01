@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import {
-  createCloudinarySignature,
-  getCloudinaryConfig,
+  resolveCloudinaryConfigWithDiagnostics,
+  signUploadWithConfig,
   uploadBufferToCloudinary,
 } from "@/lib/cloudinaryConfig";
 
@@ -31,14 +31,18 @@ export async function GET(req: Request) {
 
     const { searchParams } = new URL(req.url);
     const folder = String(searchParams.get("folder") || "ytk/uploads").trim();
-    const signed = createCloudinarySignature(folder);
-    if (!signed) {
+    const diag = await resolveCloudinaryConfigWithDiagnostics();
+    if (!diag.config) {
       return NextResponse.json(
-        { error: "Cloudinary credentials are missing in environment variables." },
-        { status: 500 }
+        {
+          error:
+            diag.issue || "Cloudinary credentials are missing or invalid.",
+        },
+        { status: 500, headers: { "Cache-Control": "no-store" } }
       );
     }
 
+    const signed = signUploadWithConfig(diag.config, folder);
     return NextResponse.json(signed, { headers: { "Cache-Control": "no-store" } });
   } catch (error: unknown) {
     return NextResponse.json(
@@ -55,9 +59,13 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    if (!getCloudinaryConfig()) {
+    const diag = await resolveCloudinaryConfigWithDiagnostics();
+    if (!diag.config) {
       return NextResponse.json(
-        { error: "Cloudinary credentials are missing in environment variables." },
+        {
+          error:
+            diag.issue || "Cloudinary credentials are missing or invalid.",
+        },
         { status: 500 }
       );
     }

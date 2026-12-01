@@ -9,6 +9,7 @@ import {
   recordAuditLog,
 } from "@/lib/auditLogger";
 import {
+  countViewableModules,
   hasModulePermission,
   isProtectedPermanentUser,
   resolveEffectivePermissions,
@@ -114,6 +115,16 @@ export async function POST(req: Request) {
 
     const passwordHash = await bcrypt.hash(password, 10);
     const permissions = sanitizePermissions(role, body.permissions);
+
+    if (countViewableModules(permissions, role, false) === 0) {
+      return NextResponse.json(
+        {
+          error:
+            "Please grant access to at least 1 feature module. Cannot create a user with 0 access.",
+        },
+        { status: 400 }
+      );
+    }
 
     const created = await User.create({
       name,
@@ -235,7 +246,17 @@ export async function PATCH(req: Request) {
       update.isActive = Boolean(body.isActive);
     }
     if (body.permissions !== undefined && !targetIsPermanent) {
-      update.permissions = sanitizePermissions(effectiveNextRole, body.permissions);
+      const nextPerms = sanitizePermissions(effectiveNextRole, body.permissions);
+      if (countViewableModules(nextPerms, effectiveNextRole, false) === 0) {
+        return NextResponse.json(
+          {
+            error:
+              "A user must retain access to at least 1 feature module.",
+          },
+          { status: 400 }
+        );
+      }
+      update.permissions = nextPerms;
     }
 
     const changes = computeFieldChanges(existing, {

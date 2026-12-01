@@ -169,12 +169,14 @@ export interface FullSevakProfile {
       countryCode?: string;
       mobileNo?: string;
       email?: string;
+      whatsappCountryCode?: string;
       whatsapp?: string;
     };
     secondary?: {
       countryCode?: string;
       mobileNo?: string;
       email?: string;
+      whatsappCountryCode?: string;
       whatsapp?: string;
     };
   };

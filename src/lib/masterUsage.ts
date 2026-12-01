@@ -5,6 +5,7 @@ import Room from "@/models/Room";
 import { ExamMaster, ExamSchedule } from "@/models/Exam";
 import GroupSession from "@/models/GroupSession";
 import ClassroomLayout from "@/models/Classroom";
+import AssignedTask from "@/models/AssignedTask";
 import { parseBatchInfo } from "@/lib/batchSync";
 
 export interface MasterUsageBreakdown {
@@ -259,6 +260,15 @@ export async function getUsageCountsForItems(
         (byVal.get(item.name.trim().toLowerCase()) || 0) +
         (byVal.get(idStr.toLowerCase()) || 0);
       result[idStr].otherCount += count;
+    }
+  } else if (key === "EVENT" && itemIds.length > 0) {
+    const taskAgg = await AssignedTask.aggregate<{ _id: mongoose.Types.ObjectId; count: number }>([
+      { $match: { eventId: { $in: itemIds } } },
+      { $group: { _id: "$eventId", count: { $sum: 1 } } },
+    ]);
+    for (const row of taskAgg) {
+      const idStr = String(row._id);
+      if (result[idStr]) result[idStr].otherCount += row.count;
     }
   }
 

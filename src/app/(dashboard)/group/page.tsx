@@ -71,8 +71,27 @@ export default function GroupAllocationPage() {
   }, [selectedBatch]);
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    let active = true;
+    Promise.all([
+      fetch("/api/masters/GROUP_NAME", { cache: "no-store" }).then((r) => r.json()),
+      fetch(`/api/sevaks?limit=all&view=directory&batch=${encodeURIComponent(selectedBatch)}`).then((r) => r.json()),
+      fetch(`/api/groups/allocate?batch=${encodeURIComponent(selectedBatch)}`, { cache: "no-store" }).then((r) => r.json()),
+    ])
+      .then(([gRes, sRes, sessRes]) => {
+        if (!active) return;
+        setGroupNames(Array.isArray(gRes) ? gRes : []);
+        setSevaks(sRes.sevaks || []);
+        const list = Array.isArray(sessRes) ? sessRes : [];
+        setSessions(list);
+        setActiveSession((curr: any) =>
+          curr && list.some((s: any) => s._id === curr._id) ? curr : list[0] || null
+        );
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [selectedBatch]);
 
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();

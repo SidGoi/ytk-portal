@@ -403,7 +403,11 @@ export function SevakProfileViewModal({
                       />
                       <DetailItem
                         label="Primary WhatsApp"
-                        value={displayVal(profile.contact?.primary?.whatsapp)}
+                        value={
+                          profile.contact?.primary?.whatsapp
+                            ? `${profile.contact.primary.whatsappCountryCode || profile.contact.primary.countryCode || "+91"} ${profile.contact.primary.whatsapp}`
+                            : ""
+                        }
                       />
                       <DetailItem
                         label="Primary Email"
@@ -419,7 +423,11 @@ export function SevakProfileViewModal({
                       />
                       <DetailItem
                         label="Secondary WhatsApp"
-                        value={displayVal(profile.contact?.secondary?.whatsapp)}
+                        value={
+                          profile.contact?.secondary?.whatsapp
+                            ? `${profile.contact.secondary.whatsappCountryCode || profile.contact.secondary.countryCode || "+91"} ${profile.contact.secondary.whatsapp}`
+                            : ""
+                        }
                       />
                       <DetailItem
                         label="Secondary Email"

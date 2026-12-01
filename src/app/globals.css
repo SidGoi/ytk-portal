@@ -289,6 +289,39 @@
   }
 }
 
+/* Auto-hiding UI-matched scrollbar for Sidebar */
+.sidebar-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+.sidebar-scroll:hover,
+.sidebar-scroll:focus-within {
+  scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
+}
+.dark .sidebar-scroll:hover,
+.dark .sidebar-scroll:focus-within {
+  scrollbar-color: rgba(113, 113, 122, 0.55) transparent;
+}
+.sidebar-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+.sidebar-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.sidebar-scroll::-webkit-scrollbar-thumb {
+  background-color: transparent;
+  border-radius: 9999px;
+}
+.sidebar-scroll:hover::-webkit-scrollbar-thumb,
+.sidebar-scroll:focus-within::-webkit-scrollbar-thumb {
+  background-color: rgba(148, 163, 184, 0.45);
+}
+.dark .sidebar-scroll:hover::-webkit-scrollbar-thumb,
+.dark .sidebar-scroll:focus-within::-webkit-scrollbar-thumb {
+  background-color: rgba(113, 113, 122, 0.55);
+}
+
 @media print {
   @page {
     size: landscape;

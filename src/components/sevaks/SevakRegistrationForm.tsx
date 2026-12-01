@@ -1,13 +1,13 @@
 "use client";
 
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo, useRef, useId, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { useBatch } from "@/context/BatchContext";
 import { SmartDropdown } from "@/components/ui/SmartDropdown";
-import { GujaratiInput } from "@/components/ui/GujaratiInput";
 import { FileUploader } from "@/components/ui/FileUploader";
-import { PhoneInput, COUNTRY_RULES } from "@/components/ui/PhoneInput";
+import { PhoneInput, validatePhoneNumber } from "@/components/ui/PhoneInput";
+import { validateMasterValueName } from "@/lib/masterValidation";
 import { uploadMediaFile } from "@/lib/clientUpload";
 import { Button } from "@/components/ui/button";
 import {
@@ -28,7 +28,18 @@ import {
   Loader2,
   ChevronDown,
   Save,
+  AlertTriangle,
+  X,
+  FileClock,
+  BookmarkPlus,
 } from "lucide-react";
+
+const emptySubscribe = () => () => {};
+const getClientTodayMs = () => {
+  const d = new Date();
+  return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+};
+const getServerTodayMs = () => null;
 
 const STEPS = [
   "1. Personal",
@@ -58,7 +69,7 @@ const DEFAULT_BASE_YEAR = 2026;
 const buildDobYears = (yr: number) =>
   Array.from({ length: 85 }, (_, i) => String(yr - 5 - i));
 const buildExpYears = (yr: number) =>
-  Array.from({ length: 45 }, (_, i) => String(yr - i));
+  Array.from({ length: yr - 1939 }, (_, i) => String(yr - i));
 const DOB_YEARS = buildDobYears(DEFAULT_BASE_YEAR);
 const EXP_YEARS = buildExpYears(DEFAULT_BASE_YEAR);
 
@@ -249,8 +260,56 @@ const DEFAULT_INDUSTRY_TYPES = [
 ];
 
 const TALENT_GRADE_OPTIONS = ["A", "A+", "B", "B+", "C", "C+"];
+const TALENT_YEAR_OPTIONS = Array.from({ length: 41 }, (_, i) => String(i));
+const TALENT_MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => String(i));
 
 const sanitizeName = (val: string) => val.replace(/[0-9]/g, "");
+const sanitizeSingleWordName = (val: string) => val.replace(/[\s0-9]/g, "");
+
+function validateEmailAddress(raw: string): string {
+  const email = String(raw || "").trim();
+  if (!email) return "";
+  if (/\s/.test(email)) return "Email address cannot contain spaces.";
+  if (email.length > 254 || /\.\./.test(email)) {
+    return "Enter a valid email address (e.g. name@gmail.com).";
+  }
+  const STRICT_EMAIL_RE =
+    /^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/;
+  if (!STRICT_EMAIL_RE.test(email)) {
+    return "Enter a valid email address (e.g. name@gmail.com).";
+  }
+  return "";
+}
+
+function parseTalentExperience(raw: string): { years: string; months: string } {
+  const val = String(raw || "").trim();
+  if (!val) return { years: "", months: "" };
+  const yMatch = val.match(/(\d+)\s*(?:yr|yrs|year|years)/i);
+  const mMatch = val.match(/(\d+)\s*(?:mo|mos|month|months)/i);
+  if (yMatch || mMatch) {
+    return {
+      years: yMatch ? String(Math.min(40, Number(yMatch[1]))) : "0",
+      months: mMatch ? String(Math.min(11, Number(mMatch[1]))) : "0",
+    };
+  }
+  if (/^\d+$/.test(val)) {
+    return { years: String(Math.min(40, Number(val))), months: "0" };
+  }
+  return { years: "", months: "" };
+}
+
+function formatTalentExperience(yearsStr: string, monthsStr: string): string {
+  if (!yearsStr && !monthsStr) return "";
+  const y = Number(yearsStr || 0);
+  const m = Number(monthsStr || 0);
+  const parts: string[] = [];
+  if (y > 0) parts.push(`${y} Year${y > 1 ? "s" : ""}`);
+  if (m > 0) parts.push(`${m} Month${m > 1 ? "s" : ""}`);
+  if (parts.length === 0 && (yearsStr === "0" || monthsStr === "0")) {
+    return "0 Months";
+  }
+  return parts.join(" ");
+}
 
 interface ApiAreaOption {
   name: string;
@@ -283,6 +342,7 @@ function TypeableSelect({
   const [query, setQuery] = useState("");
   const [highlightIdx, setHighlightIdx] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
+  const listboxId = useId();
 
   const selectedOption = useMemo(
     () => options.find((o) => o.value === value),
@@ -311,18 +371,6 @@ function TypeableSelect({
     return [...starts, ...contains];
   }, [options, query]);
 
-  useEffect(() => {
-    if (!open) return;
-    const handleOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpen(false);
-        setQuery("");
-      }
-    };
-    document.addEventListener("mousedown", handleOutside);
-    return () => document.removeEventListener("mousedown", handleOutside);
-  }, [open]);
-
   const selectOption = (val: string) => {
     onChange(val);
     setOpen(false);
@@ -349,6 +397,31 @@ function TypeableSelect({
     }
   };
 
+  useEffect(() => {
+    if (!open) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        const q = query.trim().toLowerCase();
+        if (q) {
+          const exact = options.find(
+            (o) =>
+              o.label.toLowerCase() === q ||
+              o.value.toLowerCase() === q ||
+              (o.searchTerms || "")
+                .toLowerCase()
+                .split(" ")
+                .some((w) => w === q)
+          );
+          if (exact) onChange(exact.value);
+        }
+        setOpen(false);
+        setQuery("");
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, [open, query, options, onChange]);
+
   const displayValue = open ? query : selectedOption?.label || value || "";
 
   return (
@@ -358,6 +431,7 @@ function TypeableSelect({
           type="text"
           role="combobox"
           aria-expanded={open}
+          aria-controls={listboxId}
           disabled={disabled}
           value={displayValue}
           placeholder={placeholder}
@@ -410,7 +484,11 @@ function TypeableSelect({
       </div>
 
       {open && !disabled && (
-        <div className="absolute z-50 mt-1 w-full min-w-[96px] rounded-xl border border-slate-200 bg-white shadow-xl p-1 max-h-52 overflow-y-auto">
+        <div
+          id={listboxId}
+          role="listbox"
+          className="absolute z-50 mt-1 w-full min-w-[96px] rounded-xl border border-slate-200 bg-white shadow-xl p-1 max-h-52 overflow-y-auto"
+        >
           {filtered.length === 0 ? (
             <div className="px-2.5 py-2 text-xs text-slate-400">No match</div>
           ) : (
@@ -461,28 +539,25 @@ function FastDobPicker({
   error?: string;
   dataField?: string;
 }) {
-  const [initY = "", initM = "", initD = ""] = (value || "").split("-");
-  const [year, setYear] = useState(initY);
-  const [month, setMonth] = useState(initM);
-  const [day, setDay] = useState(initD);
-  const [nowTs, setNowTs] = useState<number | null>(null);
+  const [partialDraft, setPartialDraft] = useState<{
+    baseValue: string;
+    d: string;
+    m: string;
+    y: string;
+  } | null>(null);
 
-  useEffect(() => {
-    setNowTs(Date.now());
-  }, []);
+  const todayMs = useSyncExternalStore(
+    emptySubscribe,
+    getClientTodayMs,
+    getServerTodayMs
+  );
 
-  useEffect(() => {
-    if (value) {
-      const [y = "", m = "", d = ""] = value.split("-");
-      setYear(y);
-      setMonth(m);
-      setDay(d);
-    } else {
-      setYear("");
-      setMonth("");
-      setDay("");
-    }
-  }, [value]);
+  const [parsedY = "", parsedM = "", parsedD = ""] = (value || "").split("-");
+  const activeDraft =
+    partialDraft && partialDraft.baseValue === (value || "") ? partialDraft : null;
+  const year = activeDraft ? activeDraft.y : parsedY;
+  const month = activeDraft ? activeDraft.m : parsedM;
+  const day = activeDraft ? activeDraft.d : parsedD;
 
   const daysInMonth = useMemo(() => {
     if (!year || !month) return 31;
@@ -518,25 +593,24 @@ function FastDobPicker({
   );
 
   const updateParts = (nextD: string, nextM: string, nextY: string) => {
-    setDay(nextD);
-    setMonth(nextM);
-    setYear(nextY);
     if (nextY && nextM && nextD) {
       const maxD = new Date(Number(nextY), Number(nextM), 0).getDate();
       const clampedD = String(Math.min(Number(nextD), maxD)).padStart(2, "0");
+      setPartialDraft(null);
       onChange(`${nextY}-${nextM}-${clampedD}`);
     } else {
-      onChange("");
+      setPartialDraft({ baseValue: "", d: nextD, m: nextM, y: nextY });
+      if (value) onChange("");
     }
   };
 
   const age = useMemo(() => {
-    if (!year || !month || !day || nowTs === null) return null;
+    if (!year || !month || !day || todayMs === null) return null;
     const dob = new Date(`${year}-${month}-${day}`);
     if (isNaN(dob.getTime())) return null;
-    const diff = nowTs - dob.getTime();
+    const diff = todayMs - dob.getTime();
     return Math.floor(diff / (365.25 * 24 * 60 * 60 * 1000));
-  }, [year, month, day, nowTs]);
+  }, [year, month, day, todayMs]);
 
   return (
     <div data-field={dataField} className={`space-y-1.5 ${colSpanClass}`}>
@@ -594,6 +668,7 @@ function SearchableOptionSelect({
   masterParentId,
   onMasterAdded,
   allowMasterCreate = true,
+  publicToken,
   onChange,
 }: {
   label: string;
@@ -608,13 +683,17 @@ function SearchableOptionSelect({
   masterParentId?: string | null;
   onMasterAdded?: (item: { _id: string; name: string }) => void;
   allowMasterCreate?: boolean;
+  publicToken?: string;
   onChange: (val: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [highlightIdx, setHighlightIdx] = useState(0);
   const [savingMaster, setSavingMaster] = useState(false);
+  const [pendingConfirmValue, setPendingConfirmValue] = useState<string | null>(null);
+  const [masterAddError, setMasterAddError] = useState("");
   const containerRef = useRef<HTMLDivElement>(null);
+  const listboxId = useId();
 
   const mergedOptions = useMemo(() => {
     const masterNames = (masterOptions || [])
@@ -670,36 +749,72 @@ function SearchableOptionSelect({
     onChange(val);
     setOpen(false);
     setQuery("");
+    setMasterAddError("");
     setHighlightIdx(0);
   };
 
-  const addAndPickMaster = async (rawName: string) => {
-    const clean = rawName.trim();
-    if (!clean) return;
-    if (!masterCategory || !allowMasterCreate) {
-      pickValue(clean);
+  const requestAddMaster = (rawName: string) => {
+    const check = validateMasterValueName(rawName, masterCategory);
+    if (!check.valid) {
+      const msg = check.error || "Special characters are not allowed.";
+      setMasterAddError(msg);
+      toast.error(msg);
       return;
     }
+
+    const existingExact = mergedOptions.find(
+      (opt) => opt.toLowerCase() === check.cleaned.toLowerCase()
+    );
+    if (existingExact) {
+      pickValue(existingExact);
+      return;
+    }
+
+    if (!masterCategory || !allowMasterCreate) {
+      pickValue(check.cleaned);
+      return;
+    }
+
+    setMasterAddError("");
+    setOpen(false);
+    setPendingConfirmValue(check.cleaned);
+  };
+
+  const confirmAndSaveMaster = async () => {
+    if (!pendingConfirmValue || !masterCategory || savingMaster) return;
     setSavingMaster(true);
     try {
-      const res = await fetch(`/api/masters/${masterCategory}`, {
+      const endpoint = publicToken
+        ? "/api/public/masters"
+        : `/api/masters/${masterCategory}`;
+      const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: clean,
-          ...(masterParentId ? { parentId: masterParentId } : {}),
-        }),
+        body: JSON.stringify(
+          publicToken
+            ? {
+                token: publicToken,
+                category: masterCategory,
+                name: pendingConfirmValue,
+                ...(masterParentId ? { parentId: masterParentId } : {}),
+              }
+            : {
+                name: pendingConfirmValue,
+                ...(masterParentId ? { parentId: masterParentId } : {}),
+              }
+        ),
       });
       const created = await res.json();
       if (res.ok && created?._id) {
         onMasterAdded?.(created);
-        toast.success(`${label} "${created.name}" added to Master Data.`);
+        toast.success(`${label} "${created.name}" stored in ${masterCategory}.`);
+        setPendingConfirmValue(null);
         pickValue(created.name);
         return;
       }
-      pickValue(clean);
+      toast.error(created?.error || `Failed to save ${label}.`);
     } catch {
-      pickValue(clean);
+      toast.error(`Failed to save ${label}.`);
     } finally {
       setSavingMaster(false);
     }
@@ -718,9 +833,13 @@ function SearchableOptionSelect({
 
       <button
         type="button"
+        role="combobox"
+        aria-expanded={open}
+        aria-controls={listboxId}
         disabled={disabled}
         onClick={() => {
           setOpen((prev) => !prev);
+          setMasterAddError("");
           setHighlightIdx(0);
         }}
         onKeyDown={(e) => {
@@ -729,10 +848,12 @@ function SearchableOptionSelect({
             e.preventDefault();
             setOpen(true);
             setQuery(e.key);
+            setMasterAddError("");
             setHighlightIdx(0);
           } else if (e.key === "ArrowDown") {
             e.preventDefault();
             setOpen(true);
+            setMasterAddError("");
             setHighlightIdx(0);
           }
         }}
@@ -747,7 +868,11 @@ function SearchableOptionSelect({
       </button>
 
       {open && !disabled && (
-        <div className="absolute z-50 mt-1 w-full min-w-[210px] rounded-xl border border-slate-200 bg-white shadow-xl p-2 space-y-1.5">
+        <div
+          id={listboxId}
+          role="listbox"
+          className="absolute z-50 mt-1 w-full min-w-[210px] rounded-xl border border-slate-200 bg-white shadow-xl p-2 space-y-1.5"
+        >
           <div className="relative">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
             <input
@@ -756,6 +881,7 @@ function SearchableOptionSelect({
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value);
+                setMasterAddError("");
                 setHighlightIdx(0);
               }}
               onKeyDown={(e) => {
@@ -771,7 +897,7 @@ function SearchableOptionSelect({
                   if (target) {
                     pickValue(target);
                   } else if ((allowCustom || (masterCategory && allowMasterCreate)) && query.trim()) {
-                    void addAndPickMaster(query.trim());
+                    requestAddMaster(query.trim());
                   }
                 }
               }}
@@ -779,6 +905,12 @@ function SearchableOptionSelect({
               className="w-full rounded-lg border border-slate-200 bg-slate-50 pl-8 pr-2.5 py-1.5 text-xs focus:bg-white focus:border-blue-500 outline-none"
             />
           </div>
+
+          {masterAddError && (
+            <p className="text-[11px] font-medium text-rose-600 px-1">
+              {masterAddError}
+            </p>
+          )}
 
           <div className="max-h-48 overflow-y-auto divide-y divide-slate-50">
             {filtered.length === 0 ? (
@@ -788,7 +920,7 @@ function SearchableOptionSelect({
                   <button
                     type="button"
                     disabled={savingMaster}
-                    onClick={() => void addAndPickMaster(query.trim())}
+                    onClick={() => requestAddMaster(query.trim())}
                     className="w-full text-left font-medium text-blue-600 hover:underline cursor-pointer"
                   >
                     {savingMaster
@@ -830,7 +962,7 @@ function SearchableOptionSelect({
                 <button
                   type="button"
                   disabled={savingMaster}
-                  onClick={() => void addAndPickMaster(query.trim())}
+                  onClick={() => requestAddMaster(query.trim())}
                   className="w-full text-left px-2 py-1 rounded-lg text-xs font-medium text-blue-600 hover:bg-blue-50 cursor-pointer"
                 >
                   {savingMaster
@@ -840,6 +972,59 @@ function SearchableOptionSelect({
               </div>
             )}
         </div>
+      )}
+
+      {pendingConfirmValue && masterCategory && (
+        <Dialog
+          open={Boolean(pendingConfirmValue)}
+          onOpenChange={(isOpen) => {
+            if (!isOpen && !savingMaster) setPendingConfirmValue(null);
+          }}
+        >
+          <DialogContent showCloseButton={false} className="sm:max-w-md rounded-2xl p-6">
+            <DialogHeader>
+              <DialogTitle className="text-base font-semibold text-slate-900">
+                Confirm Add {label}
+              </DialogTitle>
+              <DialogDescription className="text-xs text-slate-600">
+                Do you want to store this new value in Master Data?
+              </DialogDescription>
+            </DialogHeader>
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-slate-500">New Value</span>
+                <span className="font-semibold text-slate-900 break-all">
+                  {pendingConfirmValue}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-3 border-t border-slate-200/70 pt-2">
+                <span className="text-slate-500">Master Key (Storage)</span>
+                <span className="font-mono font-semibold text-blue-700">
+                  {masterCategory}
+                </span>
+              </div>
+            </div>
+            <DialogFooter className="mt-2 bg-transparent border-0 p-0 m-0 flex-row justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={savingMaster}
+                onClick={() => setPendingConfirmValue(null)}
+                className="rounded-xl text-xs cursor-pointer"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                disabled={savingMaster}
+                onClick={() => void confirmAndSaveMaster()}
+                className="rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs cursor-pointer"
+              >
+                {savingMaster ? "Saving..." : "Yes"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       )}
     </div>
   );
@@ -960,8 +1145,20 @@ const createInitialFormState = (defaultBatch = "") => ({
   employments: [emptyEmployment()],
   familyMembers: [emptyFamilyMember()],
   contact: {
-    primary: { countryCode: "+91", mobileNo: "", email: "", whatsapp: "" },
-    secondary: { countryCode: "+91", mobileNo: "", email: "", whatsapp: "" },
+    primary: {
+      countryCode: "+91",
+      mobileNo: "",
+      email: "",
+      whatsappCountryCode: "+91",
+      whatsapp: "",
+    },
+    secondary: {
+      countryCode: "+91",
+      mobileNo: "",
+      email: "",
+      whatsappCountryCode: "+91",
+      whatsapp: "",
+    },
   },
   satsang: {
     bapsId: "",
@@ -1142,12 +1339,20 @@ const normalizeFormData = (raw: any, defaultBatch = "") => {
         countryCode: raw.contact?.primary?.countryCode || "+91",
         mobileNo: raw.contact?.primary?.mobileNo || "",
         email: raw.contact?.primary?.email || "",
+        whatsappCountryCode:
+          raw.contact?.primary?.whatsappCountryCode ||
+          raw.contact?.primary?.countryCode ||
+          "+91",
         whatsapp: raw.contact?.primary?.whatsapp || "",
       },
       secondary: {
         countryCode: raw.contact?.secondary?.countryCode || "+91",
         mobileNo: raw.contact?.secondary?.mobileNo || "",
         email: raw.contact?.secondary?.email || "",
+        whatsappCountryCode:
+          raw.contact?.secondary?.whatsappCountryCode ||
+          raw.contact?.secondary?.countryCode ||
+          "+91",
         whatsapp: raw.contact?.secondary?.whatsapp || "",
       },
     },
@@ -1251,18 +1456,70 @@ export interface PublicRegistrationReceipt {
   fullName: string;
 }
 
+interface RegistrationDraftItem {
+  _id: string;
+  talimBatch: string;
+  step: number;
+  label: string;
+  formData: Record<string, unknown>;
+  updatedAt?: string;
+}
+
+const hasTextVal = (v: unknown) => Boolean(String(v ?? "").trim());
+const isEducationTouched = (edu: any) =>
+  hasTextVal(edu?.degree) ||
+  hasTextVal(edu?.specialization) ||
+  hasTextVal(edu?.passoutYear) ||
+  hasTextVal(edu?.remark);
+const isEmploymentTouched = (emp: any) =>
+  hasTextVal(emp?.companyName) ||
+  hasTextVal(emp?.jobRole) ||
+  hasTextVal(emp?.industryType) ||
+  hasTextVal(emp?.fromYear) ||
+  hasTextVal(emp?.toYear) ||
+  hasTextVal(emp?.specialization) ||
+  hasTextVal(emp?.remark);
+const isFamilyTouched = (fam: any) =>
+  hasTextVal(fam?.relationship) ||
+  hasTextVal(fam?.name) ||
+  hasTextVal(fam?.mobileNo) ||
+  hasTextVal(fam?.email) ||
+  hasTextVal(fam?.birthDate) ||
+  hasTextVal(fam?.industryType) ||
+  hasTextVal(fam?.companyName) ||
+  hasTextVal(fam?.businessType) ||
+  hasTextVal(fam?.details);
+const isKaryakarTouched = (rk: any) =>
+  hasTextVal(rk?.activity) ||
+  hasTextVal(rk?.designation) ||
+  hasTextVal(rk?.details);
+const isUtsavTouched = (ut: any) =>
+  hasTextVal(ut?.utsavName) ||
+  hasTextVal(ut?.department) ||
+  hasTextVal(ut?.skillDetails) ||
+  hasTextVal(ut?.santName) ||
+  hasTextVal(ut?.days);
+const isTalentTouched = (tal: any) =>
+  hasTextVal(tal?.talent) ||
+  hasTextVal(tal?.grade) ||
+  hasTextVal(tal?.detail) ||
+  hasTextVal(tal?.experience);
+const isAchievementTouched = (ach: any) =>
+  hasTextVal(ach?.category) ||
+  hasTextVal(ach?.otherAchievement) ||
+  hasTextVal(ach?.remarks);
+const isLanguageTouched = (lang: any) => hasTextVal(lang?.language);
+
 export function SevakRegistrationForm({
   initialData,
   publicToken,
   lockedBatch,
-  suggestedRollNumber,
   preloadedMasters,
   onPublicSuccess,
 }: {
   initialData?: any;
   publicToken?: string;
   lockedBatch?: string;
-  suggestedRollNumber?: number;
   preloadedMasters?: Record<string, any[]>;
   onPublicSuccess?: (receipt: PublicRegistrationReceipt) => void;
 }) {
@@ -1270,13 +1527,21 @@ export function SevakRegistrationForm({
   const isPublicMode = Boolean(publicToken);
   const router = useRouter();
   const { batches, selectedBatch } = useBatch();
-  const [batchOptions, setBatchOptions] = useState<string[]>(() =>
-    lockedBatch ? [lockedBatch] : batches.map((b) => b.code)
+  const [fetchedBatchOptions, setFetchedBatchOptions] = useState<string[]>([]);
+  const batchOptions = useMemo(
+    () =>
+      lockedBatch
+        ? [lockedBatch]
+        : batches.length > 0
+        ? batches.map((b) => b.code)
+        : fetchedBatchOptions,
+    [lockedBatch, batches, fetchedBatchOptions]
   );
 
   const [step, setStep] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [submitStatus, setSubmitStatus] = useState<string>("");
+  const [submitError, setSubmitError] = useState<string>("");
   const [savedSevakId, setSavedSevakId] = useState<string | null>(
     initialData?._id || null
   );
@@ -1286,6 +1551,7 @@ export function SevakRegistrationForm({
   const [lookupLoading, setLookupLoading] = useState(false);
 
   const clearError = (...keys: string[]) => {
+    setSubmitError((prev) => (prev ? "" : prev));
     setErrors((prev) => {
       if (!keys.some((k) => prev[k])) return prev;
       const next = { ...prev };
@@ -1332,24 +1598,28 @@ export function SevakRegistrationForm({
     () => preloadedMasters || {}
   );
   const [lookupQuery, setLookupQuery] = useState("");
-  const [nextSuggestedRoll, setNextSuggestedRoll] = useState<number | null>(
-    suggestedRollNumber || null
-  );
+  const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
+  const [drafts, setDrafts] = useState<RegistrationDraftItem[]>([]);
+  const [savingDraft, setSavingDraft] = useState(false);
+  const [draftModalOpen, setDraftModalOpen] = useState(false);
+  const [confirmDeleteDraftId, setConfirmDeleteDraftId] = useState<string | null>(null);
+  const [deletingDraftId, setDeletingDraftId] = useState<string | null>(null);
+  const [publicDraft, setPublicDraft] = useState<{
+    step: number;
+    formData: Record<string, unknown>;
+    savedAt: string;
+  } | null>(null);
 
   const activeBatchCode =
     lockedBatch || selectedBatch || batches[0]?.code || batchOptions[0] || "";
 
-  // Complete 6-Step Form State
-  const [form, setForm] = useState<any>(() => {
-    const base = normalizeFormData(
+  // Complete 6-Step Form State (Roll Number always starts blank in create mode)
+  const [form, setForm] = useState<any>(() =>
+    normalizeFormData(
       initialData,
       initialData?.talimBatch || lockedBatch || selectedBatch || batches[0]?.code || ""
-    );
-    if (!initialData && suggestedRollNumber && !base.rollNumber) {
-      base.rollNumber = String(suggestedRollNumber);
-    }
-    return base;
-  });
+    )
+  );
   const [initialSnapshot, setInitialSnapshot] = useState<string>(() =>
     initialData?._id
       ? serializeFormForCompare(
@@ -1365,44 +1635,36 @@ export function SevakRegistrationForm({
     : true;
   const hydratedEditRef = useRef(false);
 
-  // Automatically sync Create-mode talimBatch with the top-right global BatchSelector (skip when lockedBatch is provided)
+  // Load fallback Talim Batches only if BatchContext is empty (non-public mode)
   useEffect(() => {
-    if (lockedBatch) return;
-    if (batches.length > 0) {
-      const codes = batches.map((b) => b.code);
-      setBatchOptions(codes);
-      const targetCode = selectedBatch || codes[0] || "";
-      if (!isEditMode && targetCode) {
-        setForm((prev: any) =>
-          prev.talimBatch === targetCode
-            ? prev
-            : { ...prev, talimBatch: targetCode }
-        );
-      }
-    } else {
-      fetch("/api/batches")
-        .then((r) => r.json())
-        .then((data) => {
-          const codes = Array.isArray(data?.items)
-            ? data.items.map((b: any) => String(b.code))
-            : [];
-          setBatchOptions(codes);
-          const targetCode = selectedBatch || data?.latestBatch || codes[0] || "";
-          if (!isEditMode && targetCode) {
-            setForm((prev: any) =>
-              prev.talimBatch === targetCode
-                ? prev
-                : { ...prev, talimBatch: targetCode }
-            );
-          }
-        })
-        .catch(() => {});
-    }
-  }, [batches, selectedBatch, isEditMode, lockedBatch]);
+    if (lockedBatch || batches.length > 0) return;
+    let active = true;
+    fetch("/api/batches")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!active || !data) return;
+        const codes = Array.isArray(data?.items)
+          ? data.items.map((b: any) => String(b.code))
+          : [];
+        setFetchedBatchOptions(codes);
+        const targetCode = selectedBatch || data?.latestBatch || codes[0] || "";
+        if (!isEditMode && targetCode) {
+          setForm((prev: any) =>
+            prev.talimBatch
+              ? prev
+              : { ...prev, talimBatch: targetCode }
+          );
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [batches.length, selectedBatch, isEditMode, lockedBatch]);
 
   // Fetch Degrees & Career Options from Open API merged with Indian defaults
   useEffect(() => {
-    setDegreesLoading(true);
+    let active = true;
     const titleCaseWords = (words: any[]) =>
       words
         .map((w: any) =>
@@ -1417,7 +1679,7 @@ export function SevakRegistrationForm({
       fetch("https://api.datamuse.com/words?ml=bachelor+master+degree+diploma&topics=education,university&max=60")
         .then((r) => r.json())
         .then((words) => {
-          if (Array.isArray(words)) {
+          if (active && Array.isArray(words)) {
             setApiDegrees(Array.from(new Set([...DEFAULT_DEGREES, ...titleCaseWords(words)])));
           }
         })
@@ -1425,7 +1687,7 @@ export function SevakRegistrationForm({
       fetch("https://api.datamuse.com/words?ml=engineer+manager+developer+accountant+consultant&topics=business,work&max=45")
         .then((r) => r.json())
         .then((words) => {
-          if (Array.isArray(words)) {
+          if (active && Array.isArray(words)) {
             setApiJobRoles(Array.from(new Set([...DEFAULT_JOB_ROLES, ...titleCaseWords(words)])));
           }
         })
@@ -1433,7 +1695,7 @@ export function SevakRegistrationForm({
       fetch("https://api.datamuse.com/words?ml=software+finance+marketing+engineering+management&topics=business,technology&max=45")
         .then((r) => r.json())
         .then((words) => {
-          if (Array.isArray(words)) {
+          if (active && Array.isArray(words)) {
             setApiEmploymentSpecs(
               Array.from(new Set([...DEFAULT_EMPLOYMENT_SPECIALIZATIONS, ...titleCaseWords(words)]))
             );
@@ -1443,50 +1705,62 @@ export function SevakRegistrationForm({
       fetch("https://api.datamuse.com/words?ml=manufacturing+healthcare+finance+software+retail+construction&topics=industry,business&max=45")
         .then((r) => r.json())
         .then((words) => {
-          if (Array.isArray(words)) {
+          if (active && Array.isArray(words)) {
             setApiIndustryTypes(
               Array.from(new Set([...DEFAULT_INDUSTRY_TYPES, ...titleCaseWords(words)]))
             );
           }
         })
         .catch(() => {}),
-    ]).finally(() => setDegreesLoading(false));
+    ]).finally(() => {
+      if (active) setDegreesLoading(false);
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   // Load Countries, Indian States & default Gujarat ("GJ") Cities via /api/locations
   useEffect(() => {
-    setCountriesLoading(true);
+    let active = true;
     fetch("/api/locations?mode=countries")
       .then((r) => r.json())
       .then((data) => {
-        if (Array.isArray(data?.countries)) {
+        if (active && Array.isArray(data?.countries)) {
           setApiCountries(data.countries);
         }
       })
       .catch(() => {})
-      .finally(() => setCountriesLoading(false));
+      .finally(() => {
+        if (active) setCountriesLoading(false);
+      });
 
-    setStatesLoading(true);
     fetch("/api/locations?mode=states&countryIso=IN")
       .then((r) => r.json())
       .then((data) => {
-        if (Array.isArray(data?.states)) {
+        if (active && Array.isArray(data?.states)) {
           setApiStates(data.states);
         }
       })
       .catch(() => {})
-      .finally(() => setStatesLoading(false));
+      .finally(() => {
+        if (active) setStatesLoading(false);
+      });
 
-    setCitiesLoading(true);
     fetch("/api/locations?mode=cities&countryIso=IN&stateIso=GJ")
       .then((r) => r.json())
       .then((data) => {
-        if (Array.isArray(data?.cities)) {
+        if (active && Array.isArray(data?.cities)) {
           setApiCities(data.cities);
         }
       })
       .catch(() => {})
-      .finally(() => setCitiesLoading(false));
+      .finally(() => {
+        if (active) setCitiesLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   // Hydrate location & degree dropdown options in Edit mode without overwriting saved values
@@ -1499,15 +1773,10 @@ export function SevakRegistrationForm({
     const existingEducations = Array.isArray(initialData?.educations)
       ? initialData.educations
       : [];
-    if (existingEducations.length > 0) {
-      const presetMap: Record<string, string[]> = {};
-      for (const edu of existingEducations) {
-        if (edu?.degree && DEFAULT_SPECIALIZATIONS[edu.degree]) {
-          presetMap[edu.degree] = DEFAULT_SPECIALIZATIONS[edu.degree];
-        }
-      }
-      if (Object.keys(presetMap).length > 0) {
-        setApiSpecializations((prev) => ({ ...presetMap, ...prev }));
+    const presetMap: Record<string, string[]> = {};
+    for (const edu of existingEducations) {
+      if (edu?.degree && DEFAULT_SPECIALIZATIONS[edu.degree]) {
+        presetMap[edu.degree] = DEFAULT_SPECIALIZATIONS[edu.degree];
       }
     }
 
@@ -1522,6 +1791,9 @@ export function SevakRegistrationForm({
 
     const hydrateLocations = async () => {
       try {
+        if (Object.keys(presetMap).length > 0) {
+          setApiSpecializations((prev) => ({ ...presetMap, ...prev }));
+        }
         const statesRes = await fetch(
           `/api/locations?mode=states&countryIso=${countryIso}&countryName=${encodeURIComponent(
             savedCountry
@@ -1618,26 +1890,167 @@ export function SevakRegistrationForm({
       .catch(() => {});
   }, [preloadedMasters]);
 
-  // Fetch next suggested Roll Number for internal Create mode so admin never collides on Roll No
+  // Load saved drafts in Create mode (MongoDB for internal admins, localStorage for public invite links)
   useEffect(() => {
-    if (isEditMode || isPublicMode || !activeBatchCode) return;
+    if (isEditMode) return;
+    if (isPublicMode && publicToken) {
+      try {
+        const raw = window.localStorage.getItem(`ytk_public_reg_draft_${publicToken}`);
+        if (raw) {
+          const parsed = JSON.parse(raw) as {
+            step?: number;
+            formData?: Record<string, unknown>;
+            savedAt?: string;
+          };
+          if (parsed?.formData) {
+            Promise.resolve().then(() =>
+              setPublicDraft({
+                step: Number(parsed.step || 0),
+                formData: parsed.formData!,
+                savedAt: parsed.savedAt || "",
+              })
+            );
+          }
+        }
+      } catch {
+        // Ignore invalid local draft JSON
+      }
+      return;
+    }
+
     let active = true;
-    fetch(`/api/sevaks?mode=nextRoll&batch=${encodeURIComponent(activeBatchCode)}`)
+    fetch("/api/sevaks/drafts", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
-      .then((data: { nextRollNumber?: number } | null) => {
-        if (!active || !data?.nextRollNumber) return;
-        setNextSuggestedRoll(data.nextRollNumber);
-        setForm((prev: any) =>
-          prev.rollNumber
-            ? prev
-            : { ...prev, rollNumber: String(data.nextRollNumber) }
-        );
+      .then((data: { drafts?: RegistrationDraftItem[] } | null) => {
+        if (!active || !Array.isArray(data?.drafts)) return;
+        setDrafts(data.drafts);
       })
       .catch(() => {});
     return () => {
       active = false;
     };
-  }, [activeBatchCode, isEditMode, isPublicMode, formResetKey]);
+  }, [isEditMode, isPublicMode, publicToken]);
+
+  const serializeDraftPayload = (node: any): any => {
+    if (node instanceof File) return "";
+    if (Array.isArray(node)) return node.map(serializeDraftPayload);
+    if (node && typeof node === "object") {
+      const out: Record<string, any> = {};
+      for (const [k, v] of Object.entries(node)) {
+        out[k] = serializeDraftPayload(v);
+      }
+      return out;
+    }
+    return node;
+  };
+
+  const handleSaveDraft = async () => {
+    if (isEditMode || savingDraft || submitting) return;
+    const effectiveBatch = activeBatchCode || form.talimBatch || "";
+    const hasUnsavedFiles =
+      form.personal?.sevakPhotoUrl instanceof File ||
+      form.personal?.latestPhotoUrl instanceof File ||
+      (form.inspiredBy?.bapa?.interactions || []).some(
+        (i: any) => i?.fileUrl instanceof File
+      );
+    const cleanFormData = serializeDraftPayload({
+      ...form,
+      talimBatch: effectiveBatch,
+    });
+
+    if (isPublicMode && publicToken) {
+      try {
+        const payload = {
+          step,
+          formData: cleanFormData,
+          savedAt: new Date().toISOString(),
+        };
+        window.localStorage.setItem(
+          `ytk_public_reg_draft_${publicToken}`,
+          JSON.stringify(payload)
+        );
+        setPublicDraft(payload);
+        toast.success(
+          hasUnsavedFiles
+            ? "Draft saved locally in this browser. Re-select unsaved photo files when resuming."
+            : "Registration saved as draft in this browser!"
+        );
+      } catch {
+        toast.error("Could not save draft in browser storage.");
+      }
+      return;
+    }
+
+    setSavingDraft(true);
+    try {
+      const res = await fetch("/api/sevaks/drafts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          draftId: activeDraftId,
+          talimBatch: effectiveBatch,
+          step,
+          formData: cleanFormData,
+        }),
+      });
+      const data = (await res.json()) as {
+        draft?: RegistrationDraftItem;
+        error?: string;
+      };
+      if (!res.ok || !data.draft) {
+        toast.error(data?.error || "Failed to save draft.");
+        return;
+      }
+      setActiveDraftId(data.draft._id);
+      setDrafts((prev) => {
+        const rest = prev.filter((d) => d._id !== data.draft!._id);
+        return [data.draft!, ...rest];
+      });
+      toast.success(
+        hasUnsavedFiles
+          ? "Draft saved! (Please re-attach any local photo files before final submit.)"
+          : "Registration saved as draft! You can resume it later."
+      );
+    } catch {
+      toast.error("Failed to save draft.");
+    } finally {
+      setSavingDraft(false);
+    }
+  };
+
+  const handleResumeDraft = (draft: RegistrationDraftItem) => {
+    const restored = normalizeFormData(
+      draft.formData,
+      draft.talimBatch || activeBatchCode
+    );
+    setForm(restored);
+    setStep(Math.min(STEPS.length - 1, Math.max(0, Number(draft.step || 0))));
+    setActiveDraftId(draft._id);
+    setErrors({});
+    setSubmitError("");
+    setDraftModalOpen(false);
+    setFormResetKey((k) => k + 1);
+    toast.success(`Resumed draft "${draft.label}"`);
+  };
+
+  const handleDeleteDraft = async (id: string) => {
+    setDeletingDraftId(id);
+    try {
+      const res = await fetch(`/api/sevaks/drafts?id=${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        toast.error("Could not delete draft.");
+        return;
+      }
+      setDrafts((prev) => prev.filter((d) => d._id !== id));
+      if (activeDraftId === id) setActiveDraftId(null);
+      setConfirmDeleteDraftId(null);
+      toast.success("Draft deleted.");
+    } finally {
+      setDeletingDraftId(null);
+    }
+  };
 
   const appendMaster = (cat: string, item: any) => {
     setMasters((prev) => ({ ...prev, [cat]: [...(prev[cat] || []), item] }));
@@ -1884,8 +2297,16 @@ export function SevakRegistrationForm({
     const kObj = (masters.KSHETRA || []).find((k) => k._id === kshetraId);
     const meta = kObj?.metadata || {};
 
+    if (target === "current" && form.addresses.isTalimSameAsCurrent && kshetraId) {
+      clearError("addresses.talimKshetra");
+    }
+
     setForm((prev: any) => {
       if (target === "current") {
+        const nextSant = meta.santNirdeshak || prev.addresses.current.santNirdeshak;
+        const nextNirdeshak = meta.nirdeshak || prev.addresses.current.nirdeshak;
+        const nextMandir = meta.mandir || prev.addresses.current.mandir;
+        const syncTalim = Boolean(prev.addresses.isTalimSameAsCurrent);
         return {
           ...prev,
           addresses: {
@@ -1893,11 +2314,18 @@ export function SevakRegistrationForm({
             current: {
               ...prev.addresses.current,
               kshetra: kshetraId,
-              santNirdeshak:
-                meta.santNirdeshak || prev.addresses.current.santNirdeshak,
-              nirdeshak: meta.nirdeshak || prev.addresses.current.nirdeshak,
-              mandir: meta.mandir || prev.addresses.current.mandir,
+              santNirdeshak: nextSant,
+              nirdeshak: nextNirdeshak,
+              mandir: nextMandir,
             },
+            ...(syncTalim
+              ? {
+                  talimKshetra: kshetraId,
+                  talimSantNirdeshak: nextSant,
+                  talimNirdeshak: nextNirdeshak,
+                  talimMandir: nextMandir,
+                }
+              : {}),
           },
         };
       }
@@ -1961,6 +2389,7 @@ export function SevakRegistrationForm({
 
   // Dependent Degree -> Specialization fetch from Free API + Preset Specializations
   const handleDegreeSelect = async (idx: number, degreeName: string) => {
+    clearError(`educations.${idx}`);
     const updated = form.educations.map((item: any, i: number) =>
       i === idx ? { ...item, degree: degreeName, specialization: "" } : item
     );
@@ -2017,8 +2446,6 @@ export function SevakRegistrationForm({
     setForm((prev: any) => ({ ...prev, status: newStatus }));
   };
 
-  const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
   // Validate a single step and return field-keyed errors
   const getStepErrors = (targetStep: number): Record<string, string> => {
     const stepErrors: Record<string, string> = {};
@@ -2032,21 +2459,25 @@ export function SevakRegistrationForm({
         stepErrors["talimBatch"] =
           "Please select or create a Talim Batch from the top-right dropdown";
       }
-      if (!isPublicMode) {
-        if (!rollStr) {
-          stepErrors["rollNumber"] = "Roll Number is required";
-        } else if (!Number.isInteger(rollNum) || rollNum < 1) {
-          stepErrors["rollNumber"] = "Roll Number must be a positive whole number";
-        }
+      if (!rollStr) {
+        stepErrors["rollNumber"] = "Roll Number is required";
+      } else if (!Number.isInteger(rollNum) || rollNum < 1) {
+        stepErrors["rollNumber"] = "Roll Number must be a positive whole number";
       }
       if (!p.firstName.trim()) {
         stepErrors["personal.firstName"] = "First Name is required";
+      } else if (/\s/.test(p.firstName)) {
+        stepErrors["personal.firstName"] = "Spaces are not allowed in First Name";
       }
       if (!p.middleName.trim()) {
         stepErrors["personal.middleName"] = "Middle Name is required";
+      } else if (/\s/.test(p.middleName)) {
+        stepErrors["personal.middleName"] = "Spaces are not allowed in Middle Name";
       }
       if (!p.lastName.trim()) {
         stepErrors["personal.lastName"] = "Last Name is required";
+      } else if (/\s/.test(p.lastName)) {
+        stepErrors["personal.lastName"] = "Spaces are not allowed in Last Name";
       }
       if (!p.birthDate) {
         stepErrors["personal.birthDate"] = "Birth Date is required";
@@ -2072,15 +2503,18 @@ export function SevakRegistrationForm({
           "Form Submitted from (Kshetra) is required";
       }
       if (form.referee.mobileNo) {
-        const refDigits = COUNTRY_RULES[form.referee.countryCode]?.digits || 10;
-        if (form.referee.mobileNo.length !== refDigits) {
-          stepErrors["referee.mobileNo"] = `Must be ${refDigits} digits for ${form.referee.countryCode}`;
-        }
+        const refPhoneErr = validatePhoneNumber(
+          form.referee.countryCode,
+          form.referee.mobileNo,
+          false
+        );
+        if (refPhoneErr) stepErrors["referee.mobileNo"] = refPhoneErr;
       }
     }
 
     if (targetStep === 1) {
       form.educations.forEach((edu: any, idx: number) => {
+        if (!isEducationTouched(edu)) return;
         if (!String(edu.degree || "").trim()) {
           stepErrors[`educations.${idx}`] = `Education #${
             idx + 1
@@ -2088,6 +2522,7 @@ export function SevakRegistrationForm({
         }
       });
       form.employments.forEach((emp: any, idx: number) => {
+        if (!isEmploymentTouched(emp)) return;
         if (
           !String(emp.companyName || "").trim() &&
           !String(emp.jobRole || "").trim()
@@ -2101,6 +2536,7 @@ export function SevakRegistrationForm({
 
     if (targetStep === 2) {
       form.familyMembers.forEach((fam: any, idx: number) => {
+        if (!isFamilyTouched(fam)) return;
         if (!String(fam.relationship || "").trim()) {
           stepErrors[`familyMembers.${idx}`] = `Family Member #${
             idx + 1
@@ -2111,40 +2547,69 @@ export function SevakRegistrationForm({
           }: Enter Full Name or click Remove`;
         }
         if (fam.mobileNo) {
-          const digits = COUNTRY_RULES[fam.countryCode]?.digits || 10;
-          if (fam.mobileNo.length !== digits) {
-            stepErrors[`familyMembers.${idx}.mobileNo`] = `Must be ${digits} digits for ${fam.countryCode}`;
-          }
+          const famPhoneErr = validatePhoneNumber(
+            fam.countryCode,
+            fam.mobileNo,
+            false
+          );
+          if (famPhoneErr) stepErrors[`familyMembers.${idx}.mobileNo`] = famPhoneErr;
         }
-        if (fam.email && !EMAIL_REGEX.test(fam.email.trim())) {
-          stepErrors[`familyMembers.${idx}.email`] = "Enter a valid email address";
+        if (fam.email) {
+          const famEmailErr = validateEmailAddress(fam.email);
+          if (famEmailErr) stepErrors[`familyMembers.${idx}.email`] = famEmailErr;
         }
       });
     }
 
     if (targetStep === 3) {
       const c1 = form.contact.primary;
-      const expected1 = COUNTRY_RULES[c1.countryCode]?.digits || 10;
-      if (!c1.mobileNo) {
-        stepErrors["contact.primary.mobileNo"] = "Primary mobile number is required";
-      } else if (c1.mobileNo.length !== expected1) {
-        stepErrors["contact.primary.mobileNo"] = `Must be ${expected1} digits for ${c1.countryCode}`;
+      const c1PhoneErr = validatePhoneNumber(c1.countryCode, c1.mobileNo, true);
+      if (c1PhoneErr) stepErrors["contact.primary.mobileNo"] = c1PhoneErr;
+
+      if (c1.email) {
+        const c1EmailErr = validateEmailAddress(c1.email);
+        if (c1EmailErr) stepErrors["contact.primary.email"] = c1EmailErr;
       }
-      if (c1.email && !EMAIL_REGEX.test(c1.email.trim())) {
-        stepErrors["contact.primary.email"] = "Enter a valid email address";
+
+      if (c1.whatsapp) {
+        const c1WaErr = validatePhoneNumber(
+          c1.whatsappCountryCode || c1.countryCode || "+91",
+          c1.whatsapp,
+          false
+        );
+        if (c1WaErr) stepErrors["contact.primary.whatsapp"] = c1WaErr;
       }
 
       const c2 = form.contact.secondary;
-      const expected2 = COUNTRY_RULES[c2.countryCode]?.digits || 10;
-      if (c2.mobileNo && c2.mobileNo.length !== expected2) {
-        stepErrors["contact.secondary.mobileNo"] = `Must be ${expected2} digits for ${c2.countryCode}`;
+      if (c2.mobileNo) {
+        const c2PhoneErr = validatePhoneNumber(c2.countryCode, c2.mobileNo, false);
+        if (c2PhoneErr) stepErrors["contact.secondary.mobileNo"] = c2PhoneErr;
       }
-      if (c2.email && !EMAIL_REGEX.test(c2.email.trim())) {
-        stepErrors["contact.secondary.email"] = "Enter a valid email address";
+      if (c2.email) {
+        const c2EmailErr = validateEmailAddress(c2.email);
+        if (c2EmailErr) stepErrors["contact.secondary.email"] = c2EmailErr;
+      }
+      if (c2.whatsapp) {
+        const c2WaErr = validatePhoneNumber(
+          c2.whatsappCountryCode || c2.countryCode || "+91",
+          c2.whatsapp,
+          false
+        );
+        if (c2WaErr) stepErrors["contact.secondary.whatsapp"] = c2WaErr;
       }
     }
 
     if (targetStep === 4) {
+      const sSince = String(form.satsang?.satsangiSince || "").trim();
+      if (sSince) {
+        const yr = Number(sSince);
+        const maxYr = new Date().getFullYear();
+        if (!/^\d{4}$/.test(sSince) || yr < 1940 || yr > maxYr) {
+          stepErrors["satsang.satsangiSince"] =
+            `Select a valid year between 1940 and ${maxYr}`;
+        }
+      }
+
       if (form.satsang.hasChhatralaya) {
         if (form.satsang.chhatralayas.length === 0) {
           stepErrors["satsang.chhatralayas.0"] =
@@ -2176,6 +2641,7 @@ export function SevakRegistrationForm({
       }
 
       form.satsang.registeredKaryakar.forEach((rk: any, idx: number) => {
+        if (!isKaryakarTouched(rk)) return;
         if (
           !String(rk.activity || "").trim() &&
           !String(rk.designation || "").trim() &&
@@ -2188,6 +2654,7 @@ export function SevakRegistrationForm({
       });
 
       form.satsang.utsavSeva.forEach((ut: any, idx: number) => {
+        if (!isUtsavTouched(ut)) return;
         if (
           !String(ut.utsavName || "").trim() &&
           !String(ut.department || "").trim()
@@ -2207,6 +2674,7 @@ export function SevakRegistrationForm({
 
     if (targetStep === 5) {
       form.other.talents.forEach((tal: any, idx: number) => {
+        if (!isTalentTouched(tal)) return;
         if (!String(tal.talent || "").trim()) {
           stepErrors[`other.talents.${idx}`] = `Talent #${
             idx + 1
@@ -2214,6 +2682,7 @@ export function SevakRegistrationForm({
         }
       });
       form.other.achievements.forEach((ach: any, idx: number) => {
+        if (!isAchievementTouched(ach)) return;
         if (
           !String(ach.category || "").trim() &&
           !String(ach.otherAchievement || "").trim()
@@ -2223,11 +2692,27 @@ export function SevakRegistrationForm({
           }: Select Category / Achievement or click Remove`;
         }
       });
+
+      const seenLangKeys = new Set<string>();
       form.other.languageProficiency.forEach((lang: any, idx: number) => {
-        if (!String(lang.language || "").trim()) {
+        if (!isLanguageTouched(lang)) return;
+        const rawLang = String(lang.language || "").trim();
+        if (!rawLang) {
           stepErrors[`other.languageProficiency.${idx}`] = `Language #${
             idx + 1
           }: Select Language or click Remove`;
+          return;
+        }
+        const resolvedName = resolveMasterDisplay("LANGUAGE", rawLang)
+          .trim()
+          .toLowerCase();
+        const dedupKey = resolvedName || rawLang.toLowerCase();
+        if (seenLangKeys.has(dedupKey)) {
+          stepErrors[`other.languageProficiency.${idx}`] = `Language #${
+            idx + 1
+          }: Duplicate language is not allowed`;
+        } else {
+          seenLangKeys.add(dedupKey);
         }
       });
     }
@@ -2262,7 +2747,9 @@ export function SevakRegistrationForm({
       .join(" • ");
     const suffix =
       entries.length > 3 ? ` (+${entries.length - 3} more)` : "";
-    toast.error(`${preview}${suffix}`, { duration: 4000 });
+    const fullMsg = `${preview}${suffix}`;
+    setSubmitError(`Step ${stepIdx + 1}: ${fullMsg}`);
+    toast.error(fullMsg, { duration: 4500 });
     if (entries[0]?.[0]) {
       focusField(entries[0][0]);
     }
@@ -2277,6 +2764,7 @@ export function SevakRegistrationForm({
       }
     }
     setErrors({});
+    setSubmitError("");
     return true;
   };
 
@@ -2287,6 +2775,7 @@ export function SevakRegistrationForm({
       return;
     }
     setErrors({});
+    setSubmitError("");
     setStep((prev) => Math.min(STEPS.length - 1, prev + 1));
     if (typeof window !== "undefined") {
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -2310,6 +2799,7 @@ export function SevakRegistrationForm({
       }
     }
     setErrors({});
+    setSubmitError("");
     setStep(idx);
   };
 
@@ -2334,6 +2824,8 @@ export function SevakRegistrationForm({
   };
 
   const handleFinalSubmit = async () => {
+    if (submitting) return;
+    setSubmitError("");
     if (!isEditMode && !validateAllSteps()) return;
     setSubmitting(true);
     try {
@@ -2369,8 +2861,10 @@ export function SevakRegistrationForm({
         ? form.talimBatch
         : activeBatchCode || form.talimBatch;
       if (!effectiveBatch) {
-        toast.error("Please create or select a Talim Batch from the top-right dropdown.");
-        setSubmitting(false);
+        const msg =
+          "Please create or select a Talim Batch from the top-right dropdown.";
+        setSubmitError(msg);
+        toast.error(msg, { duration: 5000 });
         return;
       }
 
@@ -2379,7 +2873,7 @@ export function SevakRegistrationForm({
       const payload = {
         ...form,
         talimBatch: effectiveBatch,
-        rollNumber: isPublicMode ? undefined : Number(form.rollNumber),
+        rollNumber: Number(form.rollNumber),
         personal: {
           ...form.personal,
           sevakPhotoUrl,
@@ -2398,10 +2892,31 @@ export function SevakRegistrationForm({
             interactions: uploadedInteractions,
           },
         },
+        educations: (form.educations || []).filter(isEducationTouched),
+        employments: (form.employments || []).filter(isEmploymentTouched),
+        familyMembers: (form.familyMembers || []).filter(isFamilyTouched),
         satsang: {
           ...form.satsang,
-          chhatralayas: form.satsang.hasChhatralaya ? form.satsang.chhatralayas : [],
-          vidyamandirs: form.satsang.hasVidyamandir ? form.satsang.vidyamandirs : [],
+          chhatralayas: form.satsang.hasChhatralaya
+            ? form.satsang.chhatralayas
+            : [],
+          vidyamandirs: form.satsang.hasVidyamandir
+            ? form.satsang.vidyamandirs
+            : [],
+          registeredKaryakar: (form.satsang.registeredKaryakar || []).filter(
+            isKaryakarTouched
+          ),
+          utsavSeva: (form.satsang.utsavSeva || []).filter(isUtsavTouched),
+        },
+        other: {
+          ...form.other,
+          talents: (form.other.talents || []).filter(isTalentTouched),
+          achievements: (form.other.achievements || []).filter(
+            isAchievementTouched
+          ),
+          languageProficiency: (form.other.languageProficiency || []).filter(
+            isLanguageTouched
+          ),
         },
       };
 
@@ -2430,8 +2945,28 @@ export function SevakRegistrationForm({
       }
 
       if (!res.ok || !saved?._id) {
-        toast.error(saved?.error || "Failed to save Sevak record.");
+        const errMsg = saved?.error || "Failed to save Sevak record.";
+        setSubmitError(errMsg);
+        toast.error(errMsg, { duration: 5000 });
         return;
+      }
+
+      setSubmitError("");
+
+      if (isPublicMode && publicToken) {
+        try {
+          window.localStorage.removeItem(`ytk_public_reg_draft_${publicToken}`);
+        } catch {
+          // ignore storage cleanup errors
+        }
+        setPublicDraft(null);
+      } else if (activeDraftId) {
+        const doneDraftId = activeDraftId;
+        setActiveDraftId(null);
+        setDrafts((prev) => prev.filter((d) => d._id !== doneDraftId));
+        void fetch(`/api/sevaks/drafts?id=${encodeURIComponent(doneDraftId)}`, {
+          method: "DELETE",
+        }).catch(() => {});
       }
 
       if (isPublicMode && onPublicSuccess) {
@@ -2501,9 +3036,10 @@ export function SevakRegistrationForm({
         window.scrollTo({ top: 0, behavior: "smooth" });
       }
     } catch (err: any) {
-      toast.error(
-        err?.message || "Error uploading files or saving registration."
-      );
+      const errMsg =
+        err?.message || "Error uploading files or saving registration.";
+      setSubmitError(errMsg);
+      toast.error(errMsg, { duration: 5000 });
     } finally {
       setSubmitting(false);
       setSubmitStatus("");
@@ -2560,7 +3096,7 @@ export function SevakRegistrationForm({
           </div>
         </div>
 
-        {isEditMode && (
+        {isEditMode ? (
           <button
             type="button"
             disabled={!hasChanges || submitting}
@@ -2574,8 +3110,90 @@ export function SevakRegistrationForm({
             )}
             {submitting ? submitStatus || "Saving..." : "Save Changes"}
           </button>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2">
+            {!isPublicMode && drafts.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setDraftModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer"
+              >
+                <FileClock className="w-4 h-4 text-blue-600" />
+                Saved Drafts ({drafts.length})
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={savingDraft || submitting}
+              onClick={() => void handleSaveDraft()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100/70 disabled:opacity-50 transition cursor-pointer"
+            >
+              {savingDraft ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <BookmarkPlus className="w-3.5 h-3.5" />
+              )}
+              {savingDraft
+                ? "Saving Draft..."
+                : activeDraftId || publicDraft
+                ? "Update Draft"
+                : "Save as Draft"}
+            </button>
+          </div>
         )}
       </div>
+
+      {isPublicMode && publicDraft && (
+        <div className="rounded-xl border border-blue-200 bg-blue-50/80 p-3.5 text-xs text-blue-900 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <FileClock className="w-4 h-4 text-blue-600 shrink-0" />
+            <div>
+              <p className="font-semibold">Saved browser draft available</p>
+              <p className="text-[11px] text-blue-700">
+                Resume from Step {Math.min(STEPS.length, Number(publicDraft.step || 0) + 1)} of {STEPS.length}
+                {publicDraft.savedAt
+                  ? ` · Saved ${new Date(publicDraft.savedAt).toLocaleString()}`
+                  : ""}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const restored = normalizeFormData(
+                  publicDraft.formData,
+                  activeBatchCode
+                );
+                setForm(restored);
+                setStep(
+                  Math.min(STEPS.length - 1, Math.max(0, Number(publicDraft.step || 0)))
+                );
+                setErrors({});
+                setSubmitError("");
+                setFormResetKey((k) => k + 1);
+                toast.success("Saved draft restored!");
+              }}
+              className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 cursor-pointer"
+            >
+              Resume Draft
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (publicToken) {
+                  window.localStorage.removeItem(`ytk_public_reg_draft_${publicToken}`);
+                }
+                setPublicDraft(null);
+                toast.info("Saved draft discarded.");
+              }}
+              className="rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-50 cursor-pointer"
+            >
+              Discard
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Clean Numbered Stepper with Line Progress */}
       <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs">
@@ -2643,33 +3261,20 @@ export function SevakRegistrationForm({
               {/* Roll Number */}
               <div data-field="rollNumber" className="space-y-1.5">
                 <label className="block text-xs font-medium text-slate-700">
-                  Roll Number {!isPublicMode && <span className="text-rose-500">*</span>}
-                  {isPublicMode ? (
-                    <span className="ml-1.5 text-[10px] font-semibold text-blue-600">
-                      (Auto-assigned)
-                    </span>
-                  ) : nextSuggestedRoll && !isEditMode ? (
-                    <span className="ml-1.5 text-[10px] font-medium text-slate-500">
-                      (Next: #{nextSuggestedRoll})
-                    </span>
-                  ) : null}
+                  Roll Number <span className="text-rose-500">*</span>
                 </label>
                 <input
                   type="number"
                   min={1}
-                  required={!isPublicMode}
-                  readOnly={isPublicMode}
-                  placeholder={isPublicMode ? "Auto-assigned" : "e.g. 101"}
+                  required
+                  autoComplete="off"
+                  placeholder="Enter Roll Number"
                   value={form.rollNumber}
                   onChange={(e) => {
-                    if (isPublicMode) return;
                     clearError("rollNumber");
                     setForm({ ...form, rollNumber: e.target.value });
                   }}
-                  className={inputClass(
-                    "rollNumber",
-                    isPublicMode ? "bg-slate-50 text-slate-500 cursor-not-allowed" : ""
-                  )}
+                  className={inputClass("rollNumber")}
                 />
                 {errors["rollNumber"] && (
                   <p className="text-[11px] font-medium text-rose-600">
@@ -2692,7 +3297,7 @@ export function SevakRegistrationForm({
                       ...form,
                       personal: {
                         ...form.personal,
-                        firstName: sanitizeName(e.target.value),
+                        firstName: sanitizeSingleWordName(e.target.value),
                       },
                     });
                   }}
@@ -2718,7 +3323,7 @@ export function SevakRegistrationForm({
                       ...form,
                       personal: {
                         ...form.personal,
-                        middleName: sanitizeName(e.target.value),
+                        middleName: sanitizeSingleWordName(e.target.value),
                       },
                     });
                   }}
@@ -2744,7 +3349,7 @@ export function SevakRegistrationForm({
                       ...form,
                       personal: {
                         ...form.personal,
-                        lastName: sanitizeName(e.target.value),
+                        lastName: sanitizeSingleWordName(e.target.value),
                       },
                     });
                   }}
@@ -2774,7 +3379,7 @@ export function SevakRegistrationForm({
               />
 
               <SmartDropdown
-                allowCreate={!isPublicMode}
+                publicToken={publicToken}
                 label="Caste"
                 category="CASTE"
                 options={masters.CASTE || []}
@@ -2788,7 +3393,7 @@ export function SevakRegistrationForm({
                 onOptionAdded={(item) => appendMaster("CASTE", item)}
               />
               <SmartDropdown
-                allowCreate={!isPublicMode}
+                publicToken={publicToken}
                 label="Category"
                 category="CATEGORY"
                 options={masters.CATEGORY || []}
@@ -2802,7 +3407,7 @@ export function SevakRegistrationForm({
                 onOptionAdded={(item) => appendMaster("CATEGORY", item)}
               />
               <SmartDropdown
-                allowCreate={!isPublicMode}
+                publicToken={publicToken}
                 label="Blood Group"
                 category="BLOOD_GROUP"
                 options={masters.BLOOD_GROUP || []}
@@ -2822,7 +3427,7 @@ export function SevakRegistrationForm({
                 value={form.personal.gender}
                 masterCategory="GENDER"
                 masterOptions={masters.GENDER || []}
-                allowMasterCreate={!isPublicMode}
+                publicToken={publicToken}
                 onMasterAdded={(item) => appendMaster("GENDER", item)}
                 onChange={(val) =>
                   setForm({
@@ -2838,7 +3443,7 @@ export function SevakRegistrationForm({
                 value={form.personal.maritalStatus}
                 masterCategory="MARITAL_STATUS"
                 masterOptions={masters.MARITAL_STATUS || []}
-                allowMasterCreate={!isPublicMode}
+                publicToken={publicToken}
                 onMasterAdded={(item) => appendMaster("MARITAL_STATUS", item)}
                 onChange={(val) =>
                   setForm({
@@ -2977,7 +3582,7 @@ export function SevakRegistrationForm({
                 loading={countriesLoading}
                 masterCategory="COUNTRY"
                 masterOptions={masters.COUNTRY || []}
-                allowMasterCreate={!isPublicMode}
+                publicToken={publicToken}
                 onMasterAdded={(item) => appendMaster("COUNTRY", item)}
                 onChange={handleApiCountrySelect}
               />
@@ -2996,7 +3601,7 @@ export function SevakRegistrationForm({
                 disabled={!form.addresses.current.country}
                 masterCategory="STATE"
                 masterOptions={masters.STATE || []}
-                allowMasterCreate={!isPublicMode}
+                publicToken={publicToken}
                 onMasterAdded={(item) => appendMaster("STATE", item)}
                 onChange={handleApiStateSelect}
               />
@@ -3015,7 +3620,7 @@ export function SevakRegistrationForm({
                 disabled={!form.addresses.current.state}
                 masterCategory="CITY_VILLAGE"
                 masterOptions={masters.CITY_VILLAGE || []}
-                allowMasterCreate={!isPublicMode}
+                publicToken={publicToken}
                 onMasterAdded={(item) => appendMaster("CITY_VILLAGE", item)}
                 onChange={handleApiCitySelect}
               />
@@ -3036,7 +3641,7 @@ export function SevakRegistrationForm({
                 disabled={!form.addresses.current.cityVillage}
                 masterCategory="CITY_AREA"
                 masterOptions={masters.CITY_AREA || []}
-                allowMasterCreate={!isPublicMode}
+                publicToken={publicToken}
                 onMasterAdded={(item) => appendMaster("CITY_AREA", item)}
                 onChange={handleApiAreaSelect}
               />
@@ -3119,7 +3724,7 @@ export function SevakRegistrationForm({
             {/* Current Kshetra Group (Editable Sant Nirdeshak, Nirdeshak, Mandir) */}
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4 pt-2 border-t border-slate-100">
               <SmartDropdown
-                allowCreate={!isPublicMode}
+                publicToken={publicToken}
                 label="Current Kshetra"
                 category="KSHETRA"
                 options={masters.KSHETRA || []}
@@ -3134,7 +3739,7 @@ export function SevakRegistrationForm({
                 value={form.addresses.current.santNirdeshak}
                 masterCategory="SANT_NIRDESHAK"
                 masterOptions={masters.SANT_NIRDESHAK || []}
-                allowMasterCreate={!isPublicMode}
+                publicToken={publicToken}
                 onMasterAdded={(item) => appendMaster("SANT_NIRDESHAK", item)}
                 onChange={(val) =>
                   setForm({
@@ -3145,6 +3750,9 @@ export function SevakRegistrationForm({
                         ...form.addresses.current,
                         santNirdeshak: val,
                       },
+                      ...(form.addresses.isTalimSameAsCurrent
+                        ? { talimSantNirdeshak: val }
+                        : {}),
                     },
                   })
                 }
@@ -3156,7 +3764,7 @@ export function SevakRegistrationForm({
                 value={form.addresses.current.nirdeshak}
                 masterCategory="NIRDESHAK"
                 masterOptions={masters.NIRDESHAK || []}
-                allowMasterCreate={!isPublicMode}
+                publicToken={publicToken}
                 onMasterAdded={(item) => appendMaster("NIRDESHAK", item)}
                 onChange={(val) =>
                   setForm({
@@ -3167,6 +3775,9 @@ export function SevakRegistrationForm({
                         ...form.addresses.current,
                         nirdeshak: val,
                       },
+                      ...(form.addresses.isTalimSameAsCurrent
+                        ? { talimNirdeshak: val }
+                        : {}),
                     },
                   })
                 }
@@ -3178,7 +3789,7 @@ export function SevakRegistrationForm({
                 value={form.addresses.current.mandir}
                 masterCategory="MANDIR"
                 masterOptions={masters.MANDIR || []}
-                allowMasterCreate={!isPublicMode}
+                publicToken={publicToken}
                 onMasterAdded={(item) => appendMaster("MANDIR", item)}
                 onChange={(val) =>
                   setForm({
@@ -3189,6 +3800,9 @@ export function SevakRegistrationForm({
                         ...form.addresses.current,
                         mandir: val,
                       },
+                      ...(form.addresses.isTalimSameAsCurrent
+                        ? { talimMandir: val }
+                        : {}),
                     },
                   })
                 }
@@ -3218,15 +3832,35 @@ export function SevakRegistrationForm({
                 <input
                   type="checkbox"
                   checked={form.addresses.isTalimSameAsCurrent}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    if (checked && form.addresses.current.kshetra) {
+                      clearError("addresses.talimKshetra");
+                    }
                     setForm({
                       ...form,
                       addresses: {
                         ...form.addresses,
-                        isTalimSameAsCurrent: e.target.checked,
+                        isTalimSameAsCurrent: checked,
+                        ...(checked
+                          ? {
+                              talimKshetra:
+                                form.addresses.current.kshetra ||
+                                form.addresses.talimKshetra,
+                              talimSantNirdeshak:
+                                form.addresses.current.santNirdeshak ||
+                                form.addresses.talimSantNirdeshak,
+                              talimNirdeshak:
+                                form.addresses.current.nirdeshak ||
+                                form.addresses.talimNirdeshak,
+                              talimMandir:
+                                form.addresses.current.mandir ||
+                                form.addresses.talimMandir,
+                            }
+                          : {}),
                       },
-                    })
-                  }
+                    });
+                  }}
                   className="rounded border-slate-300 text-blue-600 cursor-pointer"
                 />
                 Is TALIM ADDRESS same as CURRENT ADDRESS
@@ -3236,7 +3870,7 @@ export function SevakRegistrationForm({
             {/* Talim Kshetra & Submitted From Kshetra */}
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4 pt-2 border-t border-slate-100">
               <SmartDropdown
-                allowCreate={!isPublicMode}
+                publicToken={publicToken}
                 label="Talim Kshetra"
                 category="KSHETRA"
                 options={masters.KSHETRA || []}
@@ -3257,7 +3891,7 @@ export function SevakRegistrationForm({
                 value={form.addresses.talimSantNirdeshak}
                 masterCategory="SANT_NIRDESHAK"
                 masterOptions={masters.SANT_NIRDESHAK || []}
-                allowMasterCreate={!isPublicMode}
+                publicToken={publicToken}
                 onMasterAdded={(item) => appendMaster("SANT_NIRDESHAK", item)}
                 onChange={(val) =>
                   setForm({
@@ -3273,7 +3907,7 @@ export function SevakRegistrationForm({
                 value={form.addresses.talimNirdeshak}
                 masterCategory="NIRDESHAK"
                 masterOptions={masters.NIRDESHAK || []}
-                allowMasterCreate={!isPublicMode}
+                publicToken={publicToken}
                 onMasterAdded={(item) => appendMaster("NIRDESHAK", item)}
                 onChange={(val) =>
                   setForm({
@@ -3289,7 +3923,7 @@ export function SevakRegistrationForm({
                 value={form.addresses.talimMandir}
                 masterCategory="MANDIR"
                 masterOptions={masters.MANDIR || []}
-                allowMasterCreate={!isPublicMode}
+                publicToken={publicToken}
                 onMasterAdded={(item) => appendMaster("MANDIR", item)}
                 onChange={(val) =>
                   setForm({
@@ -3300,7 +3934,7 @@ export function SevakRegistrationForm({
               />
 
               <SmartDropdown
-                allowCreate={!isPublicMode}
+                publicToken={publicToken}
                 label="Form Submitted from (Kshetra)"
                 category="KSHETRA"
                 options={masters.KSHETRA || []}
@@ -3321,7 +3955,7 @@ export function SevakRegistrationForm({
                 value={form.addresses.submittedSantNirdeshak}
                 masterCategory="SANT_NIRDESHAK"
                 masterOptions={masters.SANT_NIRDESHAK || []}
-                allowMasterCreate={!isPublicMode}
+                publicToken={publicToken}
                 onMasterAdded={(item) => appendMaster("SANT_NIRDESHAK", item)}
                 onChange={(val) =>
                   setForm({
@@ -3337,7 +3971,7 @@ export function SevakRegistrationForm({
                 value={form.addresses.submittedNirdeshak}
                 masterCategory="NIRDESHAK"
                 masterOptions={masters.NIRDESHAK || []}
-                allowMasterCreate={!isPublicMode}
+                publicToken={publicToken}
                 onMasterAdded={(item) => appendMaster("NIRDESHAK", item)}
                 onChange={(val) =>
                   setForm({
@@ -3353,7 +3987,7 @@ export function SevakRegistrationForm({
                 value={form.addresses.submittedMandir}
                 masterCategory="MANDIR"
                 masterOptions={masters.MANDIR || []}
-                allowMasterCreate={!isPublicMode}
+                publicToken={publicToken}
                 onMasterAdded={(item) => appendMaster("MANDIR", item)}
                 onChange={(val) =>
                   setForm({
@@ -3671,10 +4305,10 @@ export function SevakRegistrationForm({
                           folder="ytk/bapa_interactions"
                           value={inter.fileUrl}
                           onChange={(fileOrUrl) => {
-                            const next = [
-                              ...form.inspiredBy.bapa.interactions,
-                            ];
-                            next[idx].fileUrl = fileOrUrl;
+                            const next = form.inspiredBy.bapa.interactions.map(
+                              (item: any, i: number) =>
+                                i === idx ? { ...item, fileUrl: fileOrUrl } : item
+                            );
                             setForm({
                               ...form,
                               inspiredBy: {
@@ -3696,10 +4330,10 @@ export function SevakRegistrationForm({
                               rows={2}
                               value={inter.note}
                               onChange={(e) => {
-                                const next = [
-                                  ...form.inspiredBy.bapa.interactions,
-                                ];
-                                next[idx].note = e.target.value;
+                                const next = form.inspiredBy.bapa.interactions.map(
+                                  (item: any, i: number) =>
+                                    i === idx ? { ...item, note: e.target.value } : item
+                                );
                                 setForm({
                                   ...form,
                                   inspiredBy: {
@@ -3721,30 +4355,7 @@ export function SevakRegistrationForm({
                 </div>
               )}
 
-              {/* 4. Yuva Sabha */}
-              {form.inspiredBy.yuvaSabha.selected && (
-                <div className="max-w-lg">
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Yuva Sabha Note (Optional)
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={form.inspiredBy.yuvaSabha.note}
-                    onChange={(e) =>
-                      setForm({
-                        ...form,
-                        inspiredBy: {
-                          ...form.inspiredBy,
-                          yuvaSabha: { selected: true, note: e.target.value },
-                        },
-                      })
-                    }
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                  />
-                </div>
-              )}
-
-              {/* 5. Other */}
+              {/* 4. Other */}
               {form.inspiredBy.other.selected && (
                 <div className="max-w-lg">
                   <label className="block text-xs font-medium text-slate-700 mb-1">
@@ -3850,7 +4461,7 @@ export function SevakRegistrationForm({
                       loading={degreesLoading}
                       masterCategory="DEGREE"
                       masterOptions={masters.DEGREE || []}
-                      allowMasterCreate={!isPublicMode}
+                      publicToken={publicToken}
                       onMasterAdded={(item) => appendMaster("DEGREE", item)}
                       onChange={(val) => handleDegreeSelect(idx, val)}
                     />
@@ -3873,7 +4484,7 @@ export function SevakRegistrationForm({
                             String(edu.degree || "").toLowerCase()
                         )?._id || null
                       }
-                      allowMasterCreate={!isPublicMode}
+                      publicToken={publicToken}
                       onMasterAdded={(item) => appendMaster("SPECIALIZATION", item)}
                       onChange={(val) => {
                         const next = form.educations.map((item: any, i: number) =>
@@ -3908,8 +4519,9 @@ export function SevakRegistrationForm({
                       type="text"
                       value={edu.remark}
                       onChange={(e) => {
-                        const next = [...form.educations];
-                        next[idx].remark = e.target.value;
+                        const next = form.educations.map((item: any, i: number) =>
+                          i === idx ? { ...item, remark: e.target.value } : item
+                        );
                         setForm({ ...form, educations: next });
                       }}
                       className="w-full h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm"
@@ -3995,8 +4607,10 @@ export function SevakRegistrationForm({
                         type="text"
                         value={emp.companyName}
                         onChange={(e) => {
-                          const next = [...form.employments];
-                          next[idx].companyName = e.target.value;
+                          clearError(`employments.${idx}`);
+                          const next = form.employments.map((item: any, i: number) =>
+                            i === idx ? { ...item, companyName: e.target.value } : item
+                          );
                           setForm({ ...form, employments: next });
                         }}
                         className="w-full h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm"
@@ -4009,11 +4623,13 @@ export function SevakRegistrationForm({
                       value={emp.jobRole}
                       masterCategory="JOB_ROLE"
                       masterOptions={masters.JOB_ROLE || []}
-                      allowMasterCreate={!isPublicMode}
+                      publicToken={publicToken}
                       onMasterAdded={(item) => appendMaster("JOB_ROLE", item)}
                       onChange={(val) => {
-                        const next = [...form.employments];
-                        next[idx].jobRole = val;
+                        clearError(`employments.${idx}`);
+                        const next = form.employments.map((item: any, i: number) =>
+                          i === idx ? { ...item, jobRole: val } : item
+                        );
                         setForm({ ...form, employments: next });
                       }}
                     />
@@ -4024,7 +4640,7 @@ export function SevakRegistrationForm({
                       value={resolveMasterDisplay("EMPLOYMENT_SPECIALIZATION", emp.specialization)}
                       masterCategory="EMPLOYMENT_SPECIALIZATION"
                       masterOptions={masters.EMPLOYMENT_SPECIALIZATION || []}
-                      allowMasterCreate={!isPublicMode}
+                      publicToken={publicToken}
                       onMasterAdded={(item) =>
                         appendMaster("EMPLOYMENT_SPECIALIZATION", item)
                       }
@@ -4041,7 +4657,7 @@ export function SevakRegistrationForm({
                       value={emp.industryType || ""}
                       masterCategory="INDUSTRY_TYPE"
                       masterOptions={masters.INDUSTRY_TYPE || []}
-                      allowMasterCreate={!isPublicMode}
+                      publicToken={publicToken}
                       onMasterAdded={(item) => appendMaster("INDUSTRY_TYPE", item)}
                       onChange={(val) => {
                         const next = [...form.employments];
@@ -4207,7 +4823,7 @@ export function SevakRegistrationForm({
                   value={fam.satsangStatus}
                   masterCategory="SATSANG_STATUS"
                   masterOptions={masters.SATSANG_STATUS || []}
-                  allowMasterCreate={!isPublicMode}
+                  publicToken={publicToken}
                   onMasterAdded={(item) => appendMaster("SATSANG_STATUS", item)}
                   onChange={(val) => {
                     const next = form.familyMembers.map((item: any, i: number) =>
@@ -4224,16 +4840,18 @@ export function SevakRegistrationForm({
                   value={fam.relationship}
                   masterCategory="RELATIONSHIP"
                   masterOptions={masters.RELATIONSHIP || []}
-                  allowMasterCreate={!isPublicMode}
+                  publicToken={publicToken}
                   onMasterAdded={(item) => appendMaster("RELATIONSHIP", item)}
                   onChange={(val) => {
-                    const next = [...form.familyMembers];
-                    next[idx].relationship = val;
+                    clearError(`familyMembers.${idx}`);
+                    const next = form.familyMembers.map((item: any, i: number) =>
+                      i === idx ? { ...item, relationship: val } : item
+                    );
                     setForm({ ...form, familyMembers: next });
                   }}
                 />
 
-                <div className="space-y-1.5 min-w-0">
+                <div className="space-y-1.5 min-w-0 md:col-span-2">
                   <label className="block text-xs font-medium text-slate-700">
                     Full Name
                   </label>
@@ -4241,16 +4859,20 @@ export function SevakRegistrationForm({
                     type="text"
                     value={fam.name}
                     onChange={(e) => {
-                      const next = [...form.familyMembers];
-                      next[idx].name = sanitizeName(e.target.value);
+                      clearError(`familyMembers.${idx}`);
+                      const next = form.familyMembers.map((item: any, i: number) =>
+                        i === idx
+                          ? { ...item, name: sanitizeName(e.target.value) }
+                          : item
+                      );
                       setForm({ ...form, familyMembers: next });
                     }}
                     className="w-full h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm"
                   />
                 </div>
 
-                {/* Constrained wrapper prevents Mobile Number input from overflowing grid */}
-                <div className="min-w-0">
+                {/* Move Mobile Number onto next row cleanly to prevent grid overflow */}
+                <div className="min-w-0 md:col-span-2">
                   <PhoneInput
                     label="Mobile Number"
                     countryCode={fam.countryCode}
@@ -4274,12 +4896,13 @@ export function SevakRegistrationForm({
                   />
                 </div>
 
-                <div data-field={`familyMembers.${idx}.email`} className="space-y-1.5 min-w-0">
+                <div data-field={`familyMembers.${idx}.email`} className="space-y-1.5 min-w-0 md:col-span-2">
                   <label className="block text-xs font-medium text-slate-700">
                     Email
                   </label>
                   <input
                     type="email"
+                    placeholder="name@gmail.com"
                     value={fam.email}
                     onChange={(e) => {
                       clearError(`familyMembers.${idx}.email`);
@@ -4287,6 +4910,15 @@ export function SevakRegistrationForm({
                         i === idx ? { ...item, email: e.target.value } : item
                       );
                       setForm({ ...form, familyMembers: next });
+                    }}
+                    onBlur={() => {
+                      const errMsg = fam.email ? validateEmailAddress(fam.email) : "";
+                      if (errMsg) {
+                        setErrors((prev) => ({
+                          ...prev,
+                          [`familyMembers.${idx}.email`]: errMsg,
+                        }));
+                      }
                     }}
                     className={inputClass(`familyMembers.${idx}.email`, "bg-white")}
                   />
@@ -4316,7 +4948,7 @@ export function SevakRegistrationForm({
                   value={fam.occupation}
                   masterCategory="OCCUPATION"
                   masterOptions={masters.OCCUPATION || []}
-                  allowMasterCreate={!isPublicMode}
+                  publicToken={publicToken}
                   onMasterAdded={(item) => appendMaster("OCCUPATION", item)}
                   onChange={(val) => {
                     const next = form.familyMembers.map((item: any, i: number) =>
@@ -4335,7 +4967,7 @@ export function SevakRegistrationForm({
                       value={fam.industryType}
                       masterCategory="INDUSTRY_TYPE"
                       masterOptions={masters.INDUSTRY_TYPE || []}
-                      allowMasterCreate={!isPublicMode}
+                      publicToken={publicToken}
                       onMasterAdded={(item) => appendMaster("INDUSTRY_TYPE", item)}
                       onChange={(val) => {
                         const next = [...form.familyMembers];
@@ -4369,7 +5001,7 @@ export function SevakRegistrationForm({
                     value={fam.businessType}
                     masterCategory="BUSINESS_TYPE"
                     masterOptions={masters.BUSINESS_TYPE || []}
-                    allowMasterCreate={!isPublicMode}
+                    publicToken={publicToken}
                     onMasterAdded={(item) => appendMaster("BUSINESS_TYPE", item)}
                     onChange={(val) => {
                       const next = [...form.familyMembers];
@@ -4409,7 +5041,7 @@ export function SevakRegistrationForm({
               <h2 className="text-sm font-bold text-slate-900 border-b border-slate-100 pb-2">
                 Mobile Number {i + 1} {i === 0 && "(Primary)"}
               </h2>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
                 <div className="min-w-0">
                   <PhoneInput
                     label="Mobile Number"
@@ -4440,12 +5072,13 @@ export function SevakRegistrationForm({
                     }}
                   />
                 </div>
-                <div data-field={`contact.${slot}.email`} className="space-y-1.5">
+                <div data-field={`contact.${slot}.email`} className="space-y-1.5 min-w-0">
                   <label className="block text-xs font-medium text-slate-700">
                     Email ID
                   </label>
                   <input
                     type="email"
+                    placeholder="name@gmail.com"
                     value={form.contact[slot].email}
                     onChange={(e) => {
                       clearError(`contact.${slot}.email`);
@@ -4460,6 +5093,17 @@ export function SevakRegistrationForm({
                         },
                       });
                     }}
+                    onBlur={() => {
+                      const errMsg = form.contact[slot].email
+                        ? validateEmailAddress(form.contact[slot].email)
+                        : "";
+                      if (errMsg) {
+                        setErrors((prev) => ({
+                          ...prev,
+                          [`contact.${slot}.email`]: errMsg,
+                        }));
+                      }
+                    }}
                     className={inputClass(`contact.${slot}.email`)}
                   />
                   {errors[`contact.${slot}.email`] && (
@@ -4468,26 +5112,40 @@ export function SevakRegistrationForm({
                     </p>
                   )}
                 </div>
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-medium text-slate-700">
-                    WhatsApp Number
-                  </label>
-                  <input
-                    type="text"
-                    value={form.contact[slot].whatsapp}
-                    onChange={(e) =>
+                <div className="min-w-0">
+                  <PhoneInput
+                    label="WhatsApp Number"
+                    countryCode={
+                      form.contact[slot].whatsappCountryCode ||
+                      form.contact[slot].countryCode ||
+                      "+91"
+                    }
+                    mobileNo={form.contact[slot].whatsapp}
+                    dataField={`contact.${slot}.whatsapp`}
+                    error={errors[`contact.${slot}.whatsapp`]}
+                    onCountryChange={(c) => {
+                      clearError(`contact.${slot}.whatsapp`);
                       setForm({
                         ...form,
                         contact: {
                           ...form.contact,
                           [slot]: {
                             ...form.contact[slot],
-                            whatsapp: e.target.value.replace(/\D/g, ""),
+                            whatsappCountryCode: c,
                           },
                         },
-                      })
-                    }
-                    className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
+                      });
+                    }}
+                    onNumberChange={(n) => {
+                      clearError(`contact.${slot}.whatsapp`);
+                      setForm({
+                        ...form,
+                        contact: {
+                          ...form.contact,
+                          [slot]: { ...form.contact[slot], whatsapp: n },
+                        },
+                      });
+                    }}
                   />
                 </div>
               </div>
@@ -4520,25 +5178,31 @@ export function SevakRegistrationForm({
                   className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
                 />
               </div>
-              <div className="space-y-1.5">
+              <div data-field="satsang.satsangiSince" className="space-y-1.5">
                 <label className="block text-xs font-medium text-slate-700">
                   Satsangi Since (Year)
                 </label>
-                <input
-                  type="number"
-                  placeholder="2015"
-                  value={form.satsang.satsangiSince}
-                  onChange={(e) =>
+                <TypeableSelect
+                  placeholder="Select Year"
+                  value={String(form.satsang.satsangiSince || "")}
+                  error={errors["satsang.satsangiSince"]}
+                  options={EXP_YEARS.map((yr) => ({ value: yr, label: yr }))}
+                  onChange={(val) => {
+                    clearError("satsang.satsangiSince");
                     setForm({
                       ...form,
                       satsang: {
                         ...form.satsang,
-                        satsangiSince: e.target.value,
+                        satsangiSince: val,
                       },
-                    })
-                  }
-                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
+                    });
+                  }}
                 />
+                {errors["satsang.satsangiSince"] && (
+                  <p className="text-[11px] font-medium text-rose-600">
+                    {errors["satsang.satsangiSince"]}
+                  </p>
+                )}
               </div>
             </div>
 
@@ -4649,14 +5313,16 @@ export function SevakRegistrationForm({
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <SmartDropdown
-                allowCreate={!isPublicMode}
+                publicToken={publicToken}
                         label="Chhatralaya Name"
                         category="CHHATRALAYA"
                         options={masters.CHHATRALAYA || []}
                         value={ch.name}
                         onChange={(val) => {
-                          const next = [...form.satsang.chhatralayas];
-                          next[idx].name = val;
+                          clearError(`satsang.chhatralayas.${idx}`);
+                          const next = form.satsang.chhatralayas.map((item: any, i: number) =>
+                            i === idx ? { ...item, name: val } : item
+                          );
                           setForm({
                             ...form,
                             satsang: { ...form.satsang, chhatralayas: next },
@@ -4831,14 +5497,16 @@ export function SevakRegistrationForm({
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <SmartDropdown
-                allowCreate={!isPublicMode}
+                publicToken={publicToken}
                         label="Vidyamandir Name"
                         category="VIDYAMANDIR"
                         options={masters.VIDYAMANDIR || []}
                         value={vm.name}
                         onChange={(val) => {
-                          const next = [...form.satsang.vidyamandirs];
-                          next[idx].name = val;
+                          clearError(`satsang.vidyamandirs.${idx}`);
+                          const next = form.satsang.vidyamandirs.map((item: any, i: number) =>
+                            i === idx ? { ...item, name: val } : item
+                          );
                           setForm({
                             ...form,
                             satsang: { ...form.satsang, vidyamandirs: next },
@@ -4956,7 +5624,7 @@ export function SevakRegistrationForm({
                   )}
                   <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
                   <SmartDropdown
-                allowCreate={!isPublicMode}
+                publicToken={publicToken}
                     label="Activity"
                     category="KARYAKAR_ACTIVITY"
                     options={masters.KARYAKAR_ACTIVITY || []}
@@ -4976,7 +5644,7 @@ export function SevakRegistrationForm({
                     }
                   />
                   <SmartDropdown
-                allowCreate={!isPublicMode}
+                publicToken={publicToken}
                     label="Designation"
                     category="DESIGNATION"
                     options={masters.DESIGNATION || []}
@@ -5114,9 +5782,10 @@ export function SevakRegistrationForm({
                       value={ut.utsavName}
                       masterCategory="UTSAV"
                       masterOptions={masters.UTSAV || []}
-                      allowMasterCreate={!isPublicMode}
+                      publicToken={publicToken}
                       onMasterAdded={(item) => appendMaster("UTSAV", item)}
                       onChange={(val) => {
+                        clearError(`satsang.utsavSeva.${idx}`);
                         const next = form.satsang.utsavSeva.map((item: any, i: number) =>
                           i === idx ? { ...item, utsavName: val } : item
                         );
@@ -5133,9 +5802,10 @@ export function SevakRegistrationForm({
                       value={ut.department}
                       masterCategory="SEVA_DEPARTMENT"
                       masterOptions={masters.SEVA_DEPARTMENT || []}
-                      allowMasterCreate={!isPublicMode}
+                      publicToken={publicToken}
                       onMasterAdded={(item) => appendMaster("SEVA_DEPARTMENT", item)}
                       onChange={(val) => {
+                        clearError(`satsang.utsavSeva.${idx}`);
                         const next = form.satsang.utsavSeva.map((item: any, i: number) =>
                           i === idx ? { ...item, department: val } : item
                         );
@@ -5182,23 +5852,37 @@ export function SevakRegistrationForm({
                       </div>
                     </div>
                     {ut.roleType === "Skilled" && (
-                      <div className="md:col-span-3">
-                        <GujaratiInput
-                          label="Skill Details (Required) *"
-                          dataField={`satsang.utsavSeva.${idx}.skillDetails`}
-                          error={errors[`satsang.utsavSeva.${idx}.skillDetails`]}
+                      <div
+                        data-field={`satsang.utsavSeva.${idx}.skillDetails`}
+                        className="md:col-span-3 space-y-1.5"
+                      >
+                        <label className="block text-xs font-medium text-slate-700">
+                          Skill Details <span className="text-rose-500">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="Enter skill details..."
                           value={ut.skillDetails}
-                          onChange={(val) => {
+                          onChange={(e) => {
                             clearError(`satsang.utsavSeva.${idx}.skillDetails`);
                             const next = form.satsang.utsavSeva.map((item: any, i: number) =>
-                              i === idx ? { ...item, skillDetails: val } : item
+                              i === idx ? { ...item, skillDetails: e.target.value } : item
                             );
                             setForm({
                               ...form,
                               satsang: { ...form.satsang, utsavSeva: next },
                             });
                           }}
+                          className={inputClass(
+                            `satsang.utsavSeva.${idx}.skillDetails`,
+                            "bg-white"
+                          )}
                         />
+                        {errors[`satsang.utsavSeva.${idx}.skillDetails`] && (
+                          <p className="text-[11px] font-medium text-rose-600">
+                            {errors[`satsang.utsavSeva.${idx}.skillDetails`]}
+                          </p>
+                        )}
                       </div>
                     )}
                   </div>
@@ -5284,9 +5968,10 @@ export function SevakRegistrationForm({
                       value={tal.talent}
                       masterCategory="TALENT"
                       masterOptions={masters.TALENT || []}
-                      allowMasterCreate={!isPublicMode}
+                      publicToken={publicToken}
                       onMasterAdded={(item) => appendMaster("TALENT", item)}
                       onChange={(val) => {
+                        clearError(`other.talents.${idx}`);
                         const next = form.other.talents.map((item: any, i: number) =>
                           i === idx ? { ...item, talent: val } : item
                         );
@@ -5336,19 +6021,63 @@ export function SevakRegistrationForm({
                     </div>
                     <div className="space-y-1.5">
                       <label className="block text-xs font-medium text-slate-700">
-                        Years / Months of Experience
+                        Experience (Years / Months)
                       </label>
-                      <input
-                        placeholder="Years / Months of Experience"
-                        value={tal.experience}
-                        onChange={(e) => {
-                          const next = form.other.talents.map((item: any, i: number) =>
-                            i === idx ? { ...item, experience: e.target.value } : item
-                          );
-                          setForm({ ...form, other: { ...form.other, talents: next } });
-                        }}
-                        className="w-full h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm"
-                      />
+                      {(() => {
+                        const { years, months } = parseTalentExperience(tal.experience);
+                        return (
+                          <div className="grid grid-cols-2 gap-2">
+                            <select
+                              value={years}
+                              onChange={(e) => {
+                                const nextExp = formatTalentExperience(
+                                  e.target.value,
+                                  months
+                                );
+                                const next = form.other.talents.map((item: any, i: number) =>
+                                  i === idx ? { ...item, experience: nextExp } : item
+                                );
+                                setForm({
+                                  ...form,
+                                  other: { ...form.other, talents: next },
+                                });
+                              }}
+                              className="w-full h-10 rounded-lg border border-slate-300 bg-white px-2 text-xs cursor-pointer"
+                            >
+                              <option value="">Years</option>
+                              {TALENT_YEAR_OPTIONS.map((yr) => (
+                                <option key={yr} value={yr}>
+                                  {yr} {yr === "1" ? "Yr" : "Yrs"}
+                                </option>
+                              ))}
+                            </select>
+                            <select
+                              value={months}
+                              onChange={(e) => {
+                                const nextExp = formatTalentExperience(
+                                  years,
+                                  e.target.value
+                                );
+                                const next = form.other.talents.map((item: any, i: number) =>
+                                  i === idx ? { ...item, experience: nextExp } : item
+                                );
+                                setForm({
+                                  ...form,
+                                  other: { ...form.other, talents: next },
+                                });
+                              }}
+                              className="w-full h-10 rounded-lg border border-slate-300 bg-white px-2 text-xs cursor-pointer"
+                            >
+                              <option value="">Months</option>
+                              {TALENT_MONTH_OPTIONS.map((mo) => (
+                                <option key={mo} value={mo}>
+                                  {mo} {mo === "1" ? "Mo" : "Mos"}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
                 </div>
@@ -5423,12 +6152,13 @@ export function SevakRegistrationForm({
                     )}
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                       <SmartDropdown
-                allowCreate={!isPublicMode}
+                publicToken={publicToken}
                         label="Achievement Category"
                         category="ACHIEVEMENT"
                         options={masters.ACHIEVEMENT || []}
                         value={ach.category}
                         onChange={(val) => {
+                          clearError(`other.achievements.${idx}`);
                           const next = form.other.achievements.map((item: any, i: number) =>
                             i === idx ? { ...item, category: val } : item
                           );
@@ -5447,6 +6177,7 @@ export function SevakRegistrationForm({
                           type="text"
                           value={ach.otherAchievement}
                           onChange={(e) => {
+                            clearError(`other.achievements.${idx}`);
                             const next = form.other.achievements.map((item: any, i: number) =>
                               i === idx ? { ...item, otherAchievement: e.target.value } : item
                             );
@@ -5491,7 +6222,7 @@ export function SevakRegistrationForm({
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
               <SmartDropdown
-                allowCreate={!isPublicMode}
+                publicToken={publicToken}
                 label="Preferred Language for Communication"
                 category="PREFERRED_LANGUAGE"
                 options={masters.PREFERRED_LANGUAGE || []}
@@ -5577,23 +6308,62 @@ export function SevakRegistrationForm({
                   )}
 
                   <div className="max-w-md">
-                    <SmartDropdown
-                allowCreate={!isPublicMode}
-                      label="Language Name"
-                      category="LANGUAGE"
-                      options={masters.LANGUAGE || []}
-                      value={langItem.language}
-                      onChange={(val) => {
-                        const next = form.other.languageProficiency.map((item: any, i: number) =>
-                          i === idx ? { ...item, language: val } : item
-                        );
-                        setForm({
-                          ...form,
-                          other: { ...form.other, languageProficiency: next },
-                        });
-                      }}
-                      onOptionAdded={(item) => appendMaster("LANGUAGE", item)}
-                    />
+                    {(() => {
+                      const usedKeys = new Set<string>();
+                      form.other.languageProficiency.forEach((otherRow: any, otherIdx: number) => {
+                        if (otherIdx === idx) return;
+                        const raw = String(otherRow?.language || "").trim();
+                        if (!raw) return;
+                        usedKeys.add(raw.toLowerCase());
+                        const labelName = resolveMasterDisplay("LANGUAGE", raw)
+                          .trim()
+                          .toLowerCase();
+                        if (labelName) usedKeys.add(labelName);
+                      });
+
+                      const availableLangOptions = (masters.LANGUAGE || []).filter(
+                        (opt: any) => {
+                          const optId = String(opt?._id || "").trim().toLowerCase();
+                          const optName = String(opt?.name || "").trim().toLowerCase();
+                          if (optId === String(langItem.language || "").trim().toLowerCase()) {
+                            return true;
+                          }
+                          return !usedKeys.has(optId) && !usedKeys.has(optName);
+                        }
+                      );
+
+                      return (
+                        <SmartDropdown
+                          publicToken={publicToken}
+                          label="Language Name"
+                          category="LANGUAGE"
+                          options={availableLangOptions}
+                          value={langItem.language}
+                          onChange={(val) => {
+                            if (val) {
+                              const pickedKey = val.trim().toLowerCase();
+                              const pickedName = resolveMasterDisplay("LANGUAGE", val)
+                                .trim()
+                                .toLowerCase();
+                              if (usedKeys.has(pickedKey) || usedKeys.has(pickedName)) {
+                                toast.error("This language is already added in another row.");
+                                return;
+                              }
+                            }
+                            clearError(`other.languageProficiency.${idx}`);
+                            const next = form.other.languageProficiency.map(
+                              (item: any, i: number) =>
+                                i === idx ? { ...item, language: val } : item
+                            );
+                            setForm({
+                              ...form,
+                              other: { ...form.other, languageProficiency: next },
+                            });
+                          }}
+                          onOptionAdded={(item) => appendMaster("LANGUAGE", item)}
+                        />
+                      );
+                    })()}
                   </div>
 
                   {/* 4x4 Radio Matrix */}
@@ -5694,6 +6464,27 @@ export function SevakRegistrationForm({
         </div>
       )}
 
+      {/* Inline Submission / Validation Error Banner */}
+      {submitError && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-800 flex items-start justify-between gap-3">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            <div className="space-y-0.5 min-w-0">
+              <p className="font-semibold">Unable to submit registration</p>
+              <p className="text-[11px] leading-relaxed break-words">{submitError}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSubmitError("")}
+            className="p-1 rounded-lg text-rose-500 hover:bg-rose-100 cursor-pointer shrink-0"
+            title="Dismiss message"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Wizard Footer Controls */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2">
         <button
@@ -5707,6 +6498,26 @@ export function SevakRegistrationForm({
         </button>
 
         <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+          {!isEditMode && (
+            <button
+              type="button"
+              disabled={savingDraft || submitting}
+              onClick={() => void handleSaveDraft()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-2.5 text-xs font-semibold text-blue-700 hover:bg-blue-100/70 disabled:opacity-50 transition cursor-pointer"
+            >
+              {savingDraft ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <BookmarkPlus className="w-3.5 h-3.5" />
+              )}
+              {savingDraft
+                ? "Saving Draft..."
+                : activeDraftId || publicDraft
+                ? "Update Draft"
+                : "Save as Draft"}
+            </button>
+          )}
+
           {step < STEPS.length - 1 && (
             <button
               type="button"
@@ -5749,6 +6560,112 @@ export function SevakRegistrationForm({
           )}
         </div>
       </div>
+
+      {/* Saved Registration Drafts Dialog (Internal Create Mode) */}
+      <Dialog open={draftModalOpen} onOpenChange={setDraftModalOpen}>
+        <DialogContent className="sm:max-w-lg rounded-2xl p-6">
+          <DialogHeader>
+            <DialogTitle className="text-base font-semibold text-slate-900">
+              Saved Registration Drafts
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              Resume an incomplete registration or remove old drafts.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="max-h-80 overflow-y-auto space-y-2.5 py-1">
+            {drafts.length === 0 ? (
+              <p className="text-xs text-slate-500 py-6 text-center">
+                No saved drafts yet.
+              </p>
+            ) : (
+              drafts.map((d) => {
+                const isConfirming = confirmDeleteDraftId === d._id;
+                return (
+                  <div
+                    key={d._id}
+                    className={`rounded-xl border p-3.5 flex flex-wrap items-center justify-between gap-3 ${
+                      activeDraftId === d._id
+                        ? "border-blue-300 bg-blue-50/50"
+                        : "border-slate-200 bg-slate-50/50"
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <p className="text-xs font-semibold text-slate-900 truncate">
+                          {d.label || "Untitled Draft"}
+                        </p>
+                        {d.talimBatch && (
+                          <span className="rounded-md bg-slate-200/70 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
+                            {d.talimBatch}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        Step {Math.min(STEPS.length, Number(d.step || 0) + 1)} of {STEPS.length}
+                        {d.updatedAt
+                          ? ` · Updated ${new Date(d.updatedAt).toLocaleString()}`
+                          : ""}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {isConfirming ? (
+                        <>
+                          <button
+                            type="button"
+                            disabled={deletingDraftId === d._id}
+                            onClick={() => void handleDeleteDraft(d._id)}
+                            className="rounded-lg bg-rose-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-rose-700 cursor-pointer disabled:opacity-50"
+                          >
+                            {deletingDraftId === d._id ? "Deleting..." : "Confirm"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteDraftId(null)}
+                            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-slate-600 hover:bg-slate-100 cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleResumeDraft(d)}
+                            className="rounded-lg bg-blue-600 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-blue-700 cursor-pointer"
+                          >
+                            Resume
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteDraftId(d._id)}
+                            title="Delete draft"
+                            className="p-1.5 rounded-lg border border-slate-200 bg-white text-rose-500 hover:bg-rose-50 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          <DialogFooter className="bg-transparent border-0 p-0 m-0 flex-row justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setDraftModalOpen(false)}
+              className="rounded-xl text-xs cursor-pointer"
+            >
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Edit Confirmation Popup */}
       <Dialog open={showEditConfirm} onOpenChange={setShowEditConfirm}>

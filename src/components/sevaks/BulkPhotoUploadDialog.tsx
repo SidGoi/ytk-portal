@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
+import Link from "next/link";
 import { toast } from "sonner";
 import {
   AlertTriangle,
@@ -120,7 +121,7 @@ export function BulkPhotoUploadDialog({
   const [sevaksMap, setSevaksMap] = useState<Map<string, LookupSevakItem>>(
     () => new Map()
   );
-  const [uploadAuth, setUploadAuth] = useState<UploadAuthPayload | null>(null);
+  const [uploadConfigError, setUploadConfigError] = useState<string | null>(null);
   const [targetField, setTargetField] = useState<
     "both" | "latestPhotoUrl" | "sevakPhotoUrl"
   >("both");
@@ -135,6 +136,7 @@ export function BulkPhotoUploadDialog({
   const loadDirectoryIndex = useCallback(async () => {
     setLoadingIndex(true);
     setIndexError(null);
+    setUploadConfigError(null);
     try {
       const qs = batch ? `?batch=${encodeURIComponent(batch)}` : "";
       const res = await fetch(`/api/sevaks/bulk-photos${qs}`, {
@@ -143,6 +145,7 @@ export function BulkPhotoUploadDialog({
       const { data, rawText } = await safeReadJson<{
         sevaks?: LookupSevakItem[];
         uploadAuth?: UploadAuthPayload | null;
+        uploadConfigError?: string | null;
         error?: string;
       }>(res);
       if (!res.ok) {
@@ -158,7 +161,7 @@ export function BulkPhotoUploadDialog({
         if (s.ytkId) map.set(s.ytkId.trim().toUpperCase(), s);
       }
       setSevaksMap(map);
-      setUploadAuth(data?.uploadAuth || null);
+      setUploadConfigError(data?.uploadConfigError || null);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Network error";
       setIndexError(msg);
@@ -244,11 +247,14 @@ export function BulkPhotoUploadDialog({
   }> => {
     const res = await fetchFreshUploadSignature("ytk/bulk_photos");
     if (res.authPayload) {
-      setUploadAuth(res.authPayload);
+      setUploadConfigError(null);
       return res;
     }
+    if (res.errorMessage) {
+      setUploadConfigError(res.errorMessage);
+    }
     return {
-      authPayload: uploadAuth,
+      authPayload: null,
       errorMessage: res.errorMessage,
     };
   };
@@ -406,6 +412,23 @@ export function BulkPhotoUploadDialog({
           />
 
           <div className="space-y-4">
+            {uploadConfigError && (
+              <div className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/90 dark:bg-rose-950/30 p-3 text-xs text-rose-800 dark:text-rose-200 flex items-start gap-2.5">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+                <div className="space-y-1 flex-1">
+                  <p className="font-semibold">Cloud Upload Not Configured</p>
+                  <p className="text-[11px] leading-relaxed">{uploadConfigError}</p>
+                  <Link
+                    href="/settings#cloud-storage"
+                    onClick={() => setOpen(false)}
+                    className="inline-block text-[11px] font-semibold text-rose-700 dark:text-rose-300 underline hover:opacity-80"
+                  >
+                    Configure Cloudinary in Settings →
+                  </Link>
+                </div>
+              </div>
+            )}
+
             {/* Target Photo Slot + Drag & Drop Folder / Files Zone */}
             <div className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50/70 dark:bg-[#161616] p-3.5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">

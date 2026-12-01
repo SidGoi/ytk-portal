@@ -21,14 +21,6 @@ function stripEmptyStrings(val: unknown): unknown {
   return val;
 }
 
-async function getNextRollNumber(batchCode: string): Promise<number> {
-  const lastRollDoc = await Sevak.findOne({ talimBatch: batchCode })
-    .sort({ rollNumber: -1 })
-    .select("rollNumber")
-    .lean<{ rollNumber?: number } | null>();
-  return Number(lastRollDoc?.rollNumber || 0) + 1;
-}
-
 async function getNextYtkId(batchCode: string): Promise<string> {
   const prefix = `YTK${batchCode}`;
   const escapedPrefix = prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -55,16 +47,12 @@ export async function GET(
     return NextResponse.json({ valid: false, error: check.error }, { status: check.status });
   }
 
-  const [masters, nextRollNumber] = await Promise.all([
-    loadRegistrationMasters(),
-    getNextRollNumber(check.invite.talimBatch),
-  ]);
+  const masters = await loadRegistrationMasters();
 
   return NextResponse.json({
     valid: true,
     talimBatch: check.invite.talimBatch,
     label: check.invite.label || `Batch ${check.invite.talimBatch} Registration`,
-    nextRollNumber,
     masters,
   });
 }
@@ -89,6 +77,41 @@ export async function POST(
     delete body.updatedAt;
 
     const batchCode = check.invite.talimBatch;
+    const requestedRoll = Number(body.rollNumber);
+    if (!Number.isInteger(requestedRoll) || requestedRoll < 1) {
+      return NextResponse.json(
+        { error: "Roll Number must be a positive whole number." },
+        { status: 400 }
+      );
+    }
+
+    const personalPayload = (body.personal || {}) as Record<string, unknown>;
+    if (
+      !String(personalPayload.firstName || "").trim() ||
+      !String(personalPayload.middleName || "").trim() ||
+      !String(personalPayload.lastName || "").trim() ||
+      !String(personalPayload.birthDate || "").trim()
+    ) {
+      return NextResponse.json(
+        { error: "First Name, Middle Name, Last Name, and Birth Date are required." },
+        { status: 400 }
+      );
+    }
+
+    const existingRoll = await Sevak.findOne({
+      talimBatch: batchCode,
+      rollNumber: requestedRoll,
+    })
+      .select("_id")
+      .lean();
+    if (existingRoll) {
+      return NextResponse.json(
+        {
+          error: `Roll Number #${requestedRoll} is already registered in Batch ${batchCode}. Please enter a different Roll Number.`,
+        },
+        { status: 409 }
+      );
+    }
 
     // Atomically reserve a use slot if maxUses is configured
     const consumeFilter: Record<string, unknown> = {
@@ -116,10 +139,7 @@ export async function POST(
 
     let createdDoc: Record<string, unknown> | null = null;
     for (let attempt = 0; attempt < 4; attempt++) {
-      const [nextRoll, ytkId] = await Promise.all([
-        getNextRollNumber(batchCode),
-        getNextYtkId(batchCode),
-      ]);
+      const ytkId = await getNextYtkId(batchCode);
 
       const allowedStatus: "Not Arrived" | "Arrived" | "Not Complete" =
         body.status === "Arrived" || body.status === "Not Complete"
@@ -130,15 +150,15 @@ export async function POST(
         const created = await Sevak.create({
           ...body,
           talimBatch: batchCode,
-          rollNumber: nextRoll,
+          rollNumber: requestedRoll,
           ytkId,
           status: allowedStatus,
         });
         createdDoc = created.toObject() as unknown as Record<string, unknown>;
         break;
       } catch (err: unknown) {
-        const mongoErr = err as { code?: number };
-        if (mongoErr?.code === 11000 && attempt < 3) {
+        const mongoErr = err as { code?: number; keyPattern?: Record<string, unknown> };
+        if (mongoErr?.code === 11000 && mongoErr?.keyPattern?.ytkId && attempt < 3) {
           continue;
         }
         // Roll back invite usage counter if Sevak creation failed
@@ -146,6 +166,14 @@ export async function POST(
           { _id: check.invite._id },
           { $inc: { usedCount: -1 } }
         );
+        if (mongoErr?.code === 11000) {
+          return NextResponse.json(
+            {
+              error: `Roll Number #${requestedRoll} is already registered in Batch ${batchCode}. Please enter a different Roll Number.`,
+            },
+            { status: 409 }
+          );
+        }
         throw err;
       }
     }

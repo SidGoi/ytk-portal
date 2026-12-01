@@ -38,7 +38,7 @@ export function SignOutButton({ collapsed = false }: { collapsed?: boolean }) {
         new Promise((resolve) => setTimeout(resolve, 1500)),
       ]);
       if (!completed) {
-        void clearSessionDirect();
+        await clearSessionDirect();
       }
       toast.success("Signed out successfully.");
       window.location.replace("/login");

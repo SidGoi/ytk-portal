@@ -2,6 +2,7 @@ import type { NextAuthConfig } from "next-auth";
 import type { UserPermissionsMap } from "./permissions";
 
 export const authConfig: NextAuthConfig = {
+  trustHost: true,
   session: {
     strategy: "jwt",
     maxAge: 12 * 60 * 60, // 12 hours

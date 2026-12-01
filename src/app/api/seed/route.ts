@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { connection } from "next/server";
 import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/db";
@@ -12,6 +13,7 @@ import {
 } from "@/lib/batchSync";
 
 export async function GET() {
+  await connection();
   try {
     await connectDB();
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { signIn } from "next-auth/react";
 import { UserCheck, Loader2, Eye, EyeOff, AlertCircle, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,22 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (!active) return;
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("error") === "no_access") {
+        setError(
+          "Your signed-in account has no portal module permissions enabled. Sign in with an authorized account or ask your Super Admin to grant permissions."
+        );
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleLogin = async () => {
     if (loading) return;
@@ -107,7 +123,7 @@ export default function LoginPage() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 onKeyDown={handleKeyDown}
-                placeholder="admin@ytk.org"
+                placeholder="Enter Your Email Address"
                 className="h-11 px-3.5 text-sm font-normal border-slate-300 rounded-xl focus-visible:ring-blue-600 transition"
               />
             </div>

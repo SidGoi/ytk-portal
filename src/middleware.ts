@@ -20,16 +20,18 @@ const MODULE_DEFAULT_ROUTES: Record<string, string> = {
   groups: "/groups",
   masters: "/masters",
   logs: "/logs",
+  tasks: "/tasks",
+  assignTasks: "/tasks/assign",
   users: "/users",
   settings: "/settings",
 };
 
 export default auth((req) => {
   const { pathname } = req.nextUrl;
-  const isLoggedIn = !!req.auth;
   const sessionUser = req.auth?.user as
     | { role?: string; isPermanent?: boolean; permissions?: unknown }
     | undefined;
+  const isLoggedIn = Boolean(sessionUser);
 
   // Public authentication, self-registration invite portal, and geo lookup endpoints
   if (
@@ -61,7 +63,8 @@ export default auth((req) => {
           hasModulePermission(sessionUser, "sevaks", "edit") ||
           hasModulePermission(sessionUser, "rooms", "edit") ||
           hasModulePermission(sessionUser, "exams", "edit") ||
-          hasModulePermission(sessionUser, "groups", "edit");
+          hasModulePermission(sessionUser, "groups", "edit") ||
+          hasModulePermission(sessionUser, "assignTasks", "edit");
         if (!canQuickAdd) {
           return NextResponse.json({ error: "Permission denied" }, { status: 403 });
         }
@@ -75,7 +78,7 @@ export default auth((req) => {
           ? "edit"
           : "view";
 
-      if (!hasModulePermission(sessionUser, mod, action)) {
+      if (mod !== "tasks" && mod !== "assignTasks" && !hasModulePermission(sessionUser, mod, action)) {
         return NextResponse.json({ error: "Permission denied" }, { status: 403 });
       }
     }
@@ -86,23 +89,34 @@ export default auth((req) => {
     return NextResponse.redirect(new URL("/login", req.url));
   }
 
-  if (isLoggedIn && pathname === "/login") {
-    return NextResponse.redirect(new URL("/", req.url));
-  }
-
   if (isLoggedIn) {
+    const firstPermittedMod = PERMISSION_MODULES.find((m) =>
+      hasModulePermission(sessionUser, m.key, "view")
+    );
+    const firstPermittedPath = firstPermittedMod
+      ? MODULE_DEFAULT_ROUTES[firstPermittedMod.key]
+      : null;
+
+    if (pathname === "/login") {
+      // Only redirect away from /login if the user actually has at least one viewable route
+      if (firstPermittedPath) {
+        return NextResponse.redirect(new URL(firstPermittedPath, req.url));
+      }
+      return NextResponse.next();
+    }
+
     const mod = mapPathnameToModule(pathname);
-    if (mod && !hasModulePermission(sessionUser, mod, "view")) {
-      const fallbackMod = PERMISSION_MODULES.find(
-        (m) =>
-          m.key !== mod &&
-          hasModulePermission(sessionUser, m.key, "view")
-      );
-      const fallbackPath = fallbackMod
-        ? MODULE_DEFAULT_ROUTES[fallbackMod.key]
-        : "/login";
-      if (fallbackPath !== pathname) {
-        return NextResponse.redirect(new URL(fallbackPath, req.url));
+    if (
+      mod &&
+      mod !== "tasks" &&
+      mod !== "assignTasks" &&
+      !hasModulePermission(sessionUser, mod, "view")
+    ) {
+      if (firstPermittedPath && firstPermittedPath !== pathname) {
+        return NextResponse.redirect(new URL(firstPermittedPath, req.url));
+      }
+      if (!firstPermittedPath) {
+        return NextResponse.redirect(new URL("/login?error=no_access", req.url));
       }
     }
   }

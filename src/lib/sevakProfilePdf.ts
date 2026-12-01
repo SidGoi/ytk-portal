@@ -320,10 +320,10 @@ export async function downloadSevakProfilePdf(sevak: FullSevakProfile): Promise<
   const c2 = sevak.contact?.secondary;
   const contactPairs: Array<[string, string]> = [
     ["Primary Mobile", c1?.mobileNo ? `${c1.countryCode || "+91"} ${c1.mobileNo}` : ""],
-    ["Primary WhatsApp", safeVal(c1?.whatsapp)],
+    ["Primary WhatsApp", c1?.whatsapp ? `${c1.whatsappCountryCode || c1.countryCode || "+91"} ${c1.whatsapp}` : ""],
     ["Primary Email", safeVal(c1?.email)],
     ["Secondary Mobile", c2?.mobileNo ? `${c2.countryCode || "+91"} ${c2.mobileNo}` : ""],
-    ["Secondary WhatsApp", safeVal(c2?.whatsapp)],
+    ["Secondary WhatsApp", c2?.whatsapp ? `${c2.whatsappCountryCode || c2.countryCode || "+91"} ${c2.whatsapp}` : ""],
     ["Secondary Email", safeVal(c2?.email)],
   ];
   if (contactPairs.some(([, v]) => Boolean(v))) {

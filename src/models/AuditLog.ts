@@ -25,6 +25,7 @@ export const AUDIT_MODULES = [
   "REGISTRATION_LINKS",
   "SETTINGS",
   "AUDIT_LOGS",
+  "TASKS",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

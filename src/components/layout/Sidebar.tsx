@@ -13,6 +13,8 @@ import {
   Database,
   Shield,
   CalendarCheck,
+  CheckSquare,
+  ClipboardList,
   ScrollText,
   Settings,
   X,
@@ -32,6 +34,8 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { label: "Dashboard", href: "/", module: "dashboard", icon: LayoutDashboard },
+  { label: "My Task", href: "/tasks", module: "tasks", icon: CheckSquare },
+  { label: "Assign Task", href: "/tasks/assign", module: "assignTasks", icon: ClipboardList },
   { label: "Sevak Registration", href: "/sevaks/register", module: "sevaks", icon: UserPlus },
   { label: "Sevak Directory", href: "/sevaks", module: "sevaks", icon: Users },
   { label: "Attendance", href: "/attendance", module: "attendance", icon: CalendarCheck },
@@ -81,7 +85,7 @@ export function Sidebar({
           mobileOpen ? "translate-x-0 shadow-2xl" : "-translate-x-full md:translate-x-0"
         }`}
       >
-        <div className="overflow-y-auto overflow-x-hidden flex-1">
+        <div className="overflow-y-auto overflow-x-hidden flex-1 sidebar-scroll">
           {/* Brand Header: fixed px-[18px] keeps 36px logo locked dead-center in 72px desktop rail */}
           <div className="h-16 flex items-center justify-between px-[18px] border-b border-slate-200 dark:border-zinc-800 overflow-hidden">
             <div className="flex items-center min-w-0">

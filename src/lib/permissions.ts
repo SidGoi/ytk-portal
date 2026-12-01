@@ -16,6 +16,8 @@ export const PERMISSION_MODULES = [
   { key: "groups", label: "Group Allocation" },
   { key: "masters", label: "Master Data Hub" },
   { key: "logs", label: "Audit Logs" },
+  { key: "tasks", label: "My Task (To-Do List)" },
+  { key: "assignTasks", label: "Assign Task (Super Admin)" },
   { key: "users", label: "Users & Roles" },
   { key: "settings", label: "Settings & Registration Links" },
 ] as const;
@@ -34,6 +36,8 @@ function makeAll(val: ModulePermission): UserPermissionsMap {
     groups: { ...val },
     masters: { ...val },
     logs: { ...val },
+    tasks: { ...val },
+    assignTasks: { ...val },
     users: { ...val },
     settings: { ...val },
   };
@@ -46,6 +50,7 @@ export function getDefaultPermissions(role?: string): UserPermissionsMap {
   }
   if (r === "ADMIN") {
     const base = makeAll({ view: true, edit: true, delete: true });
+    base.assignTasks = { view: false, edit: false, delete: false };
     base.users = { view: false, edit: false, delete: false };
     return base;
   }
@@ -60,9 +65,17 @@ export function getDefaultPermissions(role?: string): UserPermissionsMap {
     groups: { view: true, edit: true, delete: false },
     masters: { view: true, edit: false, delete: false },
     logs: { view: false, edit: false, delete: false },
+    tasks: { view: true, edit: true, delete: false },
+    assignTasks: { view: false, edit: false, delete: false },
     users: { view: false, edit: false, delete: false },
     settings: { view: true, edit: false, delete: false },
   };
+}
+
+/** Counts how many feature modules have at least `view` access enabled. */
+export function countViewableModules(permissions?: unknown, role?: string, isPermanent?: boolean): number {
+  const effective = resolveEffectivePermissions(role, permissions, isPermanent);
+  return PERMISSION_MODULES.filter((m) => Boolean(effective[m.key]?.view)).length;
 }
 
 export function sanitizePermissions(
@@ -174,6 +187,19 @@ export function mapPathnameToModule(
   }
   if (pathname.startsWith("/logs") || pathname.startsWith("/api/logs")) {
     return "logs";
+  }
+  if (
+    pathname.startsWith("/tasks/assign") ||
+    pathname.startsWith("/api/tasks/assign")
+  ) {
+    return "assignTasks";
+  }
+  if (
+    pathname.startsWith("/tasks") ||
+    pathname.startsWith("/api/tasks") ||
+    pathname.startsWith("/api/task-notifications")
+  ) {
+    return "tasks";
   }
   if (
     pathname.startsWith("/users") ||

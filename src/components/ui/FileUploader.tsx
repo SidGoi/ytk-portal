@@ -19,19 +19,28 @@ export function FileUploader({
   onChange,
 }: FileUploaderProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string>("");
+  const [objectPreview, setObjectPreview] = useState<{
+    file: File;
+    url: string;
+  } | null>(null);
 
+  // Revoke previous/mounted object URL cleanly on unmount or replacement
   useEffect(() => {
-    if (value instanceof File) {
-      const objectUrl = URL.createObjectURL(value);
-      setPreviewUrl(objectUrl);
-      return () => URL.revokeObjectURL(objectUrl);
-    } else if (typeof value === "string" && value) {
-      setPreviewUrl(value);
-    } else {
-      setPreviewUrl("");
-    }
-  }, [value]);
+    const activeUrl = objectPreview?.url;
+    if (!activeUrl) return;
+    return () => {
+      URL.revokeObjectURL(activeUrl);
+    };
+  }, [objectPreview?.url]);
+
+  const previewUrl =
+    value instanceof File
+      ? objectPreview?.file === value
+        ? objectPreview.url
+        : ""
+      : typeof value === "string"
+      ? value
+      : "";
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -41,6 +50,12 @@ export function FileUploader({
       toast.error("File size must be under 15 MB");
       if (inputRef.current) inputRef.current.value = "";
       return;
+    }
+
+    if (file.type.startsWith("image/")) {
+      setObjectPreview({ file, url: URL.createObjectURL(file) });
+    } else {
+      setObjectPreview(null);
     }
 
     onChange(file);
@@ -57,7 +72,11 @@ export function FileUploader({
     (value instanceof File && value.type.startsWith("audio/"));
 
   const fileName =
-    value instanceof File ? value.name : typeof value === "string" ? "Uploaded file" : "";
+    value instanceof File
+      ? value.name
+      : typeof value === "string"
+      ? "Uploaded file"
+      : "";
 
   return (
     <div className="space-y-1.5">
@@ -96,7 +115,9 @@ export function FileUploader({
               <div className="flex items-center gap-1 text-xs font-semibold text-blue-700">
                 <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                 <span>
-                  {value instanceof File ? "Ready to upload on submit" : "Uploaded"}
+                  {value instanceof File
+                    ? "Ready to upload on submit"
+                    : "Uploaded"}
                 </span>
               </div>
               <p className="text-[11px] text-slate-600 truncate max-w-[200px]">
@@ -107,7 +128,10 @@ export function FileUploader({
 
           <button
             type="button"
-            onClick={() => onChange(null)}
+            onClick={() => {
+              setObjectPreview(null);
+              onChange(null);
+            }}
             title="Remove file"
             className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
           >

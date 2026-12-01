@@ -5,6 +5,7 @@ import { auth } from "@/lib/auth";
 import { connectDB } from "@/lib/db";
 import { ensureBatchesSyncedToMasters, syncMastersToBatchStore } from "@/lib/batchSync";
 import BatchStore from "@/models/BatchStore";
+import User from "@/models/User";
 import { DashboardFrame } from "@/components/layout/DashboardFrame";
 import { BatchProvider } from "@/context/BatchContext";
 import { BatchSelector } from "@/components/layout/BatchSelector";
@@ -26,9 +27,30 @@ async function DashboardShell({ children }: { children: React.ReactNode }) {
     }),
   ]);
   const sessionUser = session?.user as
-    | { role?: string; isPermanent?: boolean; permissions?: unknown }
+    | { id?: string; role?: string; isPermanent?: boolean; permissions?: unknown }
     | undefined;
-  const role = sessionUser?.role;
+  let role = sessionUser?.role;
+  let isPermanent = sessionUser?.isPermanent;
+  let permissions = sessionUser?.permissions;
+  let userName = session?.user?.name;
+
+  if (sessionUser?.id) {
+    const liveUser = await User.findById(sessionUser.id)
+      .select("name role isPermanent permissions isActive")
+      .lean<{
+        name?: string;
+        role?: string;
+        isPermanent?: boolean;
+        permissions?: unknown;
+        isActive?: boolean;
+      } | null>();
+    if (liveUser && liveUser.isActive !== false) {
+      role = liveUser.role || role;
+      isPermanent = liveUser.isPermanent ?? isPermanent;
+      permissions = liveUser.permissions ?? permissions;
+      userName = liveUser.name || userName;
+    }
+  }
   const savedBatchCode = cookieStore.get("ytk_active_batch")?.value || "";
 
   const initialBatches = sortBatchesLatestFirst(batchesList || []).map((b) => ({
@@ -52,9 +74,9 @@ async function DashboardShell({ children }: { children: React.ReactNode }) {
     >
       <DashboardFrame
         role={role}
-        isPermanent={sessionUser?.isPermanent}
-        permissions={sessionUser?.permissions}
-        userName={session?.user?.name}
+        isPermanent={isPermanent}
+        permissions={permissions}
+        userName={userName}
         batchSelector={<BatchSelector />}
       >
         {children}

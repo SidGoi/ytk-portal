@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Menu, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { LoginToastListener } from "@/components/layout/LoginToastListener";
+import { TaskNotificationCenter } from "@/components/layout/TaskNotificationCenter";
 
 interface DashboardFrameProps {
   role?: string;
@@ -88,7 +89,10 @@ export function DashboardFrame({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">{batchSelector}</div>
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <TaskNotificationCenter />
+            {batchSelector}
+          </div>
         </header>
 
         <main className="flex-1 p-3 sm:p-5 lg:p-6 max-w-7xl w-full mx-auto min-w-0">

@@ -147,7 +147,7 @@ export default function SettingsPage() {
   const [newLinkLabel, setNewLinkLabel] = useState("");
   const [newLinkMaxUses, setNewLinkMaxUses] = useState("");
   const [newLinkDuration, setNewLinkDuration] = useState("");
-  const [newLinkDurationUnit, setNewLinkDurationUnit] = useState<"hours" | "days">("hours");
+  const [newLinkDurationUnit, setNewLinkDurationUnit] = useState<"minutes" | "hours" | "days">("hours");
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
@@ -925,17 +925,21 @@ export default function SettingsPage() {
                 value={newLinkDuration}
                 onChange={(e) => setNewLinkDuration(e.target.value)}
                 placeholder="Auto-disable (opt.)"
-                title="Leave empty for permanent link, or enter hours/days"
+                title="Leave empty for permanent link, or enter minutes/hours/days"
                 className="flex-1 min-w-0 h-10 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#171717] px-3 text-xs text-slate-900 dark:text-zinc-100"
               />
               <select
                 value={newLinkDurationUnit}
-                onChange={(e) =>
-                  setNewLinkDurationUnit(e.target.value === "days" ? "days" : "hours")
-                }
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setNewLinkDurationUnit(
+                    v === "minutes" || v === "days" ? v : "hours"
+                  );
+                }}
                 aria-label="Link expiration unit"
                 className="h-10 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#171717] px-2.5 text-xs text-slate-900 dark:text-zinc-100"
               >
+                <option value="minutes">Minutes</option>
                 <option value="hours">Hours</option>
                 <option value="days">Days</option>
               </select>

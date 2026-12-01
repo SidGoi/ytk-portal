@@ -12,24 +12,36 @@ import {
   recordAuditLog,
 } from "@/lib/auditLogger";
 
+type LinkDurationUnit = "minutes" | "hours" | "days";
+
 function computeExpiryDate(input: {
   durationValue?: number | null;
-  durationUnit?: "hours" | "days";
+  durationUnit?: LinkDurationUnit;
+  expiresInMinutes?: number | null;
   expiresInHours?: number | null;
   expiresInDays?: number | null;
 }): Date | null {
   const val = Number(input.durationValue);
   if (!Number.isNaN(val) && val > 0) {
-    const msPerUnit = input.durationUnit === "hours" ? 3600000 : 86400000;
+    const msPerUnit =
+      input.durationUnit === "minutes"
+        ? 60_000
+        : input.durationUnit === "days"
+        ? 86_400_000
+        : 3_600_000;
     return new Date(Date.now() + val * msPerUnit);
+  }
+  const mins = Number(input.expiresInMinutes);
+  if (!Number.isNaN(mins) && mins > 0) {
+    return new Date(Date.now() + mins * 60_000);
   }
   const hours = Number(input.expiresInHours);
   if (!Number.isNaN(hours) && hours > 0) {
-    return new Date(Date.now() + hours * 3600000);
+    return new Date(Date.now() + hours * 3_600_000);
   }
   const days = Number(input.expiresInDays);
   if (!Number.isNaN(days) && days > 0) {
-    return new Date(Date.now() + days * 86400000);
+    return new Date(Date.now() + days * 86_400_000);
   }
   return null;
 }
@@ -90,7 +102,8 @@ export async function POST(req: Request) {
     talimBatch?: string;
     label?: string;
     durationValue?: number | null;
-    durationUnit?: "hours" | "days";
+    durationUnit?: LinkDurationUnit;
+    expiresInMinutes?: number | null;
     expiresInHours?: number | null;
     expiresInDays?: number | null;
     maxUses?: number | null;
@@ -165,7 +178,7 @@ export async function PATCH(req: Request) {
     label?: string;
     regenerate?: boolean;
     durationValue?: number | null;
-    durationUnit?: "hours" | "days";
+    durationUnit?: LinkDurationUnit;
   };
   if (!body.id) {
     return NextResponse.json({ error: "Invite ID is required." }, { status: 400 });

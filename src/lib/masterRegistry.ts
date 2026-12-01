@@ -148,6 +148,11 @@ export const MASTER_REGISTRY: MasterDefinition[] = [
   { key: "SWAYAMSEVAK_SEVA", label: "Swayamsevak Seva", group: "Satsang & Portal" },
   { key: "UTSAV", label: "Utsav", group: "Satsang & Portal" },
   { key: "EVENT", label: "Events (Task Management)", group: "Satsang & Portal" },
+  {
+    key: "TASK_DESCRIPTION",
+    label: "Task Descriptions (Templates)",
+    group: "Satsang & Portal",
+  },
   { key: "SEVA_DEPARTMENT", label: "Seva Department", group: "Satsang & Portal" },
   { key: "SKILLED_SEVA", label: "Skilled Seva", group: "Satsang & Portal" },
   { key: "SANT", label: "Sant", group: "Satsang & Portal" },

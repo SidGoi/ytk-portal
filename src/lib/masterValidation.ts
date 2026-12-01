@@ -10,6 +10,8 @@ const EDUCATION_AND_INDUSTRY_CATS = new Set([
   "INDUSTRY_TYPE",
   "OCCUPATION",
   "BUSINESS_TYPE",
+  "TASK_DESCRIPTION",
+  "EVENT",
 ]);
 
 export function validateMasterValueName(

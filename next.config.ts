@@ -7,6 +7,7 @@ const nextConfig: NextConfig = {
   experimental: {
     proxyClientMaxBodySize: "20mb",
     optimizePackageImports: ["lucide-react", "@base-ui/react"],
+    ...(process.env.VERCEL ? {} : { cpus: 4, memoryBasedWorkersCount: true }),
   },
   turbopack: {
     rules: {

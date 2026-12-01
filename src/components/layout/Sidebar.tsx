@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -68,26 +69,89 @@ export function Sidebar({
   // On mobile drawer view, labels are always expanded (256px); desktop obeys `collapsed`.
   const desktopCollapsed = collapsed;
 
+  // Touch swipe-left-to-close gesture for native-feeling mobile drawer dismissal
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const swipeAxisRef = useRef<"x" | "y" | null>(null);
+  const [dragOffsetX, setDragOffsetX] = useState(0);
+
+  const handleTouchStart = (e: React.TouchEvent<HTMLElement>) => {
+    if (!mobileOpen || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    touchStartRef.current = { x: t.clientX, y: t.clientY };
+    swipeAxisRef.current = null;
+  };
+
+  const handleTouchMove = (e: React.TouchEvent<HTMLElement>) => {
+    if (!mobileOpen || !touchStartRef.current || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    const dx = t.clientX - touchStartRef.current.x;
+    const dy = t.clientY - touchStartRef.current.y;
+
+    if (!swipeAxisRef.current) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      swipeAxisRef.current = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
+    }
+
+    if (swipeAxisRef.current === "x") {
+      setDragOffsetX(Math.max(-256, Math.min(0, dx)));
+    }
+  };
+
+  const handleTouchEnd = () => {
+    if (!touchStartRef.current) return;
+    const finalDrag = dragOffsetX;
+    touchStartRef.current = null;
+    swipeAxisRef.current = null;
+    setDragOffsetX(0);
+    if (finalDrag < -64) {
+      onCloseMobile?.();
+    }
+  };
+
+  const isDragging = dragOffsetX < 0;
+
   return (
     <>
-      {/* Mobile Backdrop */}
-      {mobileOpen && (
-        <div
-          aria-hidden="true"
-          onClick={onCloseMobile}
-          className="fixed inset-0 z-40 bg-black/50 backdrop-blur-xs md:hidden print:hidden"
-        />
-      )}
+      {/* Mobile Backdrop (kept mounted so open and close both fade smoothly at 60fps) */}
+      <div
+        aria-hidden="true"
+        onClick={() => {
+          setDragOffsetX(0);
+          onCloseMobile?.();
+        }}
+        className={`fixed inset-0 z-40 bg-black/45 md:hidden print:hidden transition-opacity duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
+          mobileOpen
+            ? "opacity-100 pointer-events-auto"
+            : "opacity-0 pointer-events-none"
+        }`}
+      />
 
       <aside
-        style={{ "--sb-w": desktopCollapsed ? "72px" : "256px" } as React.CSSProperties}
-        className={`fixed inset-y-0 left-0 z-50 w-64 md:sticky md:top-0 md:z-auto md:w-[var(--sb-w)] shrink-0 border-r border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#111111] flex flex-col justify-between min-h-screen max-h-screen overflow-hidden transition-[transform,width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-[transform,width] print:hidden ${
-          mobileOpen ? "translate-x-0 shadow-2xl" : "-translate-x-full md:translate-x-0"
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchEnd}
+        style={
+          {
+            "--sb-w": desktopCollapsed ? "72px" : "256px",
+            ...(isDragging && mobileOpen
+              ? { transform: `translate3d(${dragOffsetX}px, 0, 0)` }
+              : {}),
+          } as React.CSSProperties
+        }
+        className={`fixed inset-y-0 left-0 z-50 w-64 md:sticky md:top-0 md:z-auto md:w-[var(--sb-w)] shrink-0 border-r border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#111111] flex flex-col justify-between h-dvh max-h-dvh overflow-hidden transform-gpu ${
+          isDragging
+            ? "transition-none"
+            : "transition-[transform,width,box-shadow] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]"
+        } will-change-[transform,width] print:hidden ${
+          mobileOpen
+            ? "translate-x-0 shadow-2xl pointer-events-auto"
+            : "-translate-x-full pointer-events-none md:pointer-events-auto md:translate-x-0"
         }`}
       >
-        <div className="overflow-y-auto overflow-x-hidden flex-1 sidebar-scroll">
+        <div className="overflow-y-auto overflow-x-hidden flex-1 sidebar-scroll touch-pan-y overscroll-contain">
           {/* Brand Header: fixed px-[18px] keeps 36px logo locked dead-center in 72px desktop rail */}
-          <div className="h-16 flex items-center justify-between px-[18px] border-b border-slate-200 dark:border-zinc-800 overflow-hidden">
+          <div className="h-16 flex items-center justify-between px-[18px] border-b border-slate-200 dark:border-zinc-800 overflow-hidden sticky top-0 bg-white dark:bg-[#111111] z-10">
             <div className="flex items-center min-w-0">
               <div className="w-9 h-9 shrink-0 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center overflow-hidden">
                 <img
@@ -123,7 +187,7 @@ export function Sidebar({
           </div>
 
           {/* Navigation */}
-          <nav className="p-3 space-y-1">
+          <nav className="p-3 pb-8 md:pb-3 space-y-1">
             {NAV_ITEMS.filter((item) =>
               hasModulePermission({ role, isPermanent, permissions }, item.module, "view")
             ).map((item) => {
@@ -164,16 +228,16 @@ export function Sidebar({
                 </Link>
               );
             })}
+
+            {/* Mobile Sign Out placed directly after Settings inside scrollable drawer */}
+            <div className="md:hidden pt-2 mt-2 border-t border-slate-200 dark:border-zinc-800">
+              <SignOutButton collapsed={false} />
+            </div>
           </nav>
         </div>
 
-        <div className="p-3 border-t border-slate-200 dark:border-zinc-800 overflow-hidden">
-          <div className="md:hidden">
-            <SignOutButton collapsed={false} />
-          </div>
-          <div className="hidden md:block">
-            <SignOutButton collapsed={desktopCollapsed} />
-          </div>
+        <div className="hidden md:block p-3 border-t border-slate-200 dark:border-zinc-800 overflow-hidden shrink-0">
+          <SignOutButton collapsed={desktopCollapsed} />
         </div>
       </aside>
     </>

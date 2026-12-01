@@ -803,10 +803,8 @@ export default function RoomManagementPage() {
       return;
     }
 
-    if (next[sevakId] && next[sevakId].roomId !== targetRoomId) {
-      toast.error("Remove Sevak from current room first, then allocate from Unassigned.");
-      return;
-    }
+    const prevRoomId = next[sevakId]?.roomId;
+    if (prevRoomId === targetRoomId) return;
 
     const result = assignSevakIntoDraft(next, sevakId, targetRoomId);
     if (!result.ok) {
@@ -817,6 +815,18 @@ export default function RoomManagementPage() {
 
     setBoardDraft(next);
     setUnassignedSelectedIds((prev) => prev.filter((id) => id !== sevakId));
+
+    if (prevRoomId) {
+      const sevakName =
+        sevaksById[sevakId]?.personal?.firstName ||
+        sevaksById[sevakId]?.ytkId ||
+        "Sevak";
+      const fromRoomNum = roomsById[prevRoomId]?.roomNumber || "?";
+      const toRoomNum = roomsById[targetRoomId]?.roomNumber || "?";
+      toast.success(
+        `Moved ${sevakName} from Room ${fromRoomNum} to Room ${toRoomNum}.`
+      );
+    }
   };
 
   const swapSevaksOnBoard = (srcSevakId: string, dstSevakId: string) => {
@@ -824,11 +834,9 @@ export default function RoomManagementPage() {
     const base = boardDraft ?? serverBoardMap;
     const dst = base[dstSevakId];
     const src = base[srcSevakId];
-    if (!dst || !src || src.roomId !== dst.roomId) {
-      toast.error("Remove Sevak from current room first, then allocate from Unassigned.");
-      return;
-    }
+    if (!dst || !src) return;
 
+    const sameRoom = src.roomId === dst.roomId;
     const next: Record<string, BoardAssignment> = { ...base };
     const srcName = sevaksById[srcSevakId]?.personal?.firstName || sevaksById[srcSevakId]?.ytkId || "Sevak";
     const dstName = sevaksById[dstSevakId]?.personal?.firstName || sevaksById[dstSevakId]?.ytkId || "Sevak";
@@ -837,15 +845,24 @@ export default function RoomManagementPage() {
       roomId: dst.roomId,
       sleepingType: dst.sleepingType,
       vyavasthaNumber: dst.vyavasthaNumber,
-      isLeader: src.isLeader,
+      isLeader: sameRoom ? src.isLeader : false,
     };
     next[dstSevakId] = {
       roomId: src.roomId,
       sleepingType: src.sleepingType,
       vyavasthaNumber: src.vyavasthaNumber,
-      isLeader: dst.isLeader,
+      isLeader: sameRoom ? dst.isLeader : false,
     };
-    toast.success(`Swapped Vyavastha positions for ${srcName} and ${dstName}.`);
+
+    if (sameRoom) {
+      toast.success(`Swapped Vyavastha positions for ${srcName} and ${dstName}.`);
+    } else {
+      const srcRoomNum = roomsById[src.roomId]?.roomNumber || "?";
+      const dstRoomNum = roomsById[dst.roomId]?.roomNumber || "?";
+      toast.success(
+        `Swapped ${srcName} (to Rm ${dstRoomNum}) and ${dstName} (to Rm ${srcRoomNum}).`
+      );
+    }
 
     setBoardDraft(next);
   };
@@ -2130,7 +2147,7 @@ export default function RoomManagementPage() {
                   2.2 Room Allocation Board (Assign &amp; Remove)
                 </h2>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  Allocate Unassigned Sevaks by dragging them into a room or picking a room dropdown. To change a Sevak&apos;s room, remove them from their current room first, then allocate from Unassigned.
+                  Drag &amp; drop any Sevak directly between rooms, from Unassigned into a room, or back to Unassigned. Drag onto a Sevak in the same room (or a full room) to swap, then click Save Changes.
                 </p>
               </div>
 
@@ -2228,12 +2245,17 @@ export default function RoomManagementPage() {
                   if (!draggedBoardSevakId) return;
                   if (effectiveBoard[draggedBoardSevakId]) {
                     e.preventDefault();
+                    e.dataTransfer.dropEffect = "move";
                     setDragOverBoardUnassigned(true);
                     setDragOverBoardRoomId(null);
                     setDragOverBoardSevakId(null);
                   }
                 }}
-                onDragLeave={() => setDragOverBoardUnassigned(false)}
+                onDragLeave={(e) => {
+                  const related = e.relatedTarget as Node | null;
+                  if (related && e.currentTarget.contains(related)) return;
+                  setDragOverBoardUnassigned(false);
+                }}
                 onDrop={(e) => {
                   e.preventDefault();
                   const sid = e.dataTransfer.getData("text/plain") || draggedBoardSevakId;
@@ -2414,12 +2436,19 @@ export default function RoomManagementPage() {
                         <div
                           key={r._id}
                           onDragOver={(e) => {
-                            if (!draggedBoardSevakId || effectiveBoard[draggedBoardSevakId]) return;
+                            if (!draggedBoardSevakId) return;
+                            if (effectiveBoard[draggedBoardSevakId]?.roomId === r._id) {
+                              return;
+                            }
                             e.preventDefault();
+                            e.dataTransfer.dropEffect = "move";
                             if (dragOverBoardRoomId !== r._id) setDragOverBoardRoomId(r._id);
+                            if (dragOverBoardSevakId) setDragOverBoardSevakId(null);
                             setDragOverBoardUnassigned(false);
                           }}
-                          onDragLeave={() => {
+                          onDragLeave={(e) => {
+                            const related = e.relatedTarget as Node | null;
+                            if (related && e.currentTarget.contains(related)) return;
                             if (dragOverBoardRoomId === r._id) setDragOverBoardRoomId(null);
                           }}
                           onDrop={(e) => {
@@ -2502,33 +2531,56 @@ export default function RoomManagementPage() {
                                     onDragOver={(e) => {
                                       if (
                                         !draggedBoardSevakId ||
-                                        draggedBoardSevakId === sevak._id ||
-                                        effectiveBoard[draggedBoardSevakId]?.roomId !== r._id
+                                        draggedBoardSevakId === sevak._id
                                       ) {
+                                        return;
+                                      }
+                                      const srcAssignment = effectiveBoard[draggedBoardSevakId];
+                                      const canSameRoomSwap = srcAssignment?.roomId === r._id;
+                                      const canCrossRoomSwap =
+                                        Boolean(srcAssignment) &&
+                                        srcAssignment.roomId !== r._id &&
+                                        isFull;
+                                      if (!canSameRoomSwap && !canCrossRoomSwap) {
                                         return;
                                       }
                                       e.preventDefault();
                                       e.stopPropagation();
+                                      e.dataTransfer.dropEffect = "move";
                                       if (dragOverBoardSevakId !== sevak._id) {
                                         setDragOverBoardSevakId(sevak._id);
                                         setDragOverBoardRoomId(null);
                                       }
                                     }}
                                     onDragLeave={(e) => {
+                                      const related = e.relatedTarget as Node | null;
+                                      if (related && e.currentTarget.contains(related)) return;
                                       e.stopPropagation();
                                       if (dragOverBoardSevakId === sevak._id) {
                                         setDragOverBoardSevakId(null);
                                       }
                                     }}
                                     onDrop={(e) => {
-                                      e.preventDefault();
-                                      e.stopPropagation();
                                       const srcId =
                                         e.dataTransfer.getData("text/plain") ||
                                         draggedBoardSevakId;
-                                      if (srcId && srcId !== sevak._id) {
-                                        swapSevaksOnBoard(srcId, sevak._id);
+                                      if (!srcId || srcId === sevak._id) {
+                                        clearBoardDragState();
+                                        return;
                                       }
+                                      const base = boardDraft ?? serverBoardMap;
+                                      const srcAssignment = base[srcId];
+                                      const canSameRoomSwap = srcAssignment?.roomId === r._id;
+                                      const canCrossRoomSwap =
+                                        Boolean(srcAssignment) &&
+                                        srcAssignment.roomId !== r._id &&
+                                        isFull;
+                                      if (!canSameRoomSwap && !canCrossRoomSwap) {
+                                        return;
+                                      }
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      swapSevaksOnBoard(srcId, sevak._id);
                                       clearBoardDragState();
                                     }}
                                     className={`flex items-center gap-1.5 px-2 py-1.5 rounded-xl border text-xs transition cursor-grab active:cursor-grabbing ${
@@ -2567,7 +2619,10 @@ export default function RoomManagementPage() {
                                         {isSwapTarget && (
                                           <span className="inline-flex items-center gap-0.5 text-[9px] font-bold text-violet-700 shrink-0">
                                             <ArrowLeftRight className="w-2.5 h-2.5" />
-                                            Swap
+                                            {draggedBoardSevakId &&
+                                            effectiveBoard[draggedBoardSevakId]?.roomId !== r._id
+                                              ? "Swap Rooms"
+                                              : "Swap"}
                                           </span>
                                         )}
                                       </div>

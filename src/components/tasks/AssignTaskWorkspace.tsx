@@ -41,9 +41,110 @@ import {
   normalizeRefreshTimeIST,
 } from "@/lib/taskTime";
 
-interface EventOption {
+interface MasterOption {
   _id: string;
   name: string;
+}
+
+function TaskDescriptionField({
+  options,
+  value,
+  onChange,
+  onOptionAdded,
+  required = true,
+}: {
+  options: MasterOption[];
+  value: string;
+  onChange: (nextVal: string) => void;
+  onOptionAdded: (item: MasterOption) => void;
+  required?: boolean;
+}) {
+  const [saveTrigger, setSaveTrigger] = useState<{
+    nonce: number;
+    text: string;
+  } | null>(null);
+
+  const normalized = value.trim().toLowerCase();
+  const matchedOption = normalized
+    ? options.find((o) => o.name.trim().toLowerCase() === normalized)
+    : undefined;
+  const isTemporaryCustom = Boolean(value.trim() && !matchedOption);
+
+  return (
+    <div className="space-y-2.5 rounded-xl border border-slate-200/80 bg-slate-50/50 p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-semibold text-slate-800">
+          Task Description <span className="text-rose-500">*</span>
+        </span>
+        {matchedOption ? (
+          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-800">
+            Saved in Master Data
+          </span>
+        ) : isTemporaryCustom ? (
+          <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-semibold text-amber-800">
+            Temporary · Not Saved in Master Data
+          </span>
+        ) : (
+          <span className="text-[10px] text-slate-500">
+            Select template or type temporary task below
+          </span>
+        )}
+      </div>
+
+      <SmartDropdown
+        label="Master Data Templates (Optional)"
+        placeholderText="Search Master Data or type a temporary task..."
+        category="TASK_DESCRIPTION"
+        options={options}
+        value={matchedOption?._id || ""}
+        onChange={(id) => {
+          if (!id) {
+            if (matchedOption) onChange("");
+            return;
+          }
+          const picked = options.find((o) => o._id === id);
+          if (picked) onChange(picked.name);
+        }}
+        onUseTemporary={(rawText) => onChange(rawText)}
+        onOptionAdded={(item) => {
+          onOptionAdded(item);
+          onChange(item.name);
+        }}
+        externalAddTrigger={saveTrigger}
+      />
+
+      <div className="space-y-1">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label className="text-[11px] font-medium text-slate-600 block">
+            Task Text (Temporary or from Master Data)
+          </label>
+          {isTemporaryCustom && (
+            <button
+              type="button"
+              onClick={() =>
+                setSaveTrigger((prev) => ({
+                  nonce: (prev?.nonce || 0) + 1,
+                  text: value.trim(),
+                }))
+              }
+              className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 px-2.5 py-0.5 text-[10px] font-semibold text-blue-700 cursor-pointer transition"
+            >
+              <Plus className="w-3 h-3" />
+              Save to Master Data
+            </button>
+          )}
+        </div>
+        <textarea
+          required={required}
+          rows={2}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder="Type any task temporarily (will NOT be stored in Master Data unless you click Save to Master Data)"
+          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+        />
+      </div>
+    </div>
+  );
 }
 
 function formatIstDateTime(iso: string | null): string {
@@ -86,7 +187,8 @@ function splitIstDateAndTime(iso: string | null): { date: string; time: string }
 export function AssignTaskWorkspace() {
   const [tasks, setTasks] = useState<AssignedTaskDTO[]>([]);
   const [users, setUsers] = useState<PortalUserOption[]>([]);
-  const [events, setEvents] = useState<EventOption[]>([]);
+  const [events, setEvents] = useState<MasterOption[]>([]);
+  const [taskDescriptions, setTaskDescriptions] = useState<MasterOption[]>([]);
   const [dailyKey, setDailyKey] = useState("");
   const [loading, setLoading] = useState(true);
   const [nowTs, setNowTs] = useState<number>(() => Date.now());
@@ -150,11 +252,13 @@ export function AssignTaskWorkspace() {
         rollover?: { dailyKey?: string };
         tasks?: AssignedTaskDTO[];
         users?: PortalUserOption[];
-        events?: EventOption[];
+        events?: MasterOption[];
+        taskDescriptions?: MasterOption[];
       };
       setTasks(data.tasks || []);
       setUsers(data.users || []);
       setEvents(data.events || []);
+      setTaskDescriptions(data.taskDescriptions || []);
       setDailyKey(data.rollover?.dailyKey || "");
       setNowTs(Date.now());
     } catch {
@@ -213,12 +317,21 @@ export function AssignTaskWorkspace() {
           note: note.trim(),
         }),
       });
-      const data = (await res.json()) as { task?: AssignedTaskDTO; error?: string };
+      const data = (await res.json()) as {
+        task?: AssignedTaskDTO;
+        assignedCount?: number;
+        allUsers?: boolean;
+        error?: string;
+      };
       if (!res.ok || !data.task) {
         toast.error(data.error || "Failed to assign task.");
         return;
       }
-      toast.success("Task assigned and popup notification sent!");
+      toast.success(
+        data.allUsers
+          ? `Task assigned to all ${data.assignedCount || users.length} active users!`
+          : "Task assigned and popup notification sent!"
+      );
       setDescription("");
       setNote("");
       setHasDeadline(false);
@@ -384,9 +497,16 @@ export function AssignTaskWorkspace() {
     }
   };
 
-  const handleEventAdded = (item: { _id: string; name: string }) => {
+  const handleEventAdded = (item: MasterOption) => {
     setEvents((prev) => {
       if (prev.some((e) => e._id === item._id)) return prev;
+      return [...prev, item].sort((a, b) => a.name.localeCompare(b.name));
+    });
+  };
+
+  const handleTaskDescriptionAdded = (item: MasterOption) => {
+    setTaskDescriptions((prev) => {
+      if (prev.some((d) => d._id === item._id)) return prev;
       return [...prev, item].sort((a, b) => a.name.localeCompare(b.name));
     });
   };
@@ -625,20 +745,13 @@ export function AssignTaskWorkspace() {
             )}
           </div>
 
-          {/* 3. Task Description */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-slate-700 block">
-              Task Description <span className="text-rose-500">*</span>
-            </label>
-            <textarea
-              required
-              rows={2}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="e.g. Mark morning attendance register for Batch 2026"
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-            />
-          </div>
+          {/* 3. Task Description (Master Data or Manual + Save Popup) */}
+          <TaskDescriptionField
+            options={taskDescriptions}
+            value={description}
+            onChange={setDescription}
+            onOptionAdded={handleTaskDescriptionAdded}
+          />
 
           {/* 4. Select User */}
           <div className="space-y-1.5">
@@ -652,12 +765,23 @@ export function AssignTaskWorkspace() {
               className="w-full h-10 rounded-xl border border-slate-300 bg-white px-3 text-xs text-slate-800 focus:border-blue-600 focus:outline-none"
             >
               <option value="">Select user to assign...</option>
+              {users.length > 0 && (
+                <option value="ALL">
+                  All Users — Assign to Every Active User ({users.length} users)
+                </option>
+              )}
               {users.map((u) => (
                 <option key={u._id} value={u._id}>
                   {u.name} ({u.role}) · {u.email}
                 </option>
               ))}
             </select>
+            {assignedTo === "ALL" && (
+              <p className="text-[11px] font-medium text-blue-700 bg-blue-50/70 border border-blue-200 rounded-lg px-2.5 py-1.5">
+                Assigns an individual task card and sends instant push + popup alerts to all{" "}
+                {users.length} active portal users.
+              </p>
+            )}
           </div>
 
           {/* 5. Add Deadline Checkbox -> Date & Time */}
@@ -1178,18 +1302,12 @@ export function AssignTaskWorkspace() {
               </div>
             )}
 
-            <div className="space-y-1">
-              <label className="text-xs font-medium text-slate-700 block">
-                Task Description *
-              </label>
-              <textarea
-                required
-                rows={2}
-                value={editDescription}
-                onChange={(e) => setEditDescription(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
-              />
-            </div>
+            <TaskDescriptionField
+              options={taskDescriptions}
+              value={editDescription}
+              onChange={setEditDescription}
+              onOptionAdded={handleTaskDescriptionAdded}
+            />
 
             <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
               <label className="flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer">

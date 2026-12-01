@@ -17,6 +17,9 @@ interface SmartDropdownProps {
   dataField?: string;
   allowCreate?: boolean;
   publicToken?: string;
+  externalAddTrigger?: { nonce: number; text: string } | null;
+  onUseTemporary?: (rawText: string) => void;
+  placeholderText?: string;
 }
 
 export function SmartDropdown({
@@ -32,6 +35,9 @@ export function SmartDropdown({
   dataField,
   allowCreate = true,
   publicToken,
+  externalAddTrigger = null,
+  onUseTemporary,
+  placeholderText,
 }: SmartDropdownProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -185,6 +191,13 @@ export function SmartDropdown({
 
   const displayValue = open ? query : selectedOption?.name || "";
 
+  useEffect(() => {
+    if (!externalAddTrigger || !externalAddTrigger.nonce) return;
+    const prefill = externalAddTrigger.text;
+    void Promise.resolve().then(() => openAddModal(prefill));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [externalAddTrigger?.nonce]);
+
   return (
     <div ref={containerRef} data-field={dataField} className="space-y-1.5 relative min-w-0">
       <label className="block text-xs font-medium text-slate-700">
@@ -199,7 +212,7 @@ export function SmartDropdown({
           aria-controls={listboxId}
           aria-invalid={Boolean(error)}
           value={displayValue}
-          placeholder={`Type or select ${label}...`}
+          placeholder={placeholderText || `Type or select ${label}...`}
           onFocus={() => {
             setOpen(true);
             setQuery("");
@@ -230,6 +243,10 @@ export function SmartDropdown({
               const target = filtered[highlightIdx] || filtered[0];
               if (target) {
                 selectItem(target._id);
+              } else if (onUseTemporary && query.trim()) {
+                onUseTemporary(query.trim());
+                setOpen(false);
+                setQuery("");
               } else if (allowCreate && query.trim()) {
                 openAddModal(query.trim());
               }
@@ -321,23 +338,42 @@ export function SmartDropdown({
             )}
           </div>
 
-          {allowCreate && (
-            <div className="border-t border-slate-100 mt-1 pt-1">
-              <button
-                type="button"
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  openAddModal(query.trim());
-                }}
-                className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-semibold text-blue-600 hover:bg-blue-50 cursor-pointer flex items-center gap-1.5"
-              >
-                <Plus className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">
-                  {query.trim()
-                    ? `Add "${query.trim()}" to ${label}`
-                    : `Add New ${label}`}
-                </span>
-              </button>
+          {(onUseTemporary || allowCreate) && (
+            <div className="border-t border-slate-100 mt-1 pt-1 space-y-1">
+              {onUseTemporary && query.trim() && (
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    onUseTemporary(query.trim());
+                    setOpen(false);
+                    setQuery("");
+                  }}
+                  className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-semibold text-amber-700 bg-amber-50/70 hover:bg-amber-100 cursor-pointer flex items-center gap-1.5"
+                >
+                  <Check className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">
+                    Use &quot;{query.trim()}&quot; Temporarily (Do not save to Master)
+                  </span>
+                </button>
+              )}
+              {allowCreate && (
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    openAddModal(query.trim());
+                  }}
+                  className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-semibold text-blue-600 hover:bg-blue-50 cursor-pointer flex items-center gap-1.5"
+                >
+                  <Plus className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">
+                    {query.trim()
+                      ? `Add "${query.trim()}" to Master Data`
+                      : `Add New ${label}`}
+                  </span>
+                </button>
+              )}
             </div>
           )}
         </div>

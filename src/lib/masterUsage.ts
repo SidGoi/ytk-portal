@@ -270,6 +270,18 @@ export async function getUsageCountsForItems(
       const idStr = String(row._id);
       if (result[idStr]) result[idStr].otherCount += row.count;
     }
+  } else if (key === "TASK_DESCRIPTION" && items.length > 0) {
+    const descAgg = await AssignedTask.aggregate<{ _id: string; count: number }>([
+      { $group: { _id: { $toLower: { $trim: { input: "$description" } } }, count: { $sum: 1 } } },
+    ]);
+    const byDesc = new Map<string, number>();
+    for (const row of descAgg) {
+      if (row._id) byDesc.set(String(row._id), row.count);
+    }
+    for (const item of items) {
+      const idStr = String(item._id);
+      result[idStr].otherCount += byDesc.get(item.name.trim().toLowerCase()) || 0;
+    }
   }
 
   for (const item of items) {

@@ -71,7 +71,9 @@ export async function GET(req: Request) {
       {
         sevaks,
         uploadAuth,
-        uploadConfigError: diag.config ? null : diag.issue,
+        cloudinaryConfigured: Boolean(diag.config),
+        uploadConfigNotice: diag.config ? null : diag.issue,
+        uploadConfigError: null,
       },
       { headers: { "Cache-Control": "no-store" } }
     );
@@ -108,7 +110,8 @@ export async function POST(req: Request) {
         u &&
         mongoose.Types.ObjectId.isValid(u.sevakId) &&
         typeof u.url === "string" &&
-        u.url.startsWith("http")
+        (u.url.startsWith("http") ||
+          (u.url.startsWith("data:image/") && u.url.length <= 800_000))
     );
 
     if (validUpdates.length === 0) {

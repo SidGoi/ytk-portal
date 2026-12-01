@@ -322,10 +322,8 @@ function stripEmptyStrings(obj: unknown): unknown {
 
 export async function GET(req: Request) {
   try {
-    const session = await auth();
+    const [session] = await Promise.all([auth(), connectDB()]);
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
-    await connectDB();
     const { searchParams } = new URL(req.url);
     const mode = (searchParams.get("mode") || "").trim();
     const batch = (searchParams.get("batch") || "").trim();

@@ -460,30 +460,30 @@ export default function UsersRolesPage() {
           </p>
         </div>
 
-        <div className="inline-flex rounded-xl bg-slate-100 p-1 gap-1 self-start sm:self-auto">
+        <div className="grid grid-cols-2 sm:inline-flex w-full sm:w-auto rounded-xl bg-slate-100 p-1 gap-1 self-start sm:self-auto">
           <button
             type="button"
             onClick={() => setActiveTab("directory")}
-            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+            className={`inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
               activeTab === "directory"
                 ? "bg-white text-blue-700 shadow-xs"
                 : "text-slate-600 hover:text-slate-900"
             }`}
           >
-            <Users className="w-3.5 h-3.5" />
-            Portal Users ({users.length})
+            <Users className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">Users ({users.length})</span>
           </button>
           <button
             type="button"
             onClick={() => setActiveTab("create")}
-            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+            className={`inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
               activeTab === "create"
                 ? "bg-white text-blue-700 shadow-xs"
                 : "text-slate-600 hover:text-slate-900"
             }`}
           >
-            <UserPlus className="w-3.5 h-3.5" />
-            Create User &amp; Assign Access
+            <UserPlus className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">Create User</span>
           </button>
         </div>
       </div>
@@ -491,8 +491,8 @@ export default function UsersRolesPage() {
       {/* TAB 1: PORTAL USERS DIRECTORY */}
       {activeTab === "directory" && (
         <div className="space-y-4">
-          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="relative flex-1 min-w-[220px]">
+          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="relative w-full sm:w-auto sm:flex-1 sm:min-w-[220px]">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
               <Input
                 value={searchQuery}
@@ -784,7 +784,7 @@ export default function UsersRolesPage() {
           if (!open && !savingEdit) setEditTarget(null);
         }}
       >
-        <DialogContent className="!max-w-2xl rounded-2xl p-6 max-h-[90vh] overflow-y-auto">
+        <DialogContent className="sm:!max-w-2xl rounded-2xl p-4 sm:p-6 max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="text-base font-semibold text-slate-900">
               Edit User{editTarget?.isPermanent ? " (Permanent Super Admin)" : ""}

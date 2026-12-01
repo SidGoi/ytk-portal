@@ -14,10 +14,25 @@ import { sortBatchesLatestFirst } from "@/lib/batchUtils";
 async function DashboardShell({ children }: { children: React.ReactNode }) {
   // Defer to request time before cookies/auth/Mongoose calls touch timestamps during prerendering.
   await connection();
-  const cookieStore = await cookies();
-  const [session, batchesList] = await Promise.all([
-    auth(),
-    connectDB().then(async () => {
+  const dbPromise = connectDB();
+  const [cookieStore, { session, liveUser }, batchesList] = await Promise.all([
+    cookies(),
+    auth().then(async (s) => {
+      const sUser = s?.user as { id?: string } | undefined;
+      if (!sUser?.id) return { session: s, liveUser: null };
+      await dbPromise;
+      const u = await User.findById(sUser.id)
+        .select("name role isPermanent permissions isActive")
+        .lean<{
+          name?: string;
+          role?: string;
+          isPermanent?: boolean;
+          permissions?: unknown;
+          isActive?: boolean;
+        } | null>();
+      return { session: s, liveUser: u };
+    }),
+    dbPromise.then(async () => {
       const store = await BatchStore.findOne({ key: "YTK_BATCHES" })
         .select("items")
         .lean<{ items?: Array<{ code: string; year: number; term: "F" | "S" }> } | null>();
@@ -34,22 +49,11 @@ async function DashboardShell({ children }: { children: React.ReactNode }) {
   let permissions = sessionUser?.permissions;
   let userName = session?.user?.name;
 
-  if (sessionUser?.id) {
-    const liveUser = await User.findById(sessionUser.id)
-      .select("name role isPermanent permissions isActive")
-      .lean<{
-        name?: string;
-        role?: string;
-        isPermanent?: boolean;
-        permissions?: unknown;
-        isActive?: boolean;
-      } | null>();
-    if (liveUser && liveUser.isActive !== false) {
-      role = liveUser.role || role;
-      isPermanent = liveUser.isPermanent ?? isPermanent;
-      permissions = liveUser.permissions ?? permissions;
-      userName = liveUser.name || userName;
-    }
+  if (liveUser && liveUser.isActive !== false) {
+    role = liveUser.role || role;
+    isPermanent = liveUser.isPermanent ?? isPermanent;
+    permissions = liveUser.permissions ?? permissions;
+    userName = liveUser.name || userName;
   }
   const savedBatchCode = cookieStore.get("ytk_active_batch")?.value || "";
 

@@ -25,11 +25,29 @@ export function SignOutButton({ collapsed = false }: { collapsed?: boolean }) {
     }
   };
 
+  const unregisterPushSubscription = async () => {
+    try {
+      if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
+      const reg = await navigator.serviceWorker.getRegistration();
+      const sub = await reg?.pushManager?.getSubscription();
+      if (sub) {
+        await fetch("/api/push/subscribe", {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ endpoint: sub.endpoint }),
+        }).catch(() => {});
+      }
+    } catch {
+      // Best-effort cleanup
+    }
+  };
+
   const handleSignOut = async () => {
     if (signingOut) return;
     setSigningOut(true);
 
     try {
+      await unregisterPushSubscription();
       let completed = false;
       await Promise.race([
         signOut({ redirect: false }).then(() => {

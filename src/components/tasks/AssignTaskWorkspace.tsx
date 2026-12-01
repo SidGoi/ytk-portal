@@ -503,7 +503,7 @@ export function AssignTaskWorkspace() {
             <label className="text-xs font-semibold text-slate-700 block">
               Repeat Schedule
             </label>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               {(
                 [
                   { key: "ONE_TIME", label: "One-Time", sub: "No refresh" },
@@ -629,18 +629,18 @@ export function AssignTaskWorkspace() {
         {/* Card 2: Assigned Task List & Management */}
         <div className="xl:col-span-7 space-y-4">
           {/* Summary Stats */}
-          <div className="grid grid-cols-3 gap-3">
-            <div className="rounded-2xl bg-white border border-slate-200/80 p-3.5 shadow-xs">
-              <p className="text-[11px] text-slate-500">Total Assigned</p>
-              <p className="text-xl font-bold text-slate-900">{tasks.length}</p>
+          <div className="grid grid-cols-3 gap-2 sm:gap-3">
+            <div className="rounded-2xl bg-white border border-slate-200/80 p-2.5 sm:p-3.5 shadow-xs">
+              <p className="text-[10px] sm:text-[11px] text-slate-500">Total Assigned</p>
+              <p className="text-lg sm:text-xl font-bold text-slate-900">{tasks.length}</p>
             </div>
-            <div className="rounded-2xl bg-amber-50/70 border border-amber-200 p-3.5">
-              <p className="text-[11px] text-amber-800">Pending Now</p>
-              <p className="text-xl font-bold text-amber-800">{pendingTotal}</p>
+            <div className="rounded-2xl bg-amber-50/70 border border-amber-200 p-2.5 sm:p-3.5">
+              <p className="text-[10px] sm:text-[11px] text-amber-800">Pending Now</p>
+              <p className="text-lg sm:text-xl font-bold text-amber-800">{pendingTotal}</p>
             </div>
-            <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200 p-3.5">
-              <p className="text-[11px] text-emerald-700">Completed</p>
-              <p className="text-xl font-bold text-emerald-700">{completedTotal}</p>
+            <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200 p-2.5 sm:p-3.5">
+              <p className="text-[10px] sm:text-[11px] text-emerald-700">Completed</p>
+              <p className="text-lg sm:text-xl font-bold text-emerald-700">{completedTotal}</p>
             </div>
           </div>
 

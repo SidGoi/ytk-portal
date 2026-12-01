@@ -449,7 +449,7 @@ export default function SevakDirectoryPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center flex-wrap gap-2">
             <h1 className="text-xl font-semibold text-slate-900">Sevak Directory</h1>
             <span className="rounded-lg bg-blue-50 border border-blue-200/70 px-2.5 py-0.5 text-xs font-semibold text-blue-700">
               {selectedBatch ? `Batch ${selectedBatch}` : "All Batches"}
@@ -1045,7 +1045,7 @@ export default function SevakDirectoryPage() {
           </table>
         </div>
 
-        <div className="flex items-center justify-between border-t border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#111] px-4 py-3 text-xs text-slate-600 dark:text-zinc-400 rounded-b-xl">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#111] px-4 py-3 text-xs text-slate-600 dark:text-zinc-400 rounded-b-xl">
           <span>
             Showing all <span className="font-semibold text-slate-900 dark:text-zinc-100">{sevaks.length}</span> matching Sevak(s)
             {meta?.totalInBatch ? ` out of ${meta.totalInBatch} in batch` : ""}

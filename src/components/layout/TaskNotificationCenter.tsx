@@ -12,6 +12,9 @@ import {
   ArrowRightLeft,
   ClipboardCheck,
   Pencil,
+  Smartphone,
+  Share,
+  X,
 } from "lucide-react";
 import {
   Dialog,
@@ -36,6 +39,18 @@ interface TaskNotificationDTO {
   createdAt: string;
 }
 
+function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const rawData = window.atob(base64);
+  const buffer = new ArrayBuffer(rawData.length);
+  const outputArray = new Uint8Array(buffer);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
 function formatRelative(iso: string): string {
   const ts = new Date(iso).getTime();
   if (Number.isNaN(ts)) return "";
@@ -52,13 +67,86 @@ export function TaskNotificationCenter() {
   const [unreadCount, setUnreadCount] = useState(0);
   const [notifications, setNotifications] = useState<TaskNotificationDTO[]>([]);
   const [popupQueue, setPopupQueue] = useState<TaskNotificationDTO[]>([]);
+
+  // Device Push State (Android, iOS Home Screen PWA, Desktop)
   const [browserPerm, setBrowserPerm] = useState<NotificationPermission | "unsupported">(
     "default"
   );
+  const [pushSubscribed, setPushSubscribed] = useState(false);
+  const [subscribingPush, setSubscribingPush] = useState(false);
+  const [testingPush, setTestingPush] = useState(false);
+  const [showPermissionPrompt, setShowPermissionPrompt] = useState(false);
+  const [iosNeedsInstall, setIosNeedsInstall] = useState(false);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const seenPopupIdsRef = useRef<Set<string>>(new Set());
   const firstFetchDoneRef = useRef(false);
+
+  const syncServiceWorkerAndPush = useCallback(async (askIfGrantedOnly = true) => {
+    if (typeof window === "undefined") return false;
+    if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+      return false;
+    }
+
+    try {
+      const reg = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+      await navigator.serviceWorker.ready;
+
+      const existingSub = await reg.pushManager.getSubscription();
+      if (existingSub) {
+        const subJson = existingSub.toJSON();
+        if (subJson.endpoint && subJson.keys?.p256dh && subJson.keys?.auth) {
+          await fetch("/api/push/subscribe", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              endpoint: subJson.endpoint,
+              keys: { p256dh: subJson.keys.p256dh, auth: subJson.keys.auth },
+            }),
+          });
+          setPushSubscribed(true);
+          return true;
+        }
+      }
+
+      if (askIfGrantedOnly && Notification.permission !== "granted") {
+        return false;
+      }
+
+      const keyRes = await fetch("/api/push/subscribe", { cache: "no-store" });
+      if (!keyRes.ok) return false;
+      const keyData = (await keyRes.json()) as { publicKey?: string };
+      if (!keyData.publicKey) return false;
+
+      const createdSub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(keyData.publicKey),
+      });
+      const createdJson = createdSub.toJSON();
+      if (!createdJson.endpoint || !createdJson.keys?.p256dh || !createdJson.keys?.auth) {
+        return false;
+      }
+
+      const saveRes = await fetch("/api/push/subscribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          endpoint: createdJson.endpoint,
+          keys: {
+            p256dh: createdJson.keys.p256dh,
+            auth: createdJson.keys.auth,
+          },
+        }),
+      });
+      if (saveRes.ok) {
+        setPushSubscribed(true);
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  }, []);
 
   const fetchNotifications = useCallback(async () => {
     try {
@@ -81,20 +169,8 @@ export function TaskNotificationCenter() {
           seenPopupIdsRef.current.add(item._id);
           if (firstFetchDoneRef.current) {
             toast.info(item.title, { description: item.message, duration: 5000 });
-            if (
-              typeof window !== "undefined" &&
-              "Notification" in window &&
-              Notification.permission === "granted"
-            ) {
-              try {
-                new Notification(item.title, { body: item.message });
-              } catch {
-                // Ignore Notification restriction inside embedded webviews
-              }
-            }
           }
         }
-        // Popup the unread task notification(s) visibly so the user notices immediately
         setPopupQueue((prev) => {
           const existingIds = new Set(prev.map((p) => p._id));
           return [...prev, ...unreadUnpopped.filter((u) => !existingIds.has(u._id))];
@@ -103,40 +179,63 @@ export function TaskNotificationCenter() {
 
       firstFetchDoneRef.current = true;
     } catch {
-      // Silently ignore transient polling failures
+      // Transient polling errors are ignored
     }
   }, []);
 
   useEffect(() => {
     let active = true;
     const init = async () => {
-      if (!active) return;
-      if (typeof window !== "undefined" && "Notification" in window) {
+      if (!active || typeof window === "undefined") return;
+
+      const ua = navigator.userAgent || "";
+      const isIos = /iphone|ipad|ipod/i.test(ua);
+      const isStandalone =
+        window.matchMedia("(display-mode: standalone)").matches ||
+        Boolean((navigator as { standalone?: boolean }).standalone);
+      const dismissedPrompt =
+        window.sessionStorage.getItem("ytk_push_prompt_dismissed") === "1";
+
+      if (isIos && !isStandalone) {
+        setIosNeedsInstall(true);
+        if (!dismissedPrompt) setShowPermissionPrompt(true);
+      } else if ("Notification" in window) {
         setBrowserPerm(Notification.permission);
+        if (Notification.permission === "granted") {
+          await syncServiceWorkerAndPush(true);
+        } else if (Notification.permission === "default" && !dismissedPrompt) {
+          setShowPermissionPrompt(true);
+        }
       } else {
         setBrowserPerm("unsupported");
       }
+
       await fetchNotifications();
     };
     void Promise.resolve().then(init);
 
+    // Poll every 25s when tab is active + immediately on tab return / window focus
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") {
         void fetchNotifications();
       }
-    }, 12_000);
+    }, 25_000);
 
-    const onFocus = () => {
-      void fetchNotifications();
+    const onVisibleOrFocus = () => {
+      if (document.visibilityState === "visible") {
+        void fetchNotifications();
+      }
     };
-    window.addEventListener("focus", onFocus);
+    window.addEventListener("focus", onVisibleOrFocus);
+    document.addEventListener("visibilitychange", onVisibleOrFocus);
 
     return () => {
       active = false;
       window.clearInterval(timer);
-      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("focus", onVisibleOrFocus);
+      document.removeEventListener("visibilitychange", onVisibleOrFocus);
     };
-  }, [fetchNotifications]);
+  }, [fetchNotifications, syncServiceWorkerAndPush]);
 
   useEffect(() => {
     const handleOutside = (e: MouseEvent) => {
@@ -147,6 +246,64 @@ export function TaskNotificationCenter() {
     document.addEventListener("mousedown", handleOutside);
     return () => document.removeEventListener("mousedown", handleOutside);
   }, []);
+
+  const handleEnableDevicePush = async () => {
+    if (typeof window === "undefined" || !("Notification" in window)) {
+      toast.error("Push notifications are not supported on this browser.");
+      return;
+    }
+    setSubscribingPush(true);
+    try {
+      const perm = await Notification.requestPermission();
+      setBrowserPerm(perm);
+      if (perm !== "granted") {
+        toast.error(
+          perm === "denied"
+            ? "Notifications were blocked. Enable notifications in browser/site settings."
+            : "Notification permission was not granted."
+        );
+        return;
+      }
+
+      const ok = await syncServiceWorkerAndPush(false);
+      if (ok) {
+        setShowPermissionPrompt(false);
+        toast.success("Device push notifications enabled! Alerts will arrive even when the app is closed.");
+      } else {
+        toast.error("Permission granted, but background push setup needs HTTPS or Service Worker support.");
+      }
+    } catch {
+      toast.error("Unable to enable device notifications.");
+    } finally {
+      setSubscribingPush(false);
+    }
+  };
+
+  const handleTestPush = async () => {
+    setTestingPush(true);
+    try {
+      const res = await fetch("/api/push/test", { method: "POST" });
+      const data = (await res.json()) as { error?: string; sent?: number };
+      if (!res.ok) {
+        toast.error(data.error || "Could not send test push notification.");
+        return;
+      }
+      toast.success("Test push notification sent to your device!");
+    } catch {
+      toast.error("Failed to send test push notification.");
+    } finally {
+      setTestingPush(false);
+    }
+  };
+
+  const dismissPrompt = () => {
+    setShowPermissionPrompt(false);
+    try {
+      window.sessionStorage.setItem("ytk_push_prompt_dismissed", "1");
+    } catch {
+      // Ignore storage error
+    }
+  };
 
   const acknowledgeNotification = async (id: string, navigateToTasks = false) => {
     setNotifications((prev) =>
@@ -178,17 +335,6 @@ export function TaskNotificationCenter() {
     });
   };
 
-  const requestDesktopAlerts = async () => {
-    if (typeof window === "undefined" || !("Notification" in window)) return;
-    try {
-      const perm = await Notification.requestPermission();
-      setBrowserPerm(perm);
-      if (perm === "granted") toast.success("Desktop task alerts enabled.");
-    } catch {
-      toast.error("Unable to enable desktop notifications.");
-    }
-  };
-
   const activePopup = popupQueue[0] || null;
 
   const renderTypeIcon = (type: TaskNotificationDTO["type"]) => {
@@ -208,7 +354,7 @@ export function TaskNotificationCenter() {
             if (!openMenu) void fetchNotifications();
           }}
           aria-label="Task Notifications"
-          title="Task Notifications"
+          title="Task & Device Notifications"
           className="relative flex items-center justify-center w-9 h-9 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#161616] text-slate-600 dark:text-zinc-300 hover:text-slate-900 hover:bg-slate-50 transition-colors cursor-pointer"
         >
           <Bell className="w-4 h-4" />
@@ -220,12 +366,12 @@ export function TaskNotificationCenter() {
         </button>
 
         {openMenu && (
-          <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl bg-white dark:bg-[#141414] border border-slate-200 dark:border-zinc-800 shadow-xl z-50 overflow-hidden">
+          <div className="fixed inset-x-3 top-16 sm:inset-x-auto sm:absolute sm:right-0 sm:top-full sm:mt-2 sm:w-96 rounded-2xl bg-white dark:bg-[#141414] border border-slate-200 dark:border-zinc-800 shadow-xl z-50 overflow-hidden">
             <div className="px-4 py-3 border-b border-slate-100 dark:border-zinc-800 flex items-center justify-between gap-2 bg-slate-50/70 dark:bg-[#1a1a1a]">
               <div className="flex items-center gap-2">
                 <BellRing className="w-4 h-4 text-blue-600" />
                 <span className="text-xs font-semibold text-slate-900 dark:text-zinc-100">
-                  Task Notifications
+                  Notifications
                 </span>
                 {unreadCount > 0 && (
                   <span className="px-1.5 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-semibold">
@@ -234,15 +380,6 @@ export function TaskNotificationCenter() {
                 )}
               </div>
               <div className="flex items-center gap-2">
-                {browserPerm === "default" && (
-                  <button
-                    type="button"
-                    onClick={() => void requestDesktopAlerts()}
-                    className="text-[11px] font-medium text-indigo-600 hover:underline cursor-pointer"
-                  >
-                    Desktop Alerts
-                  </button>
-                )}
                 {unreadCount > 0 && (
                   <button
                     type="button"
@@ -256,7 +393,54 @@ export function TaskNotificationCenter() {
               </div>
             </div>
 
-            <div className="max-h-96 overflow-y-auto divide-y divide-slate-100 dark:divide-zinc-800">
+            {/* Device Push Status Strip */}
+            <div className="px-4 py-2.5 bg-slate-50/80 dark:bg-zinc-900/60 border-b border-slate-100 dark:border-zinc-800 flex items-center justify-between gap-2 text-[11px]">
+              {iosNeedsInstall ? (
+                <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300">
+                  <Share className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    iOS Push: Tap <strong>Share → Add to Home Screen</strong>, then reopen app.
+                  </span>
+                </div>
+              ) : pushSubscribed ? (
+                <>
+                  <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-400">
+                    <Smartphone className="w-3.5 h-3.5" />
+                    Device Push Active
+                  </span>
+                  <button
+                    type="button"
+                    disabled={testingPush}
+                    onClick={() => void handleTestPush()}
+                    className="font-semibold text-blue-600 hover:underline cursor-pointer disabled:opacity-50"
+                  >
+                    {testingPush ? "Sending..." : "Test Push"}
+                  </button>
+                </>
+              ) : browserPerm === "denied" ? (
+                <span className="text-rose-600 font-medium">
+                  Blocked in device browser settings
+                </span>
+              ) : browserPerm !== "unsupported" ? (
+                <>
+                  <span className="text-slate-600 dark:text-zinc-300">
+                    Get alerts even when app is closed
+                  </span>
+                  <button
+                    type="button"
+                    disabled={subscribingPush}
+                    onClick={() => void handleEnableDevicePush()}
+                    className="font-semibold text-blue-600 hover:underline cursor-pointer shrink-0 disabled:opacity-50"
+                  >
+                    {subscribingPush ? "Enabling..." : "Enable Push"}
+                  </button>
+                </>
+              ) : (
+                <span className="text-slate-500">In-app task alerts active</span>
+              )}
+            </div>
+
+            <div className="max-h-80 overflow-y-auto divide-y divide-slate-100 dark:divide-zinc-800">
               {notifications.length === 0 ? (
                 <div className="py-10 px-4 text-center text-xs text-slate-500">
                   No task notifications yet.
@@ -297,6 +481,61 @@ export function TaskNotificationCenter() {
         )}
       </div>
 
+      {/* Floating Mobile/Desktop Device Notification Permission Prompt */}
+      {showPermissionPrompt && !pushSubscribed && (
+        <div className="fixed bottom-4 inset-x-3 sm:inset-x-auto sm:right-5 sm:max-w-sm z-40 rounded-2xl bg-white dark:bg-[#161616] border border-blue-200 dark:border-zinc-700 shadow-2xl p-4 space-y-2.5 print:hidden">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-start gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                <Smartphone className="w-4 h-4" />
+              </div>
+              <div className="space-y-0.5">
+                <p className="text-xs font-semibold text-slate-900 dark:text-zinc-100">
+                  {iosNeedsInstall
+                    ? "Enable iPhone / iPad Push Alerts"
+                    : "Turn On Device Task Notifications"}
+                </p>
+                <p className="text-[11px] text-slate-600 dark:text-zinc-400 leading-snug">
+                  {iosNeedsInstall
+                    ? "Tap Share → Add to Home Screen in Safari, then open YTK Portal from your Home Screen to get notifications even when closed."
+                    : "Receive assigned tasks and reminders right in your Android, iOS, or Desktop notification panel even when the web app is closed."}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={dismissPrompt}
+              aria-label="Dismiss notification prompt"
+              className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          {!iosNeedsInstall && (
+            <div className="flex items-center justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={dismissPrompt}
+                className="h-8 rounded-xl text-[11px] cursor-pointer"
+              >
+                Later
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={subscribingPush}
+                onClick={() => void handleEnableDevicePush()}
+                className="h-8 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[11px] cursor-pointer"
+              >
+                {subscribingPush ? "Allowing..." : "Allow Notifications"}
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Prominent Popup Modal for Unread Task Notifications / Reminders */}
       <Dialog
         open={Boolean(activePopup)}
@@ -306,13 +545,13 @@ export function TaskNotificationCenter() {
           }
         }}
       >
-        <DialogContent className="sm:max-w-md rounded-2xl p-6">
+        <DialogContent className="sm:max-w-md rounded-2xl p-5 sm:p-6">
           <DialogHeader>
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center shrink-0">
                 {activePopup && renderTypeIcon(activePopup.type)}
               </div>
-              <div className="space-y-1">
+              <div className="space-y-1 text-left">
                 <DialogTitle className="text-base font-semibold text-slate-900">
                   {activePopup?.title || "Task Notification"}
                 </DialogTitle>

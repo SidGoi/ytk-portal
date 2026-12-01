@@ -837,7 +837,7 @@ export function MasterDataHub() {
             </div>
           </div>
 
-          <div className="max-h-[66vh] overflow-y-auto p-2.5 space-y-4">
+          <div className="max-h-[38vh] lg:max-h-[66vh] overflow-y-auto p-2.5 space-y-4">
             {filteredRegistryByGroup.map(({ group, items: groupItems }) => (
               <div key={group} className="space-y-1">
                 <button

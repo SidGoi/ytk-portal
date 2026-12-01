@@ -76,14 +76,16 @@ function getCityLabel(cityVillage?: string | { name?: string }): string {
 
 async function DashboardMetrics() {
   await connection();
-  const [cookieStore, , taskActor] = await Promise.all([
+  const dbPromise = connectDB();
+  const [cookieStore, taskActor, store] = await Promise.all([
     cookies(),
-    connectDB(),
     getLiveTaskActor(),
+    dbPromise.then(() =>
+      BatchStore.findOne({ key: "YTK_BATCHES" }).select("items").lean()
+    ),
   ]);
 
   const savedBatchCode = cookieStore.get("ytk_active_batch")?.value || "";
-  const store = await BatchStore.findOne({ key: "YTK_BATCHES" }).select("items").lean();
   if (!(store as { items?: unknown[] } | null)?.items?.length) {
     await ensureBatchesSyncedToMasters();
   }

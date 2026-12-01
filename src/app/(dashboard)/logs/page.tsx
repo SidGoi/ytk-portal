@@ -849,7 +849,7 @@ export default function AuditLogsPage() {
         </div>
 
         {isSuperAdmin && logs.length > 0 && selectedIds.length > 0 && (
-          <div className="flex items-center justify-between px-4 py-2.5 border-t border-slate-200 dark:border-zinc-800 bg-blue-50/50 dark:bg-blue-950/20 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-t border-slate-200 dark:border-zinc-800 bg-blue-50/50 dark:bg-blue-950/20 text-xs">
             <span className="inline-flex items-center gap-1.5 font-medium text-blue-700 dark:text-blue-300">
               <CheckSquare className="w-4 h-4" />
               {selectedIds.length} audit log(s) selected

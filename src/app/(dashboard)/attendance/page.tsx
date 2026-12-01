@@ -206,7 +206,7 @@ export default function AttendancePage() {
 
       {/* Blank Data Table Shell */}
       <Card className="overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-slate-200 dark:border-zinc-800 flex items-center justify-between gap-3">
+        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
           <div className="flex items-center gap-2">
             <CalendarCheck className="w-4 h-4 text-brand" />
             <h2 className="text-sm font-semibold text-slate-900 dark:text-zinc-100">

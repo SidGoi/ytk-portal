@@ -6,6 +6,7 @@ import type { AssignedTaskFrequency, AssignedTaskType } from "@/models/AssignedT
 import TaskCycleLog from "@/models/TaskCycleLog";
 import TaskNotification, { type TaskNotificationType } from "@/models/TaskNotification";
 import User from "@/models/User";
+import { sendWebPushToUser } from "@/lib/webPushServer";
 
 export interface TaskActor {
   id: string;
@@ -62,11 +63,10 @@ export interface AssignedTaskDTO {
 }
 
 export async function getLiveTaskActor(): Promise<TaskActor | null> {
-  const session = await auth();
+  const [session] = await Promise.all([auth(), connectDB()]);
   const sessionUser = session?.user as { id?: string } | undefined;
   if (!sessionUser?.id) return null;
 
-  await connectDB();
   const user = await User.findById(sessionUser.id)
     .select("name email role isActive isPermanent permissions")
     .lean<{
@@ -151,6 +151,12 @@ export async function createTaskNotification(params: {
       frequency: params.frequency || "ONE_TIME",
       actorName: params.actorName,
       isRead: false,
+    });
+    await sendWebPushToUser(params.recipientId.toString(), {
+      title: params.title,
+      body: params.message,
+      url: "/tasks",
+      tag: `ytk-${params.type.toLowerCase()}`,
     });
   } catch (err) {
     console.error("Failed to create task notification:", err);

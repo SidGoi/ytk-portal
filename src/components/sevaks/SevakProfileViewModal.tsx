@@ -236,7 +236,7 @@ export function SevakProfileViewModal({
         ) : (
           <div className="flex flex-col max-h-[86dvh]">
             {/* Minimal Clean Header */}
-            <div className="px-6 pt-5 pb-4 pr-12 border-b border-slate-100 dark:border-zinc-800 shrink-0">
+            <div className="px-4 sm:px-6 pt-4 sm:pt-5 pb-3.5 pr-11 border-b border-slate-100 dark:border-zinc-800 shrink-0">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-center gap-3.5 min-w-0">
                   {primaryPhoto ? (
@@ -284,7 +284,7 @@ export function SevakProfileViewModal({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <Button
                     type="button"
                     size="sm"
@@ -310,7 +310,7 @@ export function SevakProfileViewModal({
               </div>
 
               {/* Minimal Underline Tabs */}
-              <div className="flex items-center gap-5 mt-4 -mb-4 border-t border-slate-100 dark:border-zinc-800/80 pt-2.5 overflow-x-auto">
+              <div className="flex items-center gap-4 sm:gap-5 mt-4 -mb-3.5 border-t border-slate-100 dark:border-zinc-800/80 pt-2.5 overflow-x-auto">
                 {[
                   { id: "overview" as const, label: "Overview" },
                   { id: "academics" as const, label: "Education, Work & Family" },
@@ -334,7 +334,7 @@ export function SevakProfileViewModal({
             </div>
 
             {/* Clean Scrollable Content */}
-            <div className="overflow-y-auto px-6 py-4 divide-y divide-slate-100 dark:divide-zinc-800">
+            <div className="overflow-y-auto px-4 sm:px-6 py-4 divide-y divide-slate-100 dark:divide-zinc-800">
               {tab === "overview" && (
                 <>
                   {secondaryPhoto && (

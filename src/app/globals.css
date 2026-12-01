@@ -154,6 +154,12 @@
   }
   html {
     @apply font-sans;
+    overflow-x: clip;
+  }
+  button,
+  a,
+  [role="button"] {
+    touch-action: manipulation;
   }
   .dark input:not([type="checkbox"]):not([type="radio"]),
   .dark select,

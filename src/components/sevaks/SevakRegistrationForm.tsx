@@ -3196,8 +3196,8 @@ export function SevakRegistrationForm({
       )}
 
       {/* Clean Numbered Stepper with Line Progress */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs">
-        <div className="grid grid-cols-2 sm:grid-cols-6 gap-2">
+      <div className="bg-white p-3 sm:p-4 rounded-2xl border border-slate-200/80 shadow-xs">
+        <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5 sm:gap-2">
           {STEPS.map((label, idx) => {
             const isCompleted = idx < step;
             const isCurrent = idx === step;
@@ -6486,12 +6486,12 @@ export function SevakRegistrationForm({
       )}
 
       {/* Wizard Footer Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 pt-2">
         <button
           type="button"
           disabled={step === 0 || submitting}
           onClick={() => setStep(step - 1)}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 sm:px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
           Previous

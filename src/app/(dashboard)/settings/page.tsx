@@ -1088,7 +1088,7 @@ export default function SettingsPage() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Account Security */}
         <div className="bg-white dark:bg-[#111] rounded-2xl border border-slate-200/80 dark:border-zinc-800 shadow-xs overflow-hidden">
-          <div className="p-5 border-b border-slate-200 dark:border-zinc-800 flex items-center justify-between gap-3">
+          <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <div className="w-9 h-9 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
                 <ShieldCheck className="w-4 h-4" />

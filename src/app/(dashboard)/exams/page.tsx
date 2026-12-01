@@ -1419,7 +1419,7 @@ export default function ExamModulePage() {
 
                   return (
                     <>
-                      <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 text-center">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2 text-center">
                         <div className="rounded-lg border border-slate-200 p-2">
                           <div className="text-[10px] text-slate-500">Students</div>
                           <div className="font-bold">{summary.totalStudents}</div>

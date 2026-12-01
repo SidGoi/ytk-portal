@@ -33,12 +33,14 @@ export default auth((req) => {
     | undefined;
   const isLoggedIn = Boolean(sessionUser);
 
-  // Public authentication, self-registration invite portal, and geo lookup endpoints
+  // Public authentication, PWA assets, self-registration invite portal, and geo lookup endpoints
   if (
     pathname.startsWith("/api/auth") ||
     pathname.startsWith("/api/public") ||
     pathname === "/api/locations" ||
     pathname === "/api/seed" ||
+    pathname === "/sw.js" ||
+    pathname === "/manifest.webmanifest" ||
     pathname.startsWith("/register/")
   ) {
     return NextResponse.next();
@@ -126,6 +128,6 @@ export default auth((req) => {
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|api/upload|.*\\.(?:png|jpg|jpeg|svg|webp|ico)$).*)",
+    "/((?!_next/static|_next/image|favicon.ico|sw\\.js|manifest\\.webmanifest|api/upload|.*\\.(?:png|jpg|jpeg|svg|webp|ico)$).*)",
   ],
 };

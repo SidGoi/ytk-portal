@@ -35,11 +35,11 @@ function isAdminRole(role?: string) {
 
 export async function GET(req: Request) {
   try {
-    const session = await auth();
+    const [session] = await Promise.all([
+      auth(),
+      connectDB().then(() => ensureMasterCollectionConsolidated()),
+    ]);
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
-    await connectDB();
-    await ensureMasterCollectionConsolidated();
 
     const { searchParams } = new URL(req.url);
     const summary = searchParams.get("summary");

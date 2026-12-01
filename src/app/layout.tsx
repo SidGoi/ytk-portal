@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import Script from "next/script";
 import { Google_Sans } from "next/font/google";
 import { Toaster } from "@/components/ui/sonner";
@@ -11,10 +11,27 @@ const googleSans = Google_Sans({
   display: "swap",
 });
 
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#2563eb",
+};
+
 export const metadata: Metadata = {
   title: "Yuva Talim Kendra — Satra Management Portal",
   description:
     "Sevak Registration, Room Allocation, Seating Arrangement, Exams, and Group Management System",
+  manifest: "/manifest.webmanifest",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "YTK Portal",
+  },
+  icons: {
+    icon: "/logo.png",
+    apple: "/logo.png",
+  },
 };
 
 

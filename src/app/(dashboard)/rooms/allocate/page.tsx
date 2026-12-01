@@ -4,7 +4,10 @@ import * as XLSX from "xlsx";
 import { format } from "date-fns";
 import { toast } from "sonner";
 import { useBatch } from "@/context/BatchContext";
-import { ROOM_ALLOCATION_CRITERIA } from "@/lib/engines/roomAllocator";
+import {
+  ROOM_ALLOCATION_CRITERIA,
+  pickNextVyavasthaNumber,
+} from "@/lib/engines/roomAllocator";
 import {
   downloadRoomListPdf,
   ROOM_PDF_COLUMN_DEFS,
@@ -43,6 +46,10 @@ import {
   FileText,
   ChevronDown,
   Check,
+  GripVertical,
+  RotateCcw,
+  Save,
+  ArrowLeftRight,
 } from "lucide-react";
 
 const DEFAULT_SIDES = ["Left Wing", "Right Wing"];
@@ -57,6 +64,8 @@ interface SevakSummary {
   personal?: {
     firstName?: string;
     lastName?: string;
+    latestPhotoUrl?: string;
+    sevakPhotoUrl?: string;
   };
 }
 
@@ -108,26 +117,17 @@ interface AllocationHistoryRow {
   updatedBy: string;
 }
 
-interface LeaderHistoryRow {
-  _id: string;
-  roomNumber: string;
-  previousLeaderName?: string;
-  sevakName: string;
-  sevakYtkId: string;
-  isActive: boolean;
-  updatedBy: string;
-}
-
 interface MasterOptionRow {
   name?: string;
 }
 
 type TabId = "master" | "allocate" | "roomwise" | "history";
-type DefaultSleepingMode = "AUTO" | "Bed" | "Bedding";
 
-interface SelectedSevakEntry {
+interface BoardAssignment {
+  roomId: string;
   sleepingType: "Bed" | "Bedding";
   vyavasthaNumber: number | null;
+  isLeader?: boolean;
 }
 
 const DEFAULT_PDF_ROOM_COLS: RoomPdfColumnKey[] = [
@@ -149,19 +149,54 @@ const DEFAULT_PDF_SEVAK_COLS: SevakPdfColumnKey[] = [
   "sleepingType",
 ];
 
+function SevakAvatar({
+  sevak,
+  size = "md",
+}: {
+  sevak: SevakSummary;
+  size?: "sm" | "md";
+}) {
+  const [failed, setFailed] = useState(false);
+  const avatarUrl = sevak.personal?.latestPhotoUrl || sevak.personal?.sevakPhotoUrl || "";
+  const fullName =
+    `${sevak.personal?.firstName || ""} ${sevak.personal?.lastName || ""}`.trim() ||
+    sevak.ytkId;
+  const initial = (sevak.personal?.firstName?.[0] || sevak.ytkId?.[0] || "S").toUpperCase();
+  const dim = size === "sm" ? "w-7 h-7 text-[11px]" : "w-8 h-8 text-xs";
+
+  if (avatarUrl && !failed) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={avatarUrl}
+        alt={fullName}
+        onError={() => setFailed(true)}
+        className={`${dim} rounded-full object-cover border border-slate-200 bg-slate-100 shrink-0`}
+      />
+    );
+  }
+
+  return (
+    <div
+      title={fullName}
+      className={`${dim} rounded-full bg-blue-50 border border-blue-200/80 text-blue-700 font-bold flex items-center justify-center shrink-0`}
+    >
+      {initial}
+    </div>
+  );
+}
+
 export default function RoomManagementPage() {
   const { selectedBatch } = useBatch();
   const [tab, setTab] = useState<TabId>("master");
   const [rooms, setRooms] = useState<RoomRow[]>([]);
   const [sevaks, setSevaks] = useState<SevakSummary[]>([]);
   const [allocHistory, setAllocHistory] = useState<AllocationHistoryRow[]>([]);
-  const [leaderHistory, setLeaderHistory] = useState<LeaderHistoryRow[]>([]);
   const [floorOptions, setFloorOptions] = useState<string[]>([]);
   const [sideOptions, setSideOptions] = useState<string[]>(DEFAULT_SIDES);
   const [configOptions, setConfigOptions] = useState<string[]>([]);
   const [page, setPage] = useState(1);
   const [allocHistoryPage, setAllocHistoryPage] = useState(1);
-  const [leaderHistoryPage, setLeaderHistoryPage] = useState(1);
   const [loading, setLoading] = useState(true);
 
   // Room Master Form & Edit state
@@ -178,15 +213,20 @@ export default function RoomManagementPage() {
     beddingCount: 2,
   });
 
-  // Multi-Sevak Manual Allocation State (No duration)
-  const [allocatingManual, setAllocatingManual] = useState(false);
+  // Interactive Room Allocation Board State
   const [manualRoomId, setManualRoomId] = useState("");
-  const [defaultSleepingMode, setDefaultSleepingMode] = useState<DefaultSleepingMode>("AUTO");
-  const [sevakSearch, setSevakSearch] = useState("");
-  const [onlyUnallocatedPicker, setOnlyUnallocatedPicker] = useState(false);
-  const [selectedSevakMap, setSelectedSevakMap] = useState<
-    Record<string, SelectedSevakEntry>
-  >({});
+  const [boardDraft, setBoardDraft] = useState<Record<string, BoardAssignment> | null>(null);
+  const [savingBoard, setSavingBoard] = useState(false);
+  const [autoPanelOpen, setAutoPanelOpen] = useState(true);
+  const [boardSevakSearch, setBoardSevakSearch] = useState("");
+  const [boardRoomSearch, setBoardRoomSearch] = useState("");
+  const [boardFloorFilter, setBoardFloorFilter] = useState("");
+  const [boardSideFilter, setBoardSideFilter] = useState("");
+  const [unassignedSelectedIds, setUnassignedSelectedIds] = useState<string[]>([]);
+  const [draggedBoardSevakId, setDraggedBoardSevakId] = useState<string | null>(null);
+  const [dragOverBoardRoomId, setDragOverBoardRoomId] = useState<string | null>(null);
+  const [dragOverBoardSevakId, setDragOverBoardSevakId] = useState<string | null>(null);
+  const [dragOverBoardUnassigned, setDragOverBoardUnassigned] = useState(false);
 
   // PDF Export Customization Modal State
   const [pdfDialogOpen, setPdfDialogOpen] = useState(false);
@@ -224,14 +264,13 @@ export default function RoomManagementPage() {
   const [allocModeFilter, setAllocModeFilter] = useState("");
   const [allocTypeFilter, setAllocTypeFilter] = useState("");
 
-  const [leaderSearch, setLeaderSearch] = useState("");
-  const [leaderRoomFilter, setLeaderRoomFilter] = useState("");
-  const [leaderStatusFilter, setLeaderStatusFilter] = useState<"" | "ACTIVE" | "ENDED">("");
-
   // Room-wise Sevaks & Inline Leader Assignment State
   const [roomwiseFloor, setRoomwiseFloor] = useState("");
   const [roomwiseSide, setRoomwiseSide] = useState("");
   const [selectedRoomwiseId, setSelectedRoomwiseId] = useState("");
+  const [roomwiseAllSearch, setRoomwiseAllSearch] = useState("");
+  const [showUnoccupiedPanel, setShowUnoccupiedPanel] = useState(false);
+  const [unoccupiedTab, setUnoccupiedTab] = useState<"EMPTY" | "VACANT">("EMPTY");
   const [selectedLeaderSevakId, setSelectedLeaderSevakId] = useState("");
   const [savingLeader, setSavingLeader] = useState(false);
 
@@ -264,17 +303,15 @@ export default function RoomManagementPage() {
 
   const loadRoomBundle = useCallback(async () => {
     const batchParam = selectedBatch ? `?batch=${encodeURIComponent(selectedBatch)}` : "";
-    const [rRes, sList, ahRes, lhRes] = await Promise.all([
+    const [rRes, sList, ahRes] = await Promise.all([
       fetch(`/api/room${batchParam}`).then(async (r) => (r.ok ? r.json() : [])),
       fetchAllSevaks(selectedBatch),
       fetch(`/api/room/allocate${batchParam}`).then(async (r) => (r.ok ? r.json() : [])),
-      fetch(`/api/room/leader${batchParam}`).then(async (r) => (r.ok ? r.json() : [])),
     ]);
     return {
       rooms: Array.isArray(rRes) ? (rRes as RoomRow[]) : [],
       sevaks: Array.isArray(sList) ? sList : [],
       allocHistory: Array.isArray(ahRes) ? (ahRes as AllocationHistoryRow[]) : [],
-      leaderHistory: Array.isArray(lhRes) ? (lhRes as LeaderHistoryRow[]) : [],
     };
   }, [fetchAllSevaks, selectedBatch]);
 
@@ -284,7 +321,6 @@ export default function RoomManagementPage() {
       setRooms(data.rooms);
       setSevaks(data.sevaks);
       setAllocHistory(data.allocHistory);
-      setLeaderHistory(data.leaderHistory);
       if (selectedRoomwiseId) {
         const updatedRoom = data.rooms.find((r) => r._id === selectedRoomwiseId);
         setSelectedLeaderSevakId(
@@ -308,10 +344,9 @@ export default function RoomManagementPage() {
         setRooms(data.rooms);
         setSevaks(data.sevaks);
         setAllocHistory(data.allocHistory);
-        setLeaderHistory(data.leaderHistory);
-        setSelectedSevakMap({});
+        setBoardDraft(null);
+        setUnassignedSelectedIds([]);
         setAllocHistoryPage(1);
-        setLeaderHistoryPage(1);
       })
       .catch(() => {
         if (active) toast.error("Failed to load room data.");
@@ -523,11 +558,6 @@ export default function RoomManagementPage() {
     }
   };
 
-  const selectedManualRoom = useMemo(
-    () => rooms.find((r) => r._id === manualRoomId) || null,
-    [rooms, manualRoomId]
-  );
-
   // Compute live allocation lookup per Sevak in active batch
   const sevakAllocationMap = useMemo(() => {
     const map: Record<
@@ -559,115 +589,96 @@ export default function RoomManagementPage() {
     return map;
   }, [rooms]);
 
-  // Compute remaining capacity of selected room accounting for selected Sevaks already in that room
-  const selectedRoomCapacity = useMemo(() => {
-    if (!selectedManualRoom) return null;
-    const selectedIds = new Set(Object.keys(selectedSevakMap));
-    const existingOthers = (selectedManualRoom.occupants || []).filter(
-      (o) => o.sevakId?._id && !selectedIds.has(o.sevakId._id)
-    );
-    const otherBeds = existingOthers.filter((o) => o.sleepingType === "Bed").length;
-    const otherBedding = existingOthers.filter((o) => o.sleepingType === "Bedding").length;
-
-    const chosenBeds = Object.values(selectedSevakMap).filter(
-      (v) => v.sleepingType === "Bed"
-    ).length;
-    const chosenBedding = Object.values(selectedSevakMap).filter(
-      (v) => v.sleepingType === "Bedding"
-    ).length;
-
-    return {
-      availOcc: Math.max(0, selectedManualRoom.roomOccupancy - existingOthers.length),
-      availBeds: Math.max(0, selectedManualRoom.bedCount - otherBeds),
-      availBedding: Math.max(0, selectedManualRoom.beddingCount - otherBedding),
-      chosenTotal: selectedIds.size,
-      chosenBeds,
-      chosenBedding,
-    };
-  }, [selectedManualRoom, selectedSevakMap]);
-
-  const pickSleepingTypeForNext = useCallback(
-    (currentMap: Record<string, SelectedSevakEntry>): "Bed" | "Bedding" => {
-      if (defaultSleepingMode === "Bed" || defaultSleepingMode === "Bedding") {
-        return defaultSleepingMode;
+  // Interactive Room Allocation Board state derivations & handlers
+  const serverBoardMap = useMemo(() => {
+    const map: Record<string, BoardAssignment> = {};
+    for (const r of rooms) {
+      const leaderId = r.activeLeader?.sevakId ? String(r.activeLeader.sevakId) : "";
+      for (const occ of r.occupants || []) {
+        const sid = occ.sevakId?._id ? String(occ.sevakId._id) : "";
+        if (!sid) continue;
+        map[sid] = {
+          roomId: r._id,
+          sleepingType: occ.sleepingType === "Bedding" ? "Bedding" : "Bed",
+          vyavasthaNumber: occ.vyavasthaNumber ?? null,
+          isLeader: Boolean(leaderId && leaderId === sid),
+        };
       }
-      if (!selectedManualRoom) return "Bed";
-      const chosenIds = new Set(Object.keys(currentMap));
-      const otherOccupants = (selectedManualRoom.occupants || []).filter(
-        (o) => o.sevakId?._id && !chosenIds.has(o.sevakId._id)
-      );
-      const usedBeds =
-        otherOccupants.filter((o) => o.sleepingType === "Bed").length +
-        Object.values(currentMap).filter((v) => v.sleepingType === "Bed").length;
-      return usedBeds < selectedManualRoom.bedCount ? "Bed" : "Bedding";
-    },
-    [defaultSleepingMode, selectedManualRoom]
+    }
+    return map;
+  }, [rooms]);
+
+  const effectiveBoard = useMemo(
+    () => boardDraft ?? serverBoardMap,
+    [boardDraft, serverBoardMap]
   );
 
-  const toggleSevakSelection = (sevakId: string) => {
-    setSelectedSevakMap((prev) => {
-      if (prev[sevakId]) {
-        const next = { ...prev };
-        delete next[sevakId];
-        return next;
+  const boardChangeCount = useMemo(() => {
+    if (!boardDraft) return 0;
+    const allIds = new Set([...Object.keys(serverBoardMap), ...Object.keys(boardDraft)]);
+    let changes = 0;
+    for (const id of allIds) {
+      const prev = serverBoardMap[id];
+      const next = boardDraft[id];
+      if (!prev && !next) continue;
+      if (
+        !prev ||
+        !next ||
+        prev.roomId !== next.roomId ||
+        prev.sleepingType !== next.sleepingType ||
+        (prev.vyavasthaNumber ?? null) !== (next.vyavasthaNumber ?? null)
+      ) {
+        changes++;
       }
-      const nextType = pickSleepingTypeForNext(prev);
-      return {
-        ...prev,
-        [sevakId]: { sleepingType: nextType, vyavasthaNumber: null },
-      };
-    });
-  };
+    }
+    return changes;
+  }, [boardDraft, serverBoardMap]);
 
-  const setSelectedSevakSleepingType = (sevakId: string, type: "Bed" | "Bedding") => {
-    setSelectedSevakMap((prev) => {
-      const current = prev[sevakId];
-      const keepVyavastha =
-        current?.vyavasthaNumber &&
-        selectedManualRoom &&
-        ((type === "Bed" && current.vyavasthaNumber <= selectedManualRoom.bedCount) ||
-          (type === "Bedding" && current.vyavasthaNumber > selectedManualRoom.bedCount))
-          ? current.vyavasthaNumber
-          : null;
-      return {
-        ...prev,
-        [sevakId]: { sleepingType: type, vyavasthaNumber: keepVyavastha },
-      };
-    });
-  };
+  const roomsById = useMemo(() => {
+    const map: Record<string, RoomRow> = {};
+    for (const r of rooms) map[r._id] = r;
+    return map;
+  }, [rooms]);
 
-  const setSelectedSevakVyavastha = (sevakId: string, vyav: number | null) => {
-    setSelectedSevakMap((prev) => {
-      const current = prev[sevakId];
-      if (!current) return prev;
-      let nextType = current.sleepingType;
-      if (vyav !== null && selectedManualRoom) {
-        nextType = vyav <= selectedManualRoom.bedCount ? "Bed" : "Bedding";
-      }
-      return {
-        ...prev,
-        [sevakId]: { sleepingType: nextType, vyavasthaNumber: vyav },
-      };
-    });
-  };
+  const sevaksById = useMemo(() => {
+    const map: Record<string, SevakSummary> = {};
+    for (const s of sevaks) map[s._id] = s;
+    return map;
+  }, [sevaks]);
 
-  const handleDefaultSleepingModeChange = (mode: DefaultSleepingMode) => {
-    setDefaultSleepingMode(mode);
-    if (mode === "Bed" || mode === "Bedding") {
-      setSelectedSevakMap((prev) => {
-        const next: Record<string, SelectedSevakEntry> = {};
-        for (const sid of Object.keys(prev)) {
-          next[sid] = { sleepingType: mode, vyavasthaNumber: null };
-        }
-        return next;
+  const sortedBoardRooms = useMemo(
+    () =>
+      [...rooms].sort((a, b) =>
+        a.roomNumber.localeCompare(b.roomNumber, undefined, { numeric: true })
+      ),
+    [rooms]
+  );
+
+  const boardOccupantsByRoom = useMemo(() => {
+    const map: Record<string, { sevak: SevakSummary; assignment: BoardAssignment }[]> = {};
+    for (const r of rooms) map[r._id] = [];
+
+    for (const [sid, assignment] of Object.entries(effectiveBoard)) {
+      const sevak = sevaksById[sid];
+      if (!sevak || !map[assignment.roomId]) continue;
+      map[assignment.roomId].push({ sevak, assignment });
+    }
+
+    for (const rId of Object.keys(map)) {
+      map[rId].sort((a, b) => {
+        const va = a.assignment.vyavasthaNumber ?? 9999;
+        const vb = b.assignment.vyavasthaNumber ?? 9999;
+        if (va !== vb) return va - vb;
+        return (a.sevak.rollNumber || 0) - (b.sevak.rollNumber || 0);
       });
     }
-  };
+    return map;
+  }, [effectiveBoard, rooms, sevaksById]);
 
-  const filteredPickerSevaks = useMemo(() => {
-    const q = sevakSearch.trim().toLowerCase();
+  const unassignedBoardSevaks = useMemo(() => {
+    const q = boardSevakSearch.trim().toLowerCase();
     return sevaks.filter((s) => {
-      if (onlyUnallocatedPicker && sevakAllocationMap[s._id]) return false;
+      if (effectiveBoard[s._id]) return false;
       if (!q) return true;
       const fullName = `${s.personal?.firstName || ""} ${s.personal?.lastName || ""}`.toLowerCase();
       return (
@@ -676,54 +687,245 @@ export default function RoomManagementPage() {
         String(s.rollNumber || "").includes(q)
       );
     });
-  }, [sevaks, sevakSearch, onlyUnallocatedPicker, sevakAllocationMap]);
+  }, [sevaks, effectiveBoard, boardSevakSearch]);
 
-  const handleManualAllocate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (allocatingManual) return;
+  const filteredBoardRooms = useMemo(() => {
+    const q = boardRoomSearch.trim().toLowerCase();
+    return sortedBoardRooms.filter((r) => {
+      if (boardFloorFilter && r.floor !== boardFloorFilter) return false;
+      if (boardSideFilter && (r.side || "") !== boardSideFilter) return false;
+      if (!q) return true;
+      if (
+        r.roomNumber.toLowerCase().includes(q) ||
+        r.floor.toLowerCase().includes(q) ||
+        (r.side || "").toLowerCase().includes(q)
+      ) {
+        return true;
+      }
+      const occs = boardOccupantsByRoom[r._id] || [];
+      return occs.some(({ sevak }) => {
+        const fullName = `${sevak.personal?.firstName || ""} ${sevak.personal?.lastName || ""}`.toLowerCase();
+        return (
+          sevak.ytkId.toLowerCase().includes(q) ||
+          fullName.includes(q) ||
+          String(sevak.rollNumber || "").includes(q)
+        );
+      });
+    });
+  }, [sortedBoardRooms, boardRoomSearch, boardFloorFilter, boardSideFilter, boardOccupantsByRoom]);
 
-    const entries = Object.entries(selectedSevakMap).map(([sevakId, cfg]) => ({
-      sevakId,
-      sleepingType: cfg.sleepingType,
-      vyavasthaNumber: cfg.vyavasthaNumber,
-    }));
+  const clearBoardDragState = () => {
+    setDraggedBoardSevakId(null);
+    setDragOverBoardRoomId(null);
+    setDragOverBoardSevakId(null);
+    setDragOverBoardUnassigned(false);
+  };
 
+  const assignSevakIntoDraft = useCallback(
+    (
+      draft: Record<string, BoardAssignment>,
+      sevakId: string,
+      targetRoomId: string
+    ): { ok: true; changed: boolean } | { ok: false; error: string } => {
+      const room = roomsById[targetRoomId];
+      if (!room) return { ok: false, error: "Selected room was not found." };
+      if (draft[sevakId]?.roomId === targetRoomId) {
+        return { ok: true, changed: false };
+      }
+
+      const existingOccs = Object.entries(draft)
+        .filter(([id, entry]) => entry.roomId === targetRoomId && id !== sevakId)
+        .map(([, entry]) => entry);
+
+      if (existingOccs.length >= room.roomOccupancy) {
+        return {
+          ok: false,
+          error: `Room ${room.roomNumber} is full (${room.roomOccupancy}/${room.roomOccupancy}).`,
+        };
+      }
+
+      const usedBeds = existingOccs.filter((o) => o.sleepingType === "Bed").length;
+      const usedBedding = existingOccs.filter((o) => o.sleepingType === "Bedding").length;
+      let sleepingType: "Bed" | "Bedding" = "Bed";
+      if (usedBeds < room.bedCount) {
+        sleepingType = "Bed";
+      } else if (usedBedding < room.beddingCount) {
+        sleepingType = "Bedding";
+      } else {
+        return {
+          ok: false,
+          error: `Room ${room.roomNumber} has no free Bed or Bedding slots left.`,
+        };
+      }
+
+      const usedSet = new Set<number>(
+        existingOccs
+          .map((o) => Number(o.vyavasthaNumber || 0))
+          .filter((n) => Number.isFinite(n) && n >= 1)
+      );
+      const vyavasthaNumber = pickNextVyavasthaNumber(room, sleepingType, usedSet);
+      draft[sevakId] = {
+        roomId: targetRoomId,
+        sleepingType,
+        vyavasthaNumber,
+        isLeader: false,
+      };
+      return { ok: true, changed: true };
+    },
+    [roomsById]
+  );
+
+  const moveSevakOnBoard = (sevakId: string, targetRoomId: string) => {
+    const base = boardDraft ?? serverBoardMap;
+    const next: Record<string, BoardAssignment> = { ...base };
+
+    if (!targetRoomId) {
+      if (!next[sevakId]) return;
+      delete next[sevakId];
+      setBoardDraft(next);
+      return;
+    }
+
+    if (next[sevakId] && next[sevakId].roomId !== targetRoomId) {
+      toast.error("Remove Sevak from current room first, then allocate from Unassigned.");
+      return;
+    }
+
+    const result = assignSevakIntoDraft(next, sevakId, targetRoomId);
+    if (!result.ok) {
+      toast.error(result.error);
+      return;
+    }
+    if (!result.changed) return;
+
+    setBoardDraft(next);
+    setUnassignedSelectedIds((prev) => prev.filter((id) => id !== sevakId));
+  };
+
+  const swapSevaksOnBoard = (srcSevakId: string, dstSevakId: string) => {
+    if (!srcSevakId || !dstSevakId || srcSevakId === dstSevakId) return;
+    const base = boardDraft ?? serverBoardMap;
+    const dst = base[dstSevakId];
+    const src = base[srcSevakId];
+    if (!dst || !src || src.roomId !== dst.roomId) {
+      toast.error("Remove Sevak from current room first, then allocate from Unassigned.");
+      return;
+    }
+
+    const next: Record<string, BoardAssignment> = { ...base };
+    const srcName = sevaksById[srcSevakId]?.personal?.firstName || sevaksById[srcSevakId]?.ytkId || "Sevak";
+    const dstName = sevaksById[dstSevakId]?.personal?.firstName || sevaksById[dstSevakId]?.ytkId || "Sevak";
+
+    next[srcSevakId] = {
+      roomId: dst.roomId,
+      sleepingType: dst.sleepingType,
+      vyavasthaNumber: dst.vyavasthaNumber,
+      isLeader: src.isLeader,
+    };
+    next[dstSevakId] = {
+      roomId: src.roomId,
+      sleepingType: src.sleepingType,
+      vyavasthaNumber: src.vyavasthaNumber,
+      isLeader: dst.isLeader,
+    };
+    toast.success(`Swapped Vyavastha positions for ${srcName} and ${dstName}.`);
+
+    setBoardDraft(next);
+  };
+
+  const toggleUnassignedCheck = (sevakId: string) => {
+    setUnassignedSelectedIds((prev) =>
+      prev.includes(sevakId) ? prev.filter((id) => id !== sevakId) : [...prev, sevakId]
+    );
+  };
+
+  const handleBulkAssignUnassigned = () => {
     if (!manualRoomId) {
-      toast.error("Please select a Room.");
+      toast.error("Please choose a destination room.");
       return;
     }
-    if (entries.length === 0) {
-      toast.error("Please select at least one Sevak.");
+    const targetRoom = roomsById[manualRoomId];
+    if (!targetRoom) {
+      toast.error("Destination room not found.");
+      return;
+    }
+    const idsToMove = unassignedSelectedIds.filter((id) => !effectiveBoard[id]);
+    if (idsToMove.length === 0) {
+      toast.error("Select at least one unassigned Sevak.");
       return;
     }
 
-    setAllocatingManual(true);
+    const base = boardDraft ?? serverBoardMap;
+    const next: Record<string, BoardAssignment> = { ...base };
+    let moved = 0;
+
+    for (const sid of idsToMove) {
+      const res = assignSevakIntoDraft(next, sid, manualRoomId);
+      if (!res.ok) {
+        if (moved === 0) {
+          toast.error(res.error);
+          return;
+        }
+        toast.warning(
+          `Moved ${moved} Sevak(s) to Room ${targetRoom.roomNumber}. Remaining ${idsToMove.length - moved} could not fit (room full).`
+        );
+        break;
+      }
+      if (res.changed) moved++;
+    }
+
+    if (moved > 0) {
+      setBoardDraft(next);
+      setUnassignedSelectedIds((prev) => prev.filter((id) => !next[id]));
+      if (moved === idsToMove.length) {
+        toast.success(`Assigned ${moved} Sevak(s) to Room ${targetRoom.roomNumber}. Click Save Changes to apply.`);
+      }
+    }
+  };
+
+  const handleDiscardBoardChanges = () => {
+    setBoardDraft(null);
+    setUnassignedSelectedIds([]);
+    toast.info("Pending room board changes discarded.");
+  };
+
+  const handleSaveBoardChanges = async () => {
+    if (savingBoard || boardChangeCount === 0) return;
+    setSavingBoard(true);
     try {
+      const allocations = Object.entries(effectiveBoard).map(([sevakId, entry]) => ({
+        sevakId,
+        roomId: entry.roomId,
+        vyavasthaNumber: entry.vyavasthaNumber,
+        sleepingType: entry.sleepingType,
+      }));
       const res = await fetch("/api/room/allocate", {
-        method: "POST",
+        method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          mode: "Manual",
-          roomId: manualRoomId,
           talimBatch: selectedBatch,
-          allocations: entries,
+          allocations,
         }),
       });
       const data = (await res.json().catch(() => ({}))) as {
         error?: string;
-        allocatedCount?: number;
+        updatedCount?: number;
+        removedCount?: number;
       };
       if (!res.ok) {
-        toast.error(data?.error || "Failed to allocate room.");
+        toast.error(data?.error || "Failed to save room changes.");
         return;
       }
-      toast.success(`Allocated ${data.allocatedCount || entries.length} Sevak(s) to room.`);
-      setSelectedSevakMap({});
+      toast.success(
+        `Saved room changes (${data.updatedCount || 0} updated, ${data.removedCount || 0} unassigned).`
+      );
+      setBoardDraft(null);
+      setUnassignedSelectedIds([]);
       await refreshAll();
     } catch {
-      toast.error("Network error while allocating room.");
+      toast.error("Network error while saving room changes.");
     } finally {
-      setAllocatingManual(false);
+      setSavingBoard(false);
     }
   };
 
@@ -750,7 +952,10 @@ export default function RoomManagementPage() {
         toast.error(data?.error || "Automatic allocation failed.");
         return;
       }
-      toast.success(`Automatically allocated ${data.allocatedCount || 0} Sevaks.`);
+      toast.success(`Automatically allocated ${data.allocatedCount || 0} Sevaks. You can now fine-tune rooms below!`);
+      setBoardDraft(null);
+      setUnassignedSelectedIds([]);
+      setAutoPanelOpen(false);
       await refreshAll();
     } catch {
       toast.error("Network error during automatic allocation.");
@@ -851,8 +1056,13 @@ export default function RoomManagementPage() {
 
   const selectRoomForRoomwise = (roomId: string) => {
     setSelectedRoomwiseId(roomId);
+    if (roomId) setShowUnoccupiedPanel(false);
     setEditingVyavasthaSevakId(null);
     setVyavasthaDraft("");
+    if (roomId === "__ALL__" || !roomId) {
+      setSelectedLeaderSevakId("");
+      return;
+    }
     const found = rooms.find((r) => r._id === roomId);
     setSelectedLeaderSevakId(
       found?.activeLeader?.sevakId ? String(found.activeLeader.sevakId) : ""
@@ -908,38 +1118,6 @@ export default function RoomManagementPage() {
     currentAllocPage * PAGE_SIZE
   );
 
-  const leaderHistoryRooms = useMemo(
-    () =>
-      Array.from(new Set(leaderHistory.map((lh) => lh.roomNumber).filter(Boolean))).sort((a, b) =>
-        a.localeCompare(b)
-      ),
-    [leaderHistory]
-  );
-
-  const filteredLeaderHistory = useMemo(() => {
-    const q = leaderSearch.trim().toLowerCase();
-    return leaderHistory.filter((lh) => {
-      if (leaderRoomFilter && lh.roomNumber !== leaderRoomFilter) return false;
-      if (leaderStatusFilter === "ACTIVE" && !lh.isActive) return false;
-      if (leaderStatusFilter === "ENDED" && lh.isActive) return false;
-      if (!q) return true;
-      return (
-        lh.roomNumber.toLowerCase().includes(q) ||
-        lh.sevakName.toLowerCase().includes(q) ||
-        lh.sevakYtkId.toLowerCase().includes(q) ||
-        (lh.previousLeaderName || "").toLowerCase().includes(q) ||
-        lh.updatedBy.toLowerCase().includes(q)
-      );
-    });
-  }, [leaderHistory, leaderSearch, leaderRoomFilter, leaderStatusFilter]);
-
-  const leaderTotalPages = Math.max(1, Math.ceil(filteredLeaderHistory.length / PAGE_SIZE));
-  const currentLeaderPage = Math.min(leaderHistoryPage, leaderTotalPages);
-  const paginatedLeaderHistory = filteredLeaderHistory.slice(
-    (currentLeaderPage - 1) * PAGE_SIZE,
-    currentLeaderPage * PAGE_SIZE
-  );
-
   const distinctFloors = useMemo(
     () =>
       Array.from(new Set(rooms.map((r) => r.floor).filter(Boolean))).sort((a, b) =>
@@ -972,7 +1150,10 @@ export default function RoomManagementPage() {
   }, [filteredRoomsForDropdown]);
 
   const activeRoomwiseRoom = useMemo(
-    () => rooms.find((r) => r._id === selectedRoomwiseId) || null,
+    () =>
+      selectedRoomwiseId && selectedRoomwiseId !== "__ALL__"
+        ? rooms.find((r) => r._id === selectedRoomwiseId) || null
+        : null,
     [rooms, selectedRoomwiseId]
   );
 
@@ -980,10 +1161,100 @@ export default function RoomManagementPage() {
     if (!activeRoomwiseRoom) return [];
     return (activeRoomwiseRoom.occupants || [])
       .filter((o): o is RoomOccupant & { sevakId: SevakSummary } => Boolean(o.sevakId))
-      .sort((a, b) => (a.sevakId.rollNumber || 0) - (b.sevakId.rollNumber || 0));
+      .sort((a, b) => {
+        const av =
+          typeof a.vyavasthaNumber === "number"
+            ? a.vyavasthaNumber
+            : Number.MAX_SAFE_INTEGER;
+        const bv =
+          typeof b.vyavasthaNumber === "number"
+            ? b.vyavasthaNumber
+            : Number.MAX_SAFE_INTEGER;
+        if (av !== bv) return av - bv;
+        return (a.sevakId.rollNumber || 0) - (b.sevakId.rollNumber || 0);
+      });
   }, [activeRoomwiseRoom]);
 
+  const allRoomsOccupants = useMemo(() => {
+    const q = roomwiseAllSearch.trim().toLowerCase();
+    const list: {
+      room: RoomRow;
+      occ: RoomOccupant & { sevakId: SevakSummary };
+    }[] = [];
+
+    for (const r of filteredRoomsForDropdown) {
+      const occs = (r.occupants || [])
+        .filter((o): o is RoomOccupant & { sevakId: SevakSummary } => Boolean(o.sevakId))
+        .sort((a, b) => {
+          const av =
+            typeof a.vyavasthaNumber === "number"
+              ? a.vyavasthaNumber
+              : Number.MAX_SAFE_INTEGER;
+          const bv =
+            typeof b.vyavasthaNumber === "number"
+              ? b.vyavasthaNumber
+              : Number.MAX_SAFE_INTEGER;
+          if (av !== bv) return av - bv;
+          return (a.sevakId.rollNumber || 0) - (b.sevakId.rollNumber || 0);
+        });
+
+      for (const occ of occs) {
+        if (q) {
+          const s = occ.sevakId;
+          const fullName =
+            `${s.personal?.firstName || ""} ${s.personal?.lastName || ""}`.toLowerCase();
+          const match =
+            r.roomNumber.toLowerCase().includes(q) ||
+            r.floor.toLowerCase().includes(q) ||
+            s.ytkId.toLowerCase().includes(q) ||
+            fullName.includes(q) ||
+            String(s.rollNumber || "").includes(q);
+          if (!match) continue;
+        }
+        list.push({ room: r, occ });
+      }
+    }
+    return list;
+  }, [filteredRoomsForDropdown, roomwiseAllSearch]);
+
+  const unoccupiedRooms = useMemo(
+    () =>
+      filteredRoomsForDropdown.filter(
+        (r) => (r.occupants || []).filter((o) => Boolean(o.sevakId)).length === 0
+      ),
+    [filteredRoomsForDropdown]
+  );
+
+  const partiallyVacantRooms = useMemo(
+    () =>
+      filteredRoomsForDropdown.filter((r) => {
+        const count = (r.occupants || []).filter((o) => Boolean(o.sevakId)).length;
+        return count > 0 && count < r.roomOccupancy;
+      }),
+    [filteredRoomsForDropdown]
+  );
+
   const buildRoomwiseExportRows = () => {
+    if (selectedRoomwiseId === "__ALL__") {
+      return allRoomsOccupants.map(({ room, occ }) => {
+        const s = occ.sevakId;
+        const isLeader = room.activeLeader?.sevakId === s._id;
+        return [
+          room.floor,
+          room.roomNumber,
+          room.side || "",
+          room.roomOccupancy,
+          room.activeLeader?.sevakName || "",
+          s.rollNumber ?? "",
+          s.ytkId,
+          `${s.personal?.firstName || ""} ${s.personal?.lastName || ""}`.trim() +
+            (isLeader ? " (Leader)" : ""),
+          occ.sleepingType,
+          occ.allocationType,
+        ];
+      });
+    }
+
     if (!activeRoomwiseRoom) return [];
     if (activeRoomwiseOccupants.length === 0) {
       return [
@@ -1034,6 +1305,21 @@ export default function RoomManagementPage() {
   ];
 
   const handleExportRoomwise = () => {
+    if (selectedRoomwiseId === "__ALL__") {
+      downloadFormattedExcel({
+        fileName: `All-Rooms-Sevaks${selectedBatch ? `-${selectedBatch}` : ""}.xlsx`,
+        sheetName: "All Rooms Sevaks",
+        title: "All Rooms — Sevak Occupancy List",
+        subtitle: `${roomwiseFloor || "All Floors"} · ${roomwiseSide || "All Wings"}${
+          selectedBatch ? ` · Batch ${selectedBatch}` : ""
+        }`,
+        headers: ROOMWISE_HEADERS,
+        rows: buildRoomwiseExportRows(),
+      });
+      toast.success("Exported All Rooms Sevaks to Excel.");
+      return;
+    }
+
     if (!activeRoomwiseRoom) {
       toast.error("Please select a room first to export.");
       return;
@@ -1054,6 +1340,37 @@ export default function RoomManagementPage() {
   };
 
   const handleExportRoomwisePdf = () => {
+    if (selectedRoomwiseId === "__ALL__") {
+      downloadFormattedPdfTable({
+        fileName: `All-Rooms-Sevaks${selectedBatch ? `-${selectedBatch}` : ""}.pdf`,
+        title: "All Rooms — Sevak Occupancy List",
+        subtitle: `${roomwiseFloor || "All Floors"} · ${roomwiseSide || "All Wings"}${
+          selectedBatch ? ` · Batch ${selectedBatch}` : ""
+        }`,
+        headers: [
+          "Room No",
+          "Floor",
+          "Roll No",
+          "YTK ID",
+          "Sevak Name",
+          "Type",
+          "Leader",
+        ],
+        rows: buildRoomwiseExportRows().map((r) => [
+          r[1],
+          r[0],
+          r[5],
+          r[6],
+          r[7],
+          r[8],
+          r[4],
+        ]),
+        orientation: "landscape",
+      });
+      toast.success("Downloaded All Rooms Sevaks PDF.");
+      return;
+    }
+
     if (!activeRoomwiseRoom) {
       toast.error("Please select a room first to export.");
       return;
@@ -1190,17 +1507,10 @@ export default function RoomManagementPage() {
 
   const tabs: { id: TabId; label: string; icon: typeof BedDouble }[] = [
     { id: "master", label: "1. Room Master & Bulk Upload", icon: BedDouble },
-    { id: "allocate", label: "2. Manual & Auto Allocation", icon: Wand2 },
+    { id: "allocate", label: "2. Room Allocation & Auto", icon: Wand2 },
     { id: "roomwise", label: "3. Room-wise Sevaks", icon: Users },
-    { id: "history", label: "4. Allocation & Leader History", icon: History },
+    { id: "history", label: "4. Allocation History", icon: History },
   ];
-
-  const selectedCount = Object.keys(selectedSevakMap).length;
-  const isOverCapacity =
-    Boolean(selectedRoomCapacity) &&
-    (selectedRoomCapacity!.chosenTotal > selectedRoomCapacity!.availOcc ||
-      selectedRoomCapacity!.chosenBeds > selectedRoomCapacity!.availBeds ||
-      selectedRoomCapacity!.chosenBedding > selectedRoomCapacity!.availBedding);
 
   return (
     <div className="space-y-6">
@@ -1506,461 +1816,779 @@ export default function RoomManagementPage() {
         </div>
       )}
 
-      {/* TAB 2: MANUAL & AUTO ALLOCATION (No full Sevak list below) */}
+      {/* TAB 2: AUTOMATIC ALLOCATION + INTERACTIVE DRAG-AND-DROP & DROPDOWN BOARD */}
       {tab === "allocate" && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Multi-Sevak Manual Room Selection */}
-          <form
-            onSubmit={handleManualAllocate}
-            className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-4"
-          >
-            <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-              <h2 className="text-sm font-bold text-slate-900">
-                2.1 Manual Room Selection (Multi-Sevak)
-              </h2>
-              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-blue-50 text-blue-700">
-                {selectedBatch ? `Batch ${selectedBatch}` : "All Batches"}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="text-xs font-semibold text-slate-700">Select Room *</label>
-                <select
-                  required
-                  value={manualRoomId}
-                  onChange={(e) => setManualRoomId(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs mt-1"
-                >
-                  <option value="">Choose Room...</option>
-                  {rooms.map((r) => (
-                    <option key={r._id} value={r._id}>
-                      Room {r.roomNumber} ({r.floor}) — Avail: {r.availableBeds} Bed,{" "}
-                      {r.availableBedding} Bedding
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="text-xs font-semibold text-slate-700">
-                  Default Sleeping Type
-                </label>
-                <select
-                  value={defaultSleepingMode}
-                  onChange={(e) =>
-                    handleDefaultSleepingModeChange(e.target.value as DefaultSleepingMode)
-                  }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs mt-1"
-                >
-                  <option value="AUTO">Auto (Beds first, then Bedding)</option>
-                  <option value="Bed">All Bed</option>
-                  <option value="Bedding">All Bedding</option>
-                </select>
-              </div>
-            </div>
-
-            {selectedManualRoom && selectedRoomCapacity && (
-              <div
-                className={`rounded-xl px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2 border ${
-                  isOverCapacity
-                    ? "bg-rose-50 border-rose-200 text-rose-800"
-                    : "bg-blue-50/70 border-blue-200/70 text-blue-900"
-                }`}
-              >
-                <span>
-                  Room <strong>{selectedManualRoom.roomNumber}</strong> Available:{" "}
-                  <strong>{selectedRoomCapacity.availBeds}</strong> Bed,{" "}
-                  <strong>{selectedRoomCapacity.availBedding}</strong> Bedding (Max{" "}
-                  {selectedRoomCapacity.availOcc} slots)
+        <div className="space-y-5">
+          {/* Collapsible 16-Criteria Automatic Allocation */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setAutoPanelOpen((prev) => !prev)}
+              className="w-full px-5 py-3.5 flex flex-wrap items-center justify-between gap-2 text-left hover:bg-slate-50/70 transition cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5">
+                <span className="p-1.5 rounded-lg bg-emerald-50 text-emerald-600">
+                  <Wand2 className="w-4 h-4" />
                 </span>
-                <span className="font-semibold">
-                  Selected: {selectedRoomCapacity.chosenTotal} (
-                  {selectedRoomCapacity.chosenBeds} Bed,{" "}
-                  {selectedRoomCapacity.chosenBedding} Bedding)
-                </span>
-              </div>
-            )}
-
-            {/* Searchable Multi-Select Sevak Checklist */}
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <label className="text-xs font-semibold text-slate-700">
-                  Select Sevaks ({selectedCount} selected) *
-                </label>
-                <div className="flex items-center gap-3 text-[11px]">
-                  <label className="inline-flex items-center gap-1.5 text-slate-600 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={onlyUnallocatedPicker}
-                      onChange={(e) => setOnlyUnallocatedPicker(e.target.checked)}
-                      className="rounded border-slate-300 text-blue-600"
-                    />
-                    Unallocated only
-                  </label>
-                  {selectedCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setSelectedSevakMap({})}
-                      className="text-rose-600 font-semibold hover:underline cursor-pointer"
-                    >
-                      Clear ({selectedCount})
-                    </button>
-                  )}
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">
+                    2.1 Automatic Room Allocation (16 Criteria)
+                  </h2>
+                  <p className="text-[11px] text-slate-500">
+                    {selectedCriteria.length} criteria enabled · {excludedRoomIds.length} excluded ·{" "}
+                    {sevaks.length - allocatedCountInBatch} unallocated Sevaks
+                  </p>
                 </div>
               </div>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">
+                  {selectedBatch ? `Batch ${selectedBatch}` : "All Batches"}
+                </span>
+                <ChevronDown
+                  className={`w-4 h-4 text-slate-400 transition-transform ${
+                    autoPanelOpen ? "rotate-180" : ""
+                  }`}
+                />
+              </div>
+            </button>
 
+            {autoPanelOpen && (
+              <div className="px-5 pb-5 pt-4 border-t border-slate-100 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                {/* Left Column: 16 Criteria Grid */}
+                <div className="lg:col-span-7 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-800">
+                      Selection Criteria ({selectedCriteria.length}/{ROOM_ALLOCATION_CRITERIA.length})
+                    </span>
+                    <div className="flex items-center gap-2 text-[11px] font-semibold">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedCriteria([...ROOM_ALLOCATION_CRITERIA])}
+                        className="text-blue-600 hover:underline cursor-pointer"
+                      >
+                        Select All
+                      </button>
+                      <span className="text-slate-300">·</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSelectedCriteria([
+                            "Different from Previous Roommates",
+                            "Room Vyavastha (Bed / Bedding)",
+                            "Kshetra",
+                          ])
+                        }
+                        className="text-slate-600 hover:underline cursor-pointer"
+                      >
+                        Recommended
+                      </button>
+                      <span className="text-slate-300">·</span>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedCriteria([])}
+                        className="text-rose-600 hover:underline cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {ROOM_ALLOCATION_CRITERIA.map((crit) => {
+                      const checked = selectedCriteria.includes(crit);
+                      return (
+                        <label
+                          key={crit}
+                          className={`flex items-start gap-2.5 px-3 py-2 rounded-xl border text-xs cursor-pointer transition ${
+                            checked
+                              ? "bg-blue-50/70 border-blue-200 text-blue-950 font-medium"
+                              : "bg-slate-50/60 border-slate-200/80 text-slate-700 hover:bg-white"
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              setSelectedCriteria((prev) =>
+                                checked ? prev.filter((c) => c !== crit) : [...prev, crit]
+                              )
+                            }
+                            className="mt-0.5 rounded border-slate-300 text-blue-600 shrink-0"
+                          />
+                          <span className="leading-snug">{crit}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Right Column: Room Exclusions, Reshuffle & Run CTA */}
+                <div className="lg:col-span-5 space-y-4 rounded-2xl border border-slate-200/90 bg-slate-50/60 p-4">
+                  {/* Searchable Dropdown for Rooms Excluded from Auto Allocation */}
+                  <div ref={excludeDropdownRef} className="space-y-2 relative">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-xs font-semibold text-slate-800">
+                        Exclude Rooms (Reserved / Skip)
+                      </label>
+                      <span className="text-[11px] text-slate-500">
+                        {excludedRoomIds.length} excluded ·{" "}
+                        {Math.max(0, rooms.length - excludedRoomIds.length)} active
+                      </span>
+                    </div>
+
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onClick={() => setExcludeDropdownOpen((prev) => !prev)}
+                        className="w-full h-9 rounded-lg border border-slate-300 bg-white px-3 text-xs text-left flex items-center justify-between gap-2 hover:border-slate-400 focus:border-blue-600 focus:outline-none cursor-pointer"
+                      >
+                        <span
+                          className={
+                            excludedRoomIds.length > 0
+                              ? "font-semibold text-rose-700 truncate"
+                              : "text-slate-400 truncate"
+                          }
+                        >
+                          {excludedRoomIds.length > 0
+                            ? `${excludedRoomIds.length} room(s) excluded`
+                            : "Select rooms to exclude..."}
+                        </span>
+                        <span className="inline-flex items-center gap-1 shrink-0">
+                          {excludedRoomIds.length > 0 && (
+                            <span
+                              role="button"
+                              tabIndex={0}
+                              title="Clear excluded rooms"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setExcludedRoomIds([]);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" || e.key === " ") {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  setExcludedRoomIds([]);
+                                }
+                              }}
+                              className="p-0.5 rounded text-slate-400 hover:text-rose-600 cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </span>
+                          )}
+                          <ChevronDown
+                            className={`w-4 h-4 text-slate-400 transition-transform ${
+                              excludeDropdownOpen ? "rotate-180" : ""
+                            }`}
+                          />
+                        </span>
+                      </button>
+
+                      {excludeDropdownOpen && (
+                        <div className="absolute z-40 mt-1 w-full rounded-xl border border-slate-200 bg-white shadow-xl p-2 space-y-1.5">
+                          <div className="relative">
+                            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                            <input
+                              type="text"
+                              autoFocus
+                              value={excludeRoomSearch}
+                              onChange={(e) => setExcludeRoomSearch(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Escape") {
+                                  setExcludeDropdownOpen(false);
+                                  setExcludeRoomSearch("");
+                                }
+                              }}
+                              placeholder="Search room number, floor, wing..."
+                              className="w-full h-8 rounded-lg border border-slate-200 bg-slate-50 pl-8 pr-3 text-xs focus:bg-white focus:border-blue-600 focus:outline-none"
+                            />
+                          </div>
+
+                          <div className="max-h-48 overflow-y-auto space-y-0.5">
+                            {filteredExcludeRooms.length === 0 ? (
+                              <div className="px-3 py-3 text-center text-xs text-slate-400">
+                                No matching rooms found.
+                              </div>
+                            ) : (
+                              filteredExcludeRooms.map((r) => {
+                                const isExcluded = excludedRoomIds.includes(r._id);
+                                return (
+                                  <button
+                                    key={r._id}
+                                    type="button"
+                                    onClick={() =>
+                                      setExcludedRoomIds((prev) =>
+                                        isExcluded
+                                          ? prev.filter((id) => id !== r._id)
+                                          : [...prev, r._id]
+                                      )
+                                    }
+                                    className={`w-full text-left px-2.5 py-2 rounded-lg text-xs flex items-center justify-between gap-2 cursor-pointer transition ${
+                                      isExcluded
+                                        ? "bg-rose-50 text-rose-800 font-semibold"
+                                        : "text-slate-700 hover:bg-slate-50"
+                                    }`}
+                                  >
+                                    <span className="truncate">
+                                      Room {r.roomNumber} — {r.floor}
+                                      {r.side ? ` (${r.side})` : ""}
+                                    </span>
+                                    {isExcluded && (
+                                      <Check className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                                    )}
+                                  </button>
+                                );
+                              })
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {excludedRoomObjects.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {excludedRoomObjects.map((r) => (
+                          <span
+                            key={r._id}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-semibold"
+                          >
+                            Rm {r.roomNumber}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExcludedRoomIds((prev) => prev.filter((id) => id !== r._id))
+                              }
+                              title={`Include Room ${r.roomNumber}`}
+                              className="hover:text-rose-950 cursor-pointer"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="rounded-xl border border-amber-200/80 bg-amber-50/70 p-3 space-y-1.5">
+                    <label className="flex items-center justify-between gap-2 text-xs font-semibold text-amber-900 cursor-pointer">
+                      <span className="inline-flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={reshuffleAll}
+                          onChange={(e) => setReshuffleAll(e.target.checked)}
+                          className="rounded border-amber-300 text-amber-600"
+                        />
+                        Reshuffle All Active Rooms
+                      </span>
+                      <span className="text-[11px] font-medium text-amber-700">
+                        {sevaks.length - allocatedCountInBatch} unallocated
+                      </span>
+                    </label>
+                    <p className="text-[11px] text-amber-800/80 pl-5">
+                      Leave unchecked to keep existing allocations and only place unallocated Sevaks.
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={allocatingAuto || rooms.length - excludedRoomIds.length === 0}
+                    onClick={handleAutoAllocate}
+                    className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 py-2.5 px-4 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer shadow-xs transition"
+                  >
+                    {allocatingAuto ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Wand2 className="w-4 h-4" />
+                    )}
+                    {allocatingAuto ? "Allocating Rooms..." : "Run Automatic Room Allocation"}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* 2.2 Interactive Drag-and-Drop & Dropdown Room Board */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 space-y-4">
+            {/* Board Action Header */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">
+                  2.2 Room Allocation Board (Assign &amp; Remove)
+                </h2>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Allocate Unassigned Sevaks by dragging them into a room or picking a room dropdown. To change a Sevak&apos;s room, remove them from their current room first, then allocate from Unassigned.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {boardChangeCount > 0 && (
+                  <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800">
+                    {boardChangeCount} pending change{boardChangeCount > 1 ? "s" : ""}
+                  </span>
+                )}
+                {boardChangeCount > 0 && (
+                  <button
+                    type="button"
+                    disabled={savingBoard}
+                    onClick={handleDiscardBoardChanges}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Discard
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={savingBoard || boardChangeCount === 0}
+                  onClick={handleSaveBoardChanges}
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs cursor-pointer disabled:opacity-45"
+                >
+                  {savingBoard ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Save className="w-3.5 h-3.5" />
+                  )}
+                  {savingBoard
+                    ? "Saving..."
+                    : boardChangeCount > 0
+                    ? `Save Changes (${boardChangeCount})`
+                    : "All Saved"}
+                </button>
+              </div>
+            </div>
+
+            {/* Room Filter Strip */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-center">
               <div className="relative">
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
                 <input
                   type="text"
-                  value={sevakSearch}
-                  onChange={(e) => setSevakSearch(e.target.value)}
-                  placeholder="Search Sevak by YTK ID, Roll No, or Name..."
-                  className="w-full rounded-lg border border-slate-300 pl-8 pr-3 py-1.5 text-xs"
+                  value={boardRoomSearch}
+                  onChange={(e) => setBoardRoomSearch(e.target.value)}
+                  placeholder="Filter rooms or Sevak inside..."
+                  className="w-full h-9 rounded-lg border border-slate-300 pl-8 pr-3 text-xs focus:border-blue-600 focus:outline-none"
                 />
               </div>
 
-              <div className="max-h-60 overflow-y-auto rounded-xl border border-slate-200 divide-y divide-slate-100 bg-slate-50/40">
-                {filteredPickerSevaks.length === 0 ? (
-                  <div className="py-6 text-center text-xs text-slate-400">
-                    No Sevaks match your filter.
-                  </div>
-                ) : (
-                  filteredPickerSevaks.map((s) => {
-                    const chosenConfig = selectedSevakMap[s._id];
-                    const checked = Boolean(chosenConfig);
-                    const chosenType = chosenConfig?.sleepingType;
-                    const chosenVyav = chosenConfig?.vyavasthaNumber ?? null;
-                    const currentAlloc = sevakAllocationMap[s._id];
-                    const fullName =
-                      `${s.personal?.firstName || ""} ${s.personal?.lastName || ""}`.trim();
-                    const manualTotalSlots = selectedManualRoom
-                      ? Math.max(
-                          selectedManualRoom.roomOccupancy,
-                          selectedManualRoom.bedCount + selectedManualRoom.beddingCount
-                        )
-                      : 0;
+              <select
+                value={boardFloorFilter}
+                onChange={(e) => setBoardFloorFilter(e.target.value)}
+                className="h-9 rounded-lg border border-slate-300 px-3 text-xs bg-white"
+              >
+                <option value="">All Floors</option>
+                {Array.from(new Set(rooms.map((r) => r.floor).filter(Boolean))).map((f) => (
+                  <option key={f} value={f}>
+                    {f}
+                  </option>
+                ))}
+              </select>
 
-                    return (
-                      <div
-                        key={s._id}
-                        className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs transition ${
-                          checked ? "bg-blue-50/70" : "hover:bg-white"
-                        }`}
-                      >
-                        <label className="flex items-center gap-2.5 cursor-pointer min-w-0 flex-1">
+              <select
+                value={boardSideFilter}
+                onChange={(e) => setBoardSideFilter(e.target.value)}
+                className="h-9 rounded-lg border border-slate-300 px-3 text-xs bg-white"
+              >
+                <option value="">All Sides / Wings</option>
+                {Array.from(new Set(rooms.map((r) => r.side || "").filter(Boolean))).map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+
+              <div className="text-[11px] text-slate-600 flex flex-wrap items-center justify-end gap-2">
+                <span className="px-2 py-1 rounded-md bg-slate-100 font-medium">
+                  Allocated: {Object.keys(effectiveBoard).length}/{sevaks.length}
+                </span>
+                <span className="px-2 py-1 rounded-md bg-amber-50 text-amber-800 font-medium">
+                  Unassigned: {Math.max(0, sevaks.length - Object.keys(effectiveBoard).length)}
+                </span>
+              </div>
+            </div>
+
+            {/* 2-Column Interactive Drag & Drop Workspace */}
+            <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+              {/* Left Sticky Pool: Unassigned Sevaks */}
+              <div
+                onDragOver={(e) => {
+                  if (!draggedBoardSevakId) return;
+                  if (effectiveBoard[draggedBoardSevakId]) {
+                    e.preventDefault();
+                    setDragOverBoardUnassigned(true);
+                    setDragOverBoardRoomId(null);
+                    setDragOverBoardSevakId(null);
+                  }
+                }}
+                onDragLeave={() => setDragOverBoardUnassigned(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  const sid = e.dataTransfer.getData("text/plain") || draggedBoardSevakId;
+                  if (sid) moveSevakOnBoard(sid, "");
+                  clearBoardDragState();
+                }}
+                className={`xl:col-span-4 xl:sticky xl:top-4 rounded-2xl border p-4 space-y-3 transition ${
+                  dragOverBoardUnassigned
+                    ? "border-amber-400 bg-amber-50/70 ring-2 ring-amber-300"
+                    : "border-slate-200 bg-slate-50/70"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-xs font-bold text-slate-900">
+                      Unassigned Sevaks ({unassignedBoardSevaks.length})
+                    </h3>
+                    <p className="text-[10px] text-slate-500">
+                      Drag to a room, pick room dropdown, or drop here to unassign
+                    </p>
+                  </div>
+                  {unassignedBoardSevaks.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const visibleIds = unassignedBoardSevaks.map((s) => s._id);
+                        const allSelected = visibleIds.every((id) =>
+                          unassignedSelectedIds.includes(id)
+                        );
+                        setUnassignedSelectedIds(allSelected ? [] : visibleIds);
+                      }}
+                      className="text-[11px] font-semibold text-blue-600 hover:underline cursor-pointer shrink-0"
+                    >
+                      {unassignedBoardSevaks.every((s) => unassignedSelectedIds.includes(s._id))
+                        ? "Deselect All"
+                        : "Select All"}
+                    </button>
+                  )}
+                </div>
+
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                  <input
+                    type="text"
+                    value={boardSevakSearch}
+                    onChange={(e) => setBoardSevakSearch(e.target.value)}
+                    placeholder="Search unassigned YTK ID, Roll No, Name..."
+                    className="w-full h-8 rounded-lg border border-slate-300 bg-white pl-8 pr-3 text-xs focus:border-blue-600 focus:outline-none"
+                  />
+                </div>
+
+                {/* Bulk Move Selected Unassigned Sevaks */}
+                <div className="flex items-center gap-2 bg-white p-2 rounded-xl border border-slate-200">
+                  <select
+                    value={manualRoomId}
+                    onChange={(e) => setManualRoomId(e.target.value)}
+                    className="flex-1 min-w-0 h-8 rounded-lg border border-slate-300 px-2 text-[11px] bg-white"
+                  >
+                    <option value="">Bulk target room...</option>
+                    {sortedBoardRooms.map((r) => {
+                      const occ = (boardOccupantsByRoom[r._id] || []).length;
+                      const free = Math.max(0, r.roomOccupancy - occ);
+                      return (
+                        <option key={r._id} value={r._id} disabled={free === 0}>
+                          Rm {r.roomNumber} ({occ}/{r.roomOccupancy}
+                          {free === 0 ? " — Full" : ` — ${free} free`})
+                        </option>
+                      );
+                    })}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={!manualRoomId || unassignedSelectedIds.length === 0}
+                    onClick={handleBulkAssignUnassigned}
+                    className="h-8 px-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold shrink-0 cursor-pointer disabled:opacity-40"
+                  >
+                    Move ({unassignedSelectedIds.length})
+                  </button>
+                </div>
+
+                <div className="max-h-[540px] overflow-y-auto space-y-1.5 pr-0.5">
+                  {unassignedBoardSevaks.length === 0 ? (
+                    <div className="py-10 text-center text-xs text-slate-400 border border-dashed border-slate-200 rounded-xl bg-white">
+                      {Object.keys(effectiveBoard).length === sevaks.length
+                        ? "All Sevaks are assigned to rooms."
+                        : "No matching unassigned Sevaks."}
+                    </div>
+                  ) : (
+                    unassignedBoardSevaks.map((s) => {
+                      const fullName =
+                        `${s.personal?.firstName || ""} ${s.personal?.lastName || ""}`.trim();
+                      const checked = unassignedSelectedIds.includes(s._id);
+                      const isDragging = draggedBoardSevakId === s._id;
+                      return (
+                        <div
+                          key={s._id}
+                          draggable
+                          onDragStart={(e) => {
+                            e.dataTransfer.setData("text/plain", s._id);
+                            e.dataTransfer.effectAllowed = "move";
+                            setDraggedBoardSevakId(s._id);
+                          }}
+                          onDragEnd={clearBoardDragState}
+                          className={`flex items-center gap-2 p-2 rounded-xl border bg-white text-xs transition cursor-grab active:cursor-grabbing ${
+                            isDragging
+                              ? "opacity-45 border-blue-400"
+                              : checked
+                              ? "border-blue-400 bg-blue-50/50"
+                              : "border-slate-200 hover:border-slate-300"
+                          }`}
+                        >
                           <input
                             type="checkbox"
                             checked={checked}
-                            onChange={() => toggleSevakSelection(s._id)}
-                            className="rounded border-slate-300 text-blue-600 shrink-0"
+                            onChange={() => toggleUnassignedCheck(s._id)}
+                            className="rounded border-slate-300 text-blue-600 shrink-0 cursor-pointer"
                           />
-                          <div className="min-w-0 truncate">
-                            <span className="font-semibold text-slate-800">{s.ytkId}</span>
-                            {s.rollNumber ? (
-                              <span className="text-slate-400 ml-1">(#{s.rollNumber})</span>
-                            ) : null}
-                            <span className="text-slate-700 ml-1.5">{fullName}</span>
+                          <GripVertical className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          <SevakAvatar sevak={s} size="md" />
+                          <div className="min-w-0 flex-1">
+                            <div className="font-semibold text-slate-800 truncate">
+                              {fullName || s.ytkId}
+                            </div>
+                            <div className="text-[10px] text-slate-500 truncate">
+                              {s.ytkId}
+                              {s.rollNumber ? ` · #${s.rollNumber}` : ""}
+                            </div>
                           </div>
-                        </label>
-
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          {currentAlloc && (
-                            <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
-                              Rm {currentAlloc.roomNumber} ·{" "}
-                              {typeof currentAlloc.vyavasthaNumber === "number"
-                                ? currentAlloc.vyavasthaNumber
-                                : currentAlloc.sleepingType}
-                            </span>
-                          )}
-                          {checked && (
-                            <>
-                              {selectedManualRoom && manualTotalSlots > 0 && (
-                                <select
-                                  value={chosenVyav ?? ""}
-                                  onChange={(e) =>
-                                    setSelectedSevakVyavastha(
-                                      s._id,
-                                      e.target.value ? Number(e.target.value) : null
-                                    )
-                                  }
-                                  title="Select Vyavastha Number"
-                                  className="h-6 rounded-md border border-slate-300 bg-white px-1.5 text-[10px] font-semibold text-slate-700"
-                                >
-                                  <option value="">Vyav: Auto</option>
-                                  {Array.from({ length: manualTotalSlots }, (_, idx) => {
-                                    const num = idx + 1;
-                                    const takenByOtherOccupant = (
-                                      selectedManualRoom.occupants || []
-                                    ).some(
-                                      (o) =>
-                                        o.sevakId?._id &&
-                                        !selectedSevakMap[o.sevakId._id] &&
-                                        o.vyavasthaNumber === num
-                                    );
-                                    const takenByOtherSelected = Object.entries(
-                                      selectedSevakMap
-                                    ).some(
-                                      ([otherId, cfg]) =>
-                                        otherId !== s._id && cfg.vyavasthaNumber === num
-                                    );
-                                    const taken = takenByOtherOccupant || takenByOtherSelected;
-                                    return (
-                                      <option key={num} value={num} disabled={taken}>
-                                        {num}
-                                        {taken ? " (Taken)" : ""}
-                                      </option>
-                                    );
-                                  })}
-                                </select>
-                              )}
-                              <div className="inline-flex rounded-md border border-slate-300 bg-white overflow-hidden">
-                                <button
-                                  type="button"
-                                  onClick={() => setSelectedSevakSleepingType(s._id, "Bed")}
-                                  className={`px-2 py-0.5 text-[10px] font-semibold cursor-pointer ${
-                                    chosenType === "Bed"
-                                      ? "bg-blue-600 text-white"
-                                      : "text-slate-600 hover:bg-slate-50"
-                                  }`}
-                                >
-                                  Bed
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setSelectedSevakSleepingType(s._id, "Bedding")}
-                                  className={`px-2 py-0.5 text-[10px] font-semibold cursor-pointer ${
-                                    chosenType === "Bedding"
-                                      ? "bg-blue-600 text-white"
-                                      : "text-slate-600 hover:bg-slate-50"
-                                  }`}
-                                >
-                                  Bedding
-                                </button>
-                              </div>
-                            </>
-                          )}
+                          <select
+                            value=""
+                            onChange={(e) => {
+                              if (e.target.value) moveSevakOnBoard(s._id, e.target.value);
+                            }}
+                            title="Quick assign to room"
+                            className="w-28 h-7 rounded-md border border-slate-200 bg-slate-50 px-1.5 text-[10px] font-semibold text-slate-700 cursor-pointer shrink-0"
+                          >
+                            <option value="">Assign Rm...</option>
+                            {sortedBoardRooms.map((r) => {
+                              const occ = (boardOccupantsByRoom[r._id] || []).length;
+                              const free = Math.max(0, r.roomOccupancy - occ);
+                              return (
+                                <option key={r._id} value={r._id} disabled={free === 0}>
+                                  Rm {r.roomNumber} ({occ}/{r.roomOccupancy}
+                                  {free === 0 ? " Full" : ""})
+                                </option>
+                              );
+                            })}
+                          </select>
                         </div>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={allocatingManual || selectedCount === 0 || !manualRoomId || isOverCapacity}
-              className="w-full rounded-xl bg-blue-600 py-2.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
-            >
-              {allocatingManual
-                ? "Allocating..."
-                : `Allocate Selected Sevaks (${selectedCount})`}
-            </button>
-          </form>
-
-          {/* 16-Criteria Automatic Allocation (No duration) */}
-          <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-4 h-fit">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-              <h2 className="text-sm font-bold text-slate-900">
-                2.2 Automatic Room Allocation (16 Criteria)
-              </h2>
-              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">
-                {selectedBatch ? `Batch ${selectedBatch}` : "All Batches"}
-              </span>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-72 overflow-y-auto p-3 rounded-xl bg-slate-50 border border-slate-200">
-              {ROOM_ALLOCATION_CRITERIA.map((crit) => {
-                const checked = selectedCriteria.includes(crit);
-                return (
-                  <label
-                    key={crit}
-                    className="flex items-start gap-2 text-xs text-slate-700 cursor-pointer"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() =>
-                        setSelectedCriteria((prev) =>
-                          checked ? prev.filter((c) => c !== crit) : [...prev, crit]
-                        )
-                      }
-                      className="mt-0.5 rounded border-slate-300 text-blue-600"
-                    />
-                    <span>{crit}</span>
-                  </label>
-                );
-              })}
-            </div>
-
-            {/* Searchable Dropdown for Rooms Excluded from Auto Allocation */}
-            <div ref={excludeDropdownRef} className="space-y-2 relative">
-              <div className="flex items-center justify-between gap-2">
-                <label className="text-xs font-semibold text-slate-700">
-                  Exclude Rooms (Will NOT be used for Sevaks)
-                </label>
-                <span className="text-[11px] text-slate-500">
-                  {excludedRoomIds.length} excluded •{" "}
-                  {Math.max(0, rooms.length - excludedRoomIds.length)} active
-                </span>
+                      );
+                    })
+                  )}
+                </div>
               </div>
 
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => setExcludeDropdownOpen((prev) => !prev)}
-                  className="w-full h-9 rounded-lg border border-slate-300 bg-white px-3 text-xs text-left flex items-center justify-between gap-2 hover:border-slate-400 focus:border-blue-600 focus:outline-none cursor-pointer"
-                >
-                  <span
-                    className={
-                      excludedRoomIds.length > 0
-                        ? "font-semibold text-rose-700 truncate"
-                        : "text-slate-400 truncate"
-                    }
-                  >
-                    {excludedRoomIds.length > 0
-                      ? `${excludedRoomIds.length} room(s) excluded from auto allocation`
-                      : "Select rooms to exclude..."}
-                  </span>
-                  <span className="inline-flex items-center gap-1 shrink-0">
-                    {excludedRoomIds.length > 0 && (
-                      <span
-                        role="button"
-                        tabIndex={0}
-                        title="Clear excluded rooms"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setExcludedRoomIds([]);
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") {
+              {/* Right Room Cards Grid */}
+              <div className="xl:col-span-8">
+                {filteredBoardRooms.length === 0 ? (
+                  <div className="py-14 text-center text-xs text-slate-400 border border-dashed border-slate-200 rounded-2xl">
+                    No active rooms match your current filter.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {filteredBoardRooms.map((r) => {
+                      const occs = boardOccupantsByRoom[r._id] || [];
+                      const isFull = occs.length >= r.roomOccupancy;
+                      const freeSlots = Math.max(0, r.roomOccupancy - occs.length);
+                      const usedBeds = occs.filter(
+                        (o) => o.assignment.sleepingType === "Bed"
+                      ).length;
+                      const usedBedding = occs.filter(
+                        (o) => o.assignment.sleepingType === "Bedding"
+                      ).length;
+                      const isDragOverRoom = dragOverBoardRoomId === r._id;
+                      const isTargetHighlight = manualRoomId === r._id;
+
+                      return (
+                        <div
+                          key={r._id}
+                          onDragOver={(e) => {
+                            if (!draggedBoardSevakId || effectiveBoard[draggedBoardSevakId]) return;
                             e.preventDefault();
-                            e.stopPropagation();
-                            setExcludedRoomIds([]);
-                          }
-                        }}
-                        className="p-0.5 rounded text-slate-400 hover:text-rose-600 cursor-pointer"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </span>
-                    )}
-                    <ChevronDown
-                      className={`w-4 h-4 text-slate-400 transition-transform ${
-                        excludeDropdownOpen ? "rotate-180" : ""
-                      }`}
-                    />
-                  </span>
-                </button>
-
-                {excludeDropdownOpen && (
-                  <div className="absolute z-40 mt-1 w-full rounded-xl border border-slate-200 bg-white shadow-xl p-2 space-y-1.5">
-                    <div className="relative">
-                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
-                      <input
-                        type="text"
-                        autoFocus
-                        value={excludeRoomSearch}
-                        onChange={(e) => setExcludeRoomSearch(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Escape") {
-                            setExcludeDropdownOpen(false);
-                            setExcludeRoomSearch("");
-                          }
-                        }}
-                        placeholder="Search room number, floor, wing..."
-                        className="w-full h-8 rounded-lg border border-slate-200 bg-slate-50 pl-8 pr-3 text-xs focus:bg-white focus:border-blue-600 focus:outline-none"
-                      />
-                    </div>
-
-                    <div className="max-h-48 overflow-y-auto space-y-0.5">
-                      {filteredExcludeRooms.length === 0 ? (
-                        <div className="px-3 py-3 text-center text-xs text-slate-400">
-                          No matching rooms found.
-                        </div>
-                      ) : (
-                        filteredExcludeRooms.map((r) => {
-                          const isExcluded = excludedRoomIds.includes(r._id);
-                          return (
-                            <button
-                              key={r._id}
-                              type="button"
-                              onClick={() =>
-                                setExcludedRoomIds((prev) =>
-                                  isExcluded
-                                    ? prev.filter((id) => id !== r._id)
-                                    : [...prev, r._id]
-                                )
-                              }
-                              className={`w-full text-left px-2.5 py-2 rounded-lg text-xs flex items-center justify-between gap-2 cursor-pointer transition ${
-                                isExcluded
-                                  ? "bg-rose-50 text-rose-800 font-semibold"
-                                  : "text-slate-700 hover:bg-slate-50"
+                            if (dragOverBoardRoomId !== r._id) setDragOverBoardRoomId(r._id);
+                            setDragOverBoardUnassigned(false);
+                          }}
+                          onDragLeave={() => {
+                            if (dragOverBoardRoomId === r._id) setDragOverBoardRoomId(null);
+                          }}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            const sid =
+                              e.dataTransfer.getData("text/plain") || draggedBoardSevakId;
+                            if (sid) moveSevakOnBoard(sid, r._id);
+                            clearBoardDragState();
+                          }}
+                          className={`rounded-2xl border p-3.5 space-y-2.5 transition ${
+                            isDragOverRoom
+                              ? isFull
+                                ? "border-amber-400 bg-amber-50/40 ring-2 ring-amber-200"
+                                : "border-blue-500 bg-blue-50/40 ring-2 ring-blue-200"
+                              : isTargetHighlight
+                              ? "border-blue-400 bg-blue-50/15"
+                              : "border-slate-200 bg-white"
+                          }`}
+                        >
+                          {/* Room Card Header */}
+                          <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="text-xs font-bold text-slate-900">
+                                  Room {r.roomNumber}
+                                </span>
+                                <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                                  {r.floor}
+                                  {r.side ? ` · ${r.side}` : ""}
+                                </span>
+                              </div>
+                              <p className="text-[10px] text-slate-500 mt-0.5">
+                                Bed {usedBeds}/{r.bedCount} · Bedding {usedBedding}/{r.beddingCount}
+                              </p>
+                            </div>
+                            <span
+                              className={`text-[11px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
+                                occs.length === 0
+                                  ? "bg-slate-100 text-slate-600"
+                                  : isFull
+                                  ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                  : "bg-blue-50 text-blue-700 border border-blue-200"
                               }`}
                             >
-                              <span className="truncate">
-                                Room {r.roomNumber} — {r.floor}
-                                {r.side ? ` (${r.side})` : ""}
-                              </span>
-                              {isExcluded && (
-                                <Check className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-                              )}
-                            </button>
-                          );
-                        })
-                      )}
-                    </div>
+                              {occs.length} / {r.roomOccupancy}
+                            </span>
+                          </div>
+
+                          {/* Occupants inside Room */}
+                          <div className="space-y-1.5">
+                            {occs.length === 0 ? (
+                              <div className="py-5 text-center text-[11px] text-slate-400 border border-dashed border-slate-200 rounded-xl bg-slate-50/50">
+                                Empty room — drop Sevaks here
+                              </div>
+                            ) : (
+                              occs.map(({ sevak, assignment }) => {
+                                const fullName =
+                                  `${sevak.personal?.firstName || ""} ${sevak.personal?.lastName || ""}`.trim();
+                                const isDragging = draggedBoardSevakId === sevak._id;
+                                const isSwapTarget =
+                                  dragOverBoardSevakId === sevak._id &&
+                                  draggedBoardSevakId !== sevak._id;
+                                const orig = serverBoardMap[sevak._id];
+                                const isModified =
+                                  !orig ||
+                                  orig.roomId !== assignment.roomId ||
+                                  (orig.vyavasthaNumber ?? null) !==
+                                    (assignment.vyavasthaNumber ?? null);
+
+                                return (
+                                  <div
+                                    key={sevak._id}
+                                    draggable
+                                    onDragStart={(e) => {
+                                      e.dataTransfer.setData("text/plain", sevak._id);
+                                      e.dataTransfer.effectAllowed = "move";
+                                      setDraggedBoardSevakId(sevak._id);
+                                    }}
+                                    onDragEnd={clearBoardDragState}
+                                    onDragOver={(e) => {
+                                      if (
+                                        !draggedBoardSevakId ||
+                                        draggedBoardSevakId === sevak._id ||
+                                        effectiveBoard[draggedBoardSevakId]?.roomId !== r._id
+                                      ) {
+                                        return;
+                                      }
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      if (dragOverBoardSevakId !== sevak._id) {
+                                        setDragOverBoardSevakId(sevak._id);
+                                        setDragOverBoardRoomId(null);
+                                      }
+                                    }}
+                                    onDragLeave={(e) => {
+                                      e.stopPropagation();
+                                      if (dragOverBoardSevakId === sevak._id) {
+                                        setDragOverBoardSevakId(null);
+                                      }
+                                    }}
+                                    onDrop={(e) => {
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      const srcId =
+                                        e.dataTransfer.getData("text/plain") ||
+                                        draggedBoardSevakId;
+                                      if (srcId && srcId !== sevak._id) {
+                                        swapSevaksOnBoard(srcId, sevak._id);
+                                      }
+                                      clearBoardDragState();
+                                    }}
+                                    className={`flex items-center gap-1.5 px-2 py-1.5 rounded-xl border text-xs transition cursor-grab active:cursor-grabbing ${
+                                      isDragging
+                                        ? "opacity-45 border-blue-400 bg-blue-50"
+                                        : isSwapTarget
+                                        ? "border-violet-500 bg-violet-50 ring-2 ring-violet-300"
+                                        : isModified
+                                        ? "border-amber-300 bg-amber-50/50"
+                                        : "border-slate-200 bg-slate-50/50 hover:bg-white"
+                                    }`}
+                                  >
+                                    <GripVertical className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                    <span
+                                      className={`w-6 h-6 rounded-lg text-[10px] font-bold flex items-center justify-center shrink-0 ${
+                                        assignment.sleepingType === "Bed"
+                                          ? "bg-blue-100 text-blue-800"
+                                          : "bg-slate-200 text-slate-700"
+                                      }`}
+                                      title={`Vyavastha ${assignment.vyavasthaNumber ?? "-"} (${assignment.sleepingType})`}
+                                    >
+                                      {assignment.vyavasthaNumber ?? "-"}
+                                    </span>
+                                    <SevakAvatar sevak={sevak} size="sm" />
+
+                                    <div className="min-w-0 flex-1">
+                                      <div className="flex items-center gap-1 min-w-0">
+                                        <span className="font-semibold text-slate-800 truncate">
+                                          {fullName || sevak.ytkId}
+                                        </span>
+                                        {assignment.isLeader && (
+                                          <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 shrink-0">
+                                            Leader
+                                          </span>
+                                        )}
+                                        {isSwapTarget && (
+                                          <span className="inline-flex items-center gap-0.5 text-[9px] font-bold text-violet-700 shrink-0">
+                                            <ArrowLeftRight className="w-2.5 h-2.5" />
+                                            Swap
+                                          </span>
+                                        )}
+                                      </div>
+                                      <div className="text-[10px] text-slate-500 truncate">
+                                        {sevak.ytkId}
+                                        {sevak.rollNumber ? ` · #${sevak.rollNumber}` : ""}
+                                      </div>
+                                    </div>
+
+                                    <button
+                                      type="button"
+                                      onClick={() => moveSevakOnBoard(sevak._id, "")}
+                                      title="Remove from room (move to Unassigned)"
+                                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold text-rose-600 bg-rose-50/70 hover:bg-rose-100 cursor-pointer shrink-0 transition"
+                                    >
+                                      <X className="w-3 h-3" />
+                                      Remove
+                                    </button>
+                                  </div>
+                                );
+                              })
+                            )}
+
+                            {occs.length > 0 && freeSlots > 0 && (
+                              <div className="py-1.5 text-center text-[10px] text-slate-400 border border-dashed border-slate-200 rounded-lg">
+                                + Drop Sevak here ({freeSlots} slot{freeSlots > 1 ? "s" : ""} free)
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>
-
-              {excludedRoomObjects.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  {excludedRoomObjects.map((r) => (
-                    <span
-                      key={r._id}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-semibold"
-                    >
-                      Rm {r.roomNumber}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setExcludedRoomIds((prev) => prev.filter((id) => id !== r._id))
-                        }
-                        title={`Include Room ${r.roomNumber}`}
-                        className="hover:text-rose-950 cursor-pointer"
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              )}
             </div>
-
-            <div className="flex items-center justify-between pt-1">
-              <label className="inline-flex items-center gap-2 text-xs font-medium text-amber-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={reshuffleAll}
-                  onChange={(e) => setReshuffleAll(e.target.checked)}
-                  className="rounded border-slate-300 text-amber-600"
-                />
-                Reshuffle All Active Rooms
-              </label>
-              <span className="text-[11px] text-slate-500">
-                {sevaks.length - allocatedCountInBatch} unallocated Sevaks
-              </span>
-            </div>
-
-            <button
-              type="button"
-              disabled={allocatingAuto || rooms.length - excludedRoomIds.length === 0}
-              onClick={handleAutoAllocate}
-              className="w-full rounded-xl bg-emerald-600 py-2.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
-            >
-              {allocatingAuto ? "Allocating..." : "Run Automatic Room Allocation"}
-            </button>
           </div>
         </div>
       )}
@@ -2052,6 +2680,9 @@ export default function RoomManagementPage() {
                     className="w-full h-9 rounded-lg border border-blue-300 bg-blue-50/40 px-3 text-xs font-semibold text-slate-900"
                   >
                     <option value="">Choose a Room to view Sevaks...</option>
+                    <option value="__ALL__">
+                      All Rooms — View All Sevaks ({allocatedCountInBatch})
+                    </option>
                     {filteredRoomsForDropdown.map((r) => (
                       <option key={r._id} value={r._id}>
                         Room {r.roomNumber} ({r.floor}
@@ -2063,34 +2694,62 @@ export default function RoomManagementPage() {
                 </div>
               </div>
 
-              {activeRoomwiseRoom && (
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleExportRoomwise}
-                    className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    Excel (.xlsx)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleExportRoomwisePdf}
-                    className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
-                  >
-                    <FileText className="w-3.5 h-3.5" />
-                    Download PDF
-                  </button>
-                </div>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowUnoccupiedPanel((prev) => !prev)}
+                  className={`inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl border text-xs font-semibold cursor-pointer transition ${
+                    showUnoccupiedPanel
+                      ? "bg-amber-600 text-white border-amber-600"
+                      : unoccupiedRooms.length > 0
+                      ? "bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100"
+                      : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
+                  }`}
+                >
+                  <BedDouble className="w-3.5 h-3.5" />
+                  Unoccupied Rooms ({unoccupiedRooms.length})
+                </button>
+
+                {(activeRoomwiseRoom || selectedRoomwiseId === "__ALL__") && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleExportRoomwise}
+                      className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      Excel (.xlsx)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleExportRoomwisePdf}
+                      className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      Download PDF
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
 
-            {/* Quick-pick for a few rooms (max 6) */}
+            {/* Quick-pick for All Rooms + a few individual rooms */}
             {quickRoomsPreview.length > 0 && (
               <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-100">
                 <span className="text-[11px] font-medium text-slate-500">Quick select:</span>
+                <button
+                  type="button"
+                  onClick={() => selectRoomForRoomwise("__ALL__")}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+                    selectedRoomwiseId === "__ALL__" && !showUnoccupiedPanel
+                      ? "bg-blue-600 text-white border-blue-600"
+                      : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                  }`}
+                >
+                  All Rooms ({allocatedCountInBatch})
+                </button>
                 {quickRoomsPreview.map((r) => {
-                  const isSelected = r._id === selectedRoomwiseId;
+                  const isSelected = r._id === selectedRoomwiseId && !showUnoccupiedPanel;
                   return (
                     <button
                       key={r._id}
@@ -2110,11 +2769,321 @@ export default function RoomManagementPage() {
             )}
           </div>
 
-          {/* Selected Room Detail, Leader Selection & Sevaks List */}
-          {!activeRoomwiseRoom ? (
-            <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center text-xs text-slate-500">
-              Select a room from the dropdown or quick-select buttons above to view its Sevaks and assign its Room Leader.
+          {/* Separate Unoccupied / Vacant Rooms Section */}
+          {showUnoccupiedPanel && (
+            <div className="bg-white rounded-2xl border border-amber-200 shadow-xs overflow-hidden">
+              <div className="px-5 py-3.5 bg-amber-50/70 border-b border-amber-200 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <h3 className="text-sm font-bold text-amber-950">
+                    Unoccupied &amp; Vacant Rooms
+                  </h3>
+                  <div className="inline-flex rounded-lg border border-amber-200 bg-white p-0.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setUnoccupiedTab("EMPTY")}
+                      className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
+                        unoccupiedTab === "EMPTY"
+                          ? "bg-amber-600 text-white"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      Unoccupied ({unoccupiedRooms.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setUnoccupiedTab("VACANT")}
+                      className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
+                        unoccupiedTab === "VACANT"
+                          ? "bg-amber-600 text-white"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      Partially Vacant ({partiallyVacantRooms.length})
+                    </button>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowUnoccupiedPanel(false)}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-amber-800 hover:text-amber-950 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  Close
+                </button>
+              </div>
+
+              {(() => {
+                const targetList =
+                  unoccupiedTab === "EMPTY" ? unoccupiedRooms : partiallyVacantRooms;
+                if (targetList.length === 0) {
+                  return (
+                    <div className="py-8 text-center text-xs text-slate-400">
+                      {unoccupiedTab === "EMPTY"
+                        ? "All filtered rooms currently have at least one Sevak allocated."
+                        : "No partially vacant rooms found."}
+                    </div>
+                  );
+                }
+                return (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-50 text-[11px] uppercase text-slate-500 border-b border-slate-200">
+                        <tr>
+                          <th className="py-2.5 px-4">Sr. No</th>
+                          <th className="py-2.5 px-4">Floor</th>
+                          <th className="py-2.5 px-4">Room No</th>
+                          <th className="py-2.5 px-4">Wing</th>
+                          <th className="py-2.5 px-4">Beds (Avail/Tot)</th>
+                          <th className="py-2.5 px-4">Bedding (Avail/Tot)</th>
+                          <th className="py-2.5 px-4">Occupied / Max</th>
+                          <th className="py-2.5 px-4 text-right">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {targetList.map((r, idx) => (
+                          <tr key={r._id} className="hover:bg-slate-50/70">
+                            <td className="py-2.5 px-4 text-slate-500">{idx + 1}</td>
+                            <td className="py-2.5 px-4 font-medium">{r.floor}</td>
+                            <td className="py-2.5 px-4 font-bold text-blue-600">
+                              {r.roomNumber}
+                            </td>
+                            <td className="py-2.5 px-4">{r.side || "—"}</td>
+                            <td className="py-2.5 px-4">
+                              {r.availableBeds} / {r.bedCount}
+                            </td>
+                            <td className="py-2.5 px-4">
+                              {r.availableBedding} / {r.beddingCount}
+                            </td>
+                            <td className="py-2.5 px-4 font-semibold">
+                              {(r.occupants || []).length} / {r.roomOccupancy}
+                            </td>
+                            <td className="py-2.5 px-4 text-right">
+                              <div className="inline-flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setManualRoomId(r._id);
+                                    setTab("allocate");
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-[11px] font-semibold cursor-pointer"
+                                >
+                                  <Plus className="w-3 h-3" />
+                                  Assign Sevaks
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                );
+              })()}
             </div>
+          )}
+
+          {/* ALL ROOMS SEVAKS VIEW OR SINGLE SELECTED ROOM VIEW */}
+          {selectedRoomwiseId === "__ALL__" ? (
+            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+              <div className="px-5 py-4 bg-slate-50/80 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    All Rooms — Allocated Sevaks ({allRoomsOccupants.length})
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Showing Sevaks across {filteredRoomsForDropdown.length} active room(s).
+                  </p>
+                </div>
+                <div className="relative w-full sm:w-64">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                  <input
+                    type="text"
+                    value={roomwiseAllSearch}
+                    onChange={(e) => setRoomwiseAllSearch(e.target.value)}
+                    placeholder="Filter by Room, Name, YTK ID..."
+                    className="w-full h-8 rounded-lg border border-slate-300 bg-white pl-8 pr-3 text-xs"
+                  />
+                </div>
+              </div>
+
+              {allRoomsOccupants.length === 0 ? (
+                <div className="py-10 px-4 text-center text-xs text-slate-400">
+                  {roomwiseAllSearch.trim()
+                    ? "No allocated Sevaks match your search."
+                    : "No Sevaks are currently allocated to any room."}
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 text-[11px] uppercase text-slate-500 border-b border-slate-200">
+                      <tr>
+                        <th className="py-2.5 px-4">Sr. No</th>
+                        <th className="py-2.5 px-4">Room No</th>
+                        <th className="py-2.5 px-4">Floor</th>
+                        <th className="py-2.5 px-4">Vyavastha No</th>
+                        <th className="py-2.5 px-4">Roll No</th>
+                        <th className="py-2.5 px-4">YTK ID</th>
+                        <th className="py-2.5 px-4">Sevak Name</th>
+                        <th className="py-2.5 px-4">Sleeping Type</th>
+                        <th className="py-2.5 px-4">Mode</th>
+                        <th className="py-2.5 px-4 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {allRoomsOccupants.map(({ room, occ }, idx) => {
+                        const s = occ.sevakId;
+                        const name =
+                          `${s.personal?.firstName || ""} ${s.personal?.lastName || ""}`.trim();
+                        const hasActiveLeader = Boolean(room.activeLeader?.sevakId);
+                        const isLeader = room.activeLeader?.sevakId === s._id;
+                        const totalSlots = Math.max(
+                          room.roomOccupancy,
+                          room.bedCount + room.beddingCount
+                        );
+                        return (
+                          <tr key={occ._id} className="hover:bg-slate-50/70">
+                            <td className="py-2.5 px-4 text-slate-500">{idx + 1}</td>
+                            <td className="py-2.5 px-4">
+                              <button
+                                type="button"
+                                onClick={() => selectRoomForRoomwise(room._id)}
+                                title={`Open Room ${room.roomNumber}`}
+                                className="font-bold text-blue-600 hover:underline cursor-pointer"
+                              >
+                                {room.roomNumber}
+                              </button>
+                            </td>
+                            <td className="py-2.5 px-4 text-slate-600">{room.floor}</td>
+                            <td className="py-2.5 px-4">
+                              {editingVyavasthaSevakId === s._id ? (
+                                <div className="inline-flex items-center gap-1.5">
+                                  <select
+                                    value={vyavasthaDraft}
+                                    disabled={updatingVyavasthaId === s._id}
+                                    onChange={(e) =>
+                                      setVyavasthaDraft(
+                                        e.target.value ? Number(e.target.value) : ""
+                                      )
+                                    }
+                                    className="h-7 rounded-md border border-blue-400 bg-white px-2 text-xs font-semibold text-slate-800"
+                                  >
+                                    <option value="">Select</option>
+                                    {Array.from({ length: totalSlots }, (_, slotIdx) => {
+                                      const num = slotIdx + 1;
+                                      return (
+                                        <option key={num} value={num}>
+                                          {num}
+                                        </option>
+                                      );
+                                    })}
+                                  </select>
+                                  <button
+                                    type="button"
+                                    disabled={
+                                      updatingVyavasthaId === s._id || !vyavasthaDraft
+                                    }
+                                    onClick={() => {
+                                      if (vyavasthaDraft) {
+                                        handleUpdateVyavastha(
+                                          s._id,
+                                          room._id,
+                                          Number(vyavasthaDraft)
+                                        );
+                                      }
+                                    }}
+                                    className="h-7 px-2.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold disabled:opacity-40 cursor-pointer"
+                                  >
+                                    {updatingVyavasthaId === s._id ? "Saving..." : "Save"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={updatingVyavasthaId === s._id}
+                                    onClick={() => {
+                                      setEditingVyavasthaSevakId(null);
+                                      setVyavasthaDraft("");
+                                    }}
+                                    title="Cancel"
+                                    className="p-1 text-slate-400 hover:text-slate-700 rounded-md cursor-pointer"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              ) : (
+                                <div className="inline-flex items-center gap-2">
+                                  <span className="font-semibold text-slate-800">
+                                    {typeof occ.vyavasthaNumber === "number"
+                                      ? occ.vyavasthaNumber
+                                      : "—"}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingVyavasthaSevakId(s._id);
+                                      setVyavasthaDraft(occ.vyavasthaNumber ?? "");
+                                    }}
+                                    title="Edit Vyavastha No"
+                                    className="p-1 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-md cursor-pointer"
+                                  >
+                                    <Pencil className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-4 text-slate-600">
+                              {s.rollNumber ?? "—"}
+                            </td>
+                            <td className="py-2.5 px-4 font-mono font-semibold text-blue-600">
+                              {s.ytkId}
+                            </td>
+                            <td className="py-2.5 px-4 font-medium text-slate-800">
+                              {name}
+                              {isLeader && (
+                                <span className="ml-2 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                  Room Leader
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-4">{occ.sleepingType}</td>
+                            <td className="py-2.5 px-4">{occ.allocationType}</td>
+                            <td className="py-2.5 px-4 text-right">
+                              <div className="inline-flex items-center gap-2">
+                                {!hasActiveLeader && (
+                                  <button
+                                    type="button"
+                                    disabled={savingLeader}
+                                    onClick={() => handleSaveRoomLeader(room._id, s._id)}
+                                    className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[11px] font-semibold cursor-pointer"
+                                  >
+                                    Set Leader
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleUnallocateSevak(s._id, `${s.ytkId} ${name}`.trim())
+                                  }
+                                  title="Remove from room"
+                                  className="inline-flex items-center gap-1 px-2 py-1 text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
+                                >
+                                  <UserMinus className="w-3.5 h-3.5" />
+                                  Remove
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          ) : !activeRoomwiseRoom ? (
+            !showUnoccupiedPanel && (
+              <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center text-xs text-slate-500">
+                Select <strong>All Rooms</strong> or a specific room from the dropdown above to view Sevaks, or click <strong>Unoccupied Rooms</strong> to check empty rooms.
+              </div>
+            )
           ) : (
             <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
               {/* Room Header */}
@@ -2500,116 +3469,6 @@ export default function RoomManagementPage() {
               totalPages={allocTotalPages}
               totalItems={filteredAllocHistory.length}
               onPageChange={setAllocHistoryPage}
-            />
-          </div>
-
-          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-            <div className="p-4 border-b border-slate-200 space-y-3">
-              <div className="font-bold text-sm text-slate-900">
-                Room Leader Assignment History{" "}
-                {selectedBatch ? `(Batch ${selectedBatch})` : "(All Batches)"}
-              </div>
-              <div className="flex flex-wrap items-center gap-2.5">
-                <div className="relative flex-1 min-w-0 w-full sm:min-w-[200px] sm:max-w-xs">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
-                  <input
-                    type="text"
-                    value={leaderSearch}
-                    onChange={(e) => {
-                      setLeaderSearch(e.target.value);
-                      setLeaderHistoryPage(1);
-                    }}
-                    placeholder="Search Room No, Leader, YTK ID..."
-                    className="w-full h-8 rounded-lg border border-slate-300 pl-8 pr-3 text-xs"
-                  />
-                </div>
-                <select
-                  value={leaderRoomFilter}
-                  onChange={(e) => {
-                    setLeaderRoomFilter(e.target.value);
-                    setLeaderHistoryPage(1);
-                  }}
-                  className="h-8 rounded-lg border border-slate-300 px-2.5 text-xs bg-white"
-                >
-                  <option value="">All Rooms</option>
-                  {leaderHistoryRooms.map((rm) => (
-                    <option key={rm} value={rm}>
-                      Room {rm}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={leaderStatusFilter}
-                  onChange={(e) => {
-                    setLeaderStatusFilter(e.target.value as "" | "ACTIVE" | "ENDED");
-                    setLeaderHistoryPage(1);
-                  }}
-                  className="h-8 rounded-lg border border-slate-300 px-2.5 text-xs bg-white"
-                >
-                  <option value="">All Statuses</option>
-                  <option value="ACTIVE">Active</option>
-                  <option value="ENDED">Ended</option>
-                </select>
-                {(leaderSearch || leaderRoomFilter || leaderStatusFilter) && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setLeaderSearch("");
-                      setLeaderRoomFilter("");
-                      setLeaderStatusFilter("");
-                      setLeaderHistoryPage(1);
-                    }}
-                    className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-medium text-slate-600 cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                    Clear
-                  </button>
-                )}
-              </div>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 text-[11px] uppercase text-slate-500">
-                  <tr>
-                    <th className="py-2.5 px-4">Room No</th>
-                    <th className="py-2.5 px-4">Previous Leader</th>
-                    <th className="py-2.5 px-4">New Leader</th>
-                    <th className="py-2.5 px-4">Status</th>
-                    <th className="py-2.5 px-4">Assigned By</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {paginatedLeaderHistory.length === 0 ? (
-                    <tr>
-                      <td colSpan={5} className="py-6 text-center text-slate-400">
-                        {leaderSearch || leaderRoomFilter || leaderStatusFilter
-                          ? "No room leader history matches the selected filters."
-                          : "No room leader assignments yet."}
-                      </td>
-                    </tr>
-                  ) : (
-                    paginatedLeaderHistory.map((lh) => (
-                      <tr key={lh._id}>
-                        <td className="py-2.5 px-4 font-bold">{lh.roomNumber}</td>
-                        <td className="py-2.5 px-4 text-slate-500">
-                          {lh.previousLeaderName || "—"}
-                        </td>
-                        <td className="py-2.5 px-4 font-semibold text-emerald-700">
-                          {lh.sevakName} ({lh.sevakYtkId})
-                        </td>
-                        <td className="py-2.5 px-4">{lh.isActive ? "Active" : "Ended"}</td>
-                        <td className="py-2.5 px-4 text-slate-500">{lh.updatedBy}</td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-            <Pagination
-              page={currentLeaderPage}
-              totalPages={leaderTotalPages}
-              totalItems={filteredLeaderHistory.length}
-              onPageChange={setLeaderHistoryPage}
             />
           </div>
         </div>

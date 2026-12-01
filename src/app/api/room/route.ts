@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { auth } from "@/lib/auth";
 import Room from "@/models/Room";
-import { RoomAllocation, RoomLeaderHistory } from "@/models/RoomAllocation";
+import { RoomAllocation } from "@/models/RoomAllocation";
 import { recordAuditLog } from "@/lib/auditLogger";
 
 interface SessionUser {
@@ -26,16 +26,19 @@ interface AllocationLean {
   _id: { toString(): string };
   roomId?: { toString(): string } | null;
   talimBatch?: string;
-  sevakId?: { _id?: { toString(): string }; talimBatch?: string; rollNumber?: number } | null;
+  sevakId?: {
+    _id?: { toString(): string };
+    ytkId?: string;
+    talimBatch?: string;
+    rollNumber?: number;
+    personal?: {
+      firstName?: string;
+      lastName?: string;
+    };
+  } | null;
   sleepingType: string;
   vyavasthaNumber?: number | null;
-}
-
-interface LeaderLean {
-  roomId?: { toString(): string } | null;
-  talimBatch?: string;
-  sevakId?: { toString(): string };
-  sevakName?: string;
+  isLeader?: boolean;
 }
 
 function getCol(row: Record<string, unknown>, keys: string[]): unknown {
@@ -60,12 +63,11 @@ export async function GET(req: Request) {
     const { searchParams } = new URL(req.url);
     const batch = (searchParams.get("batch") || "").trim();
 
-    const [rooms, allocations, activeLeaders] = await Promise.all([
+    const [rooms, allocations] = await Promise.all([
       Room.find({ isActive: true }).sort({ floor: 1, roomNumber: 1 }).lean<RoomLean[]>(),
       RoomAllocation.find()
         .populate("sevakId", "ytkId rollNumber personal talimBatch")
         .lean<AllocationLean[]>(),
-      RoomLeaderHistory.find({ isActive: true }).lean<LeaderLean[]>(),
     ]);
 
     const batchAllocations = batch
@@ -86,14 +88,16 @@ export async function GET(req: Request) {
           if (av !== bv) return av - bv;
           return (a.sevakId?.rollNumber || 0) - (b.sevakId?.rollNumber || 0);
         });
-      const occupantSevakIds = new Set(
-        occupants.map((o) => o.sevakId?._id?.toString()).filter(Boolean)
-      );
-      const leader = activeLeaders.find(
-        (l) =>
-          l.roomId?.toString() === rid &&
-          (!batch || (l.sevakId && occupantSevakIds.has(l.sevakId.toString())))
-      );
+      const leaderOcc = occupants.find((o) => Boolean(o.isLeader));
+      const activeLeader = leaderOcc?.sevakId
+        ? {
+            sevakId: leaderOcc.sevakId._id?.toString(),
+            sevakName: `${leaderOcc.sevakId.personal?.firstName || ""} ${
+              leaderOcc.sevakId.personal?.lastName || ""
+            }`.trim(),
+            sevakYtkId: leaderOcc.sevakId.ytkId || "",
+          }
+        : null;
       const usedBeds = occupants.filter((o) => o.sleepingType === "Bed").length;
       const usedBedding = occupants.filter((o) => o.sleepingType === "Bedding").length;
 
@@ -103,7 +107,7 @@ export async function GET(req: Request) {
         occupiedCount: occupants.length,
         availableBeds: Math.max(0, r.bedCount - usedBeds),
         availableBedding: Math.max(0, r.beddingCount - usedBedding),
-        activeLeader: leader || null,
+        activeLeader,
       };
     });
 
@@ -443,10 +447,7 @@ export async function PATCH(req: Request) {
     await room.save();
 
     if (previousRoomNumber !== roomNumber) {
-      await Promise.all([
-        RoomAllocation.updateMany({ roomId: id }, { $set: { roomNumber } }),
-        RoomLeaderHistory.updateMany({ roomId: id, isActive: true }, { $set: { roomNumber } }),
-      ]);
+      await RoomAllocation.updateMany({ roomId: id }, { $set: { roomNumber } });
     }
 
     await recordAuditLog({
@@ -500,11 +501,6 @@ export async function DELETE(req: Request) {
     if (!updated) {
       return NextResponse.json({ error: "Room not found." }, { status: 404 });
     }
-
-    await RoomLeaderHistory.updateMany(
-      { roomId: id, isActive: true },
-      { $set: { isActive: false, endDate: new Date() } }
-    );
 
     await recordAuditLog({
       session,

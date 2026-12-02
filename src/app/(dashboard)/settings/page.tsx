@@ -15,6 +15,9 @@ import {
   formatInviteExpiry,
   type RegistrationInviteRow,
 } from "@/components/sevaks/ShareRegistrationLinkButton";
+import { AppSelect } from "@/components/ui/AppSelect";
+import { Skeleton } from "@/components/ui/skeleton";
+import { InviteLinksSkeleton } from "@/components/ui/PageSkeletons";
 import {
   Sun,
   Moon,
@@ -928,21 +931,21 @@ export default function SettingsPage() {
                 title="Leave empty for permanent link, or enter minutes/hours/days"
                 className="flex-1 min-w-0 h-10 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#171717] px-3 text-xs text-slate-900 dark:text-zinc-100"
               />
-              <select
+              <AppSelect
                 value={newLinkDurationUnit}
-                onChange={(e) => {
-                  const v = e.target.value;
+                onValueChange={(v) =>
                   setNewLinkDurationUnit(
                     v === "minutes" || v === "days" ? v : "hours"
-                  );
-                }}
+                  )
+                }
                 aria-label="Link expiration unit"
-                className="h-10 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#171717] px-2.5 text-xs text-slate-900 dark:text-zinc-100"
-              >
-                <option value="minutes">Minutes</option>
-                <option value="hours">Hours</option>
-                <option value="days">Days</option>
-              </select>
+                className="h-10 rounded-xl border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#171717] px-2.5 text-xs"
+                options={[
+                  { value: "minutes", label: "Minutes" },
+                  { value: "hours", label: "Hours" },
+                  { value: "days", label: "Days" },
+                ]}
+              />
             </div>
             <input
               type="number"
@@ -967,9 +970,7 @@ export default function SettingsPage() {
           </form>
 
           {linksLoading ? (
-            <div className="py-6 text-center text-xs text-slate-500 dark:text-zinc-400">
-              Loading invite links...
-            </div>
+            <InviteLinksSkeleton count={3} />
           ) : invites.length === 0 ? (
             <div className="rounded-xl border border-dashed border-slate-200 dark:border-zinc-800 p-6 text-center text-xs text-slate-500 dark:text-zinc-400">
               No invite links generated yet. Create one above to share with incoming Sevaks.
@@ -1185,17 +1186,17 @@ export default function SettingsPage() {
                     Rows shown per page in Sevak Directory
                   </p>
                 </div>
-                <select
-                  value={prefs.defaultPageSize}
-                  onChange={(e) =>
-                    updatePref("defaultPageSize", Number(e.target.value))
-                  }
-                  className="h-9 rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#171717] px-2.5 text-xs text-slate-900 dark:text-zinc-100"
-                >
-                  <option value={20}>20 rows</option>
-                  <option value={50}>50 rows</option>
-                  <option value={100}>100 rows</option>
-                </select>
+                <AppSelect
+                  value={String(prefs.defaultPageSize)}
+                  onValueChange={(v) => updatePref("defaultPageSize", Number(v))}
+                  aria-label="Default directory page size"
+                  className="h-9 rounded-lg border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#171717] px-2.5 text-xs"
+                  options={[
+                    { value: "20", label: "20 rows" },
+                    { value: "50", label: "50 rows" },
+                    { value: "100", label: "100 rows" },
+                  ]}
+                />
               </div>
 
               <label className="flex items-center justify-between gap-4 cursor-pointer">
@@ -1321,9 +1322,13 @@ export default function SettingsPage() {
                 <p className="text-[11px] text-slate-500 dark:text-zinc-400">
                   {item.label}
                 </p>
-                <p className="text-lg font-bold text-slate-900 dark:text-zinc-100 mt-0.5">
-                  {item.val}
-                </p>
+                {linksLoading && systemStatus === null ? (
+                  <Skeleton className="h-6 w-10 mx-auto mt-1.5 rounded bg-slate-200/80 dark:bg-zinc-800" />
+                ) : (
+                  <p className="text-lg font-bold text-slate-900 dark:text-zinc-100 mt-0.5">
+                    {item.val}
+                  </p>
+                )}
               </div>
             ))}
           </div>
@@ -1370,7 +1375,9 @@ export default function SettingsPage() {
             </div>
 
             <div className="flex items-center gap-2">
-              {cloudStatus && (
+              {linksLoading && cloudStatus === null ? (
+                <Skeleton className="h-6 w-28 rounded-full bg-slate-200/80 dark:bg-zinc-800" />
+              ) : cloudStatus && (
                 <span
                   className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full border ${
                     cloudStatus.configured

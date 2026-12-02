@@ -18,6 +18,9 @@ import {
 import { Pagination } from "@/components/ui/Pagination";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { MasterStringSelect } from "@/components/ui/MasterStringSelect";
+import { AppSelect } from "@/components/ui/AppSelect";
+import { Skeleton } from "@/components/ui/skeleton";
+import { RoomBoardSkeleton, TableRowsSkeleton } from "@/components/ui/PageSkeletons";
 import {
   downloadFormattedExcel,
   downloadFormattedPdfTable,
@@ -1771,11 +1774,7 @@ export default function RoomManagementPage() {
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-xs">
                     {loading ? (
-                      <tr>
-                        <td colSpan={9} className="py-8 text-center text-slate-400">
-                          Loading rooms...
-                        </td>
-                      </tr>
+                      <TableRowsSkeleton rows={6} cols={9} />
                     ) : paginatedRooms.length === 0 ? (
                       <tr>
                         <td colSpan={9} className="py-8 text-center text-slate-400">
@@ -2201,31 +2200,31 @@ export default function RoomManagementPage() {
                 />
               </div>
 
-              <select
+              <AppSelect
                 value={boardFloorFilter}
-                onChange={(e) => setBoardFloorFilter(e.target.value)}
-                className="h-9 rounded-lg border border-slate-300 px-3 text-xs bg-white"
-              >
-                <option value="">All Floors</option>
-                {Array.from(new Set(rooms.map((r) => r.floor).filter(Boolean))).map((f) => (
-                  <option key={f} value={f}>
-                    {f}
-                  </option>
-                ))}
-              </select>
+                onValueChange={setBoardFloorFilter}
+                aria-label="Filter board by floor"
+                className="w-full h-9 rounded-lg text-xs"
+                options={[
+                  { value: "", label: "All Floors" },
+                  ...Array.from(new Set(rooms.map((r) => r.floor).filter(Boolean))).map(
+                    (f) => ({ value: f, label: f })
+                  ),
+                ]}
+              />
 
-              <select
+              <AppSelect
                 value={boardSideFilter}
-                onChange={(e) => setBoardSideFilter(e.target.value)}
-                className="h-9 rounded-lg border border-slate-300 px-3 text-xs bg-white"
-              >
-                <option value="">All Sides / Wings</option>
-                {Array.from(new Set(rooms.map((r) => r.side || "").filter(Boolean))).map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
+                onValueChange={setBoardSideFilter}
+                aria-label="Filter board by side or wing"
+                className="w-full h-9 rounded-lg text-xs"
+                options={[
+                  { value: "", label: "All Sides / Wings" },
+                  ...Array.from(
+                    new Set(rooms.map((r) => r.side || "").filter(Boolean))
+                  ).map((s) => ({ value: s, label: s })),
+                ]}
+              />
 
               <div className="text-[11px] text-slate-600 flex flex-wrap items-center justify-end gap-2">
                 <span className="px-2 py-1 rounded-md bg-slate-100 font-medium">
@@ -2238,7 +2237,10 @@ export default function RoomManagementPage() {
             </div>
 
             {/* 2-Column Interactive Drag & Drop Workspace */}
-            <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+            {loading && rooms.length === 0 ? (
+              <RoomBoardSkeleton />
+            ) : (
+              <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
               {/* Left Sticky Pool: Unassigned Sevaks */}
               <div
                 onDragOver={(e) => {
@@ -2309,23 +2311,26 @@ export default function RoomManagementPage() {
 
                 {/* Bulk Move Selected Unassigned Sevaks */}
                 <div className="flex items-center gap-2 bg-white p-2 rounded-xl border border-slate-200">
-                  <select
+                  <AppSelect
                     value={manualRoomId}
-                    onChange={(e) => setManualRoomId(e.target.value)}
-                    className="flex-1 min-w-0 h-8 rounded-lg border border-slate-300 px-2 text-[11px] bg-white"
-                  >
-                    <option value="">Bulk target room...</option>
-                    {sortedBoardRooms.map((r) => {
-                      const occ = (boardOccupantsByRoom[r._id] || []).length;
-                      const free = Math.max(0, r.roomOccupancy - occ);
-                      return (
-                        <option key={r._id} value={r._id} disabled={free === 0}>
-                          Rm {r.roomNumber} ({occ}/{r.roomOccupancy}
-                          {free === 0 ? " — Full" : ` — ${free} free`})
-                        </option>
-                      );
-                    })}
-                  </select>
+                    onValueChange={setManualRoomId}
+                    aria-label="Bulk target room"
+                    className="flex-1 min-w-0 h-8 rounded-lg px-2 text-[11px]"
+                    options={[
+                      { value: "", label: "Bulk target room..." },
+                      ...sortedBoardRooms.map((r) => {
+                        const occ = (boardOccupantsByRoom[r._id] || []).length;
+                        const free = Math.max(0, r.roomOccupancy - occ);
+                        return {
+                          value: r._id,
+                          disabled: free === 0,
+                          label: `Rm ${r.roomNumber} (${occ}/${r.roomOccupancy}${
+                            free === 0 ? " — Full" : ` — ${free} free`
+                          })`,
+                        };
+                      }),
+                    ]}
+                  />
                   <button
                     type="button"
                     disabled={!manualRoomId || unassignedSelectedIds.length === 0}
@@ -2384,26 +2389,31 @@ export default function RoomManagementPage() {
                               {s.rollNumber ? ` · #${s.rollNumber}` : ""}
                             </div>
                           </div>
-                          <select
+                          <AppSelect
+                            size="sm"
                             value=""
-                            onChange={(e) => {
-                              if (e.target.value) moveSevakOnBoard(s._id, e.target.value);
+                            onValueChange={(v) => {
+                              if (v) moveSevakOnBoard(s._id, v);
                             }}
                             title="Quick assign to room"
-                            className="w-28 h-7 rounded-md border border-slate-200 bg-slate-50 px-1.5 text-[10px] font-semibold text-slate-700 cursor-pointer shrink-0"
-                          >
-                            <option value="">Assign Rm...</option>
-                            {sortedBoardRooms.map((r) => {
-                              const occ = (boardOccupantsByRoom[r._id] || []).length;
-                              const free = Math.max(0, r.roomOccupancy - occ);
-                              return (
-                                <option key={r._id} value={r._id} disabled={free === 0}>
-                                  Rm {r.roomNumber} ({occ}/{r.roomOccupancy}
-                                  {free === 0 ? " Full" : ""})
-                                </option>
-                              );
-                            })}
-                          </select>
+                            aria-label={`Assign ${fullName || s.ytkId} to room`}
+                            align="end"
+                            className="w-28 h-7 rounded-md border-slate-200 bg-slate-50 px-1.5 text-[10px] font-semibold text-slate-700 shrink-0"
+                            options={[
+                              { value: "", label: "Assign Rm..." },
+                              ...sortedBoardRooms.map((r) => {
+                                const occ = (boardOccupantsByRoom[r._id] || []).length;
+                                const free = Math.max(0, r.roomOccupancy - occ);
+                                return {
+                                  value: r._id,
+                                  disabled: free === 0,
+                                  label: `Rm ${r.roomNumber} (${occ}/${r.roomOccupancy}${
+                                    free === 0 ? " Full" : ""
+                                  })`,
+                                };
+                              }),
+                            ]}
+                          />
                         </div>
                       );
                     })
@@ -2658,7 +2668,8 @@ export default function RoomManagementPage() {
                   </div>
                 )}
               </div>
-            </div>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -2670,33 +2681,49 @@ export default function RoomManagementPage() {
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="bg-white rounded-xl border border-slate-200/80 p-4">
               <p className="text-[11px] font-semibold uppercase text-slate-400">Active Rooms</p>
-              <p className="text-xl font-bold text-slate-900 mt-0.5">{rooms.length}</p>
+              {loading && rooms.length === 0 ? (
+                <Skeleton className="h-7 w-12 mt-1 rounded-md bg-slate-200/80" />
+              ) : (
+                <p className="text-xl font-bold text-slate-900 mt-0.5">{rooms.length}</p>
+              )}
             </div>
             <div className="bg-white rounded-xl border border-slate-200/80 p-4">
               <p className="text-[11px] font-semibold uppercase text-slate-400">Occupied Rooms</p>
-              <p className="text-xl font-bold text-blue-600 mt-0.5">
-                {rooms.filter((r) => (r.occupants || []).length > 0).length}
-              </p>
+              {loading && rooms.length === 0 ? (
+                <Skeleton className="h-7 w-12 mt-1 rounded-md bg-blue-100" />
+              ) : (
+                <p className="text-xl font-bold text-blue-600 mt-0.5">
+                  {rooms.filter((r) => (r.occupants || []).length > 0).length}
+                </p>
+              )}
             </div>
             <div className="bg-white rounded-xl border border-slate-200/80 p-4">
               <p className="text-[11px] font-semibold uppercase text-slate-400">
                 Allocated Sevaks
               </p>
-              <p className="text-xl font-bold text-emerald-600 mt-0.5">
-                {allocatedCountInBatch}
-              </p>
+              {loading && rooms.length === 0 ? (
+                <Skeleton className="h-7 w-12 mt-1 rounded-md bg-emerald-100" />
+              ) : (
+                <p className="text-xl font-bold text-emerald-600 mt-0.5">
+                  {allocatedCountInBatch}
+                </p>
+              )}
             </div>
             <div className="bg-white rounded-xl border border-slate-200/80 p-4">
               <p className="text-[11px] font-semibold uppercase text-slate-400">
                 Available Capacity
               </p>
-              <p className="text-xl font-bold text-amber-600 mt-0.5">
-                {rooms.reduce(
-                  (acc, r) =>
-                    acc + Math.max(0, r.roomOccupancy - (r.occupants || []).length),
-                  0
-                )}
-              </p>
+              {loading && rooms.length === 0 ? (
+                <Skeleton className="h-7 w-12 mt-1 rounded-md bg-amber-100" />
+              ) : (
+                <p className="text-xl font-bold text-amber-600 mt-0.5">
+                  {rooms.reduce(
+                    (acc, r) =>
+                      acc + Math.max(0, r.roomOccupancy - (r.occupants || []).length),
+                    0
+                  )}
+                </p>
+              )}
             </div>
           </div>
 
@@ -2708,59 +2735,57 @@ export default function RoomManagementPage() {
                   <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                     Filter by Floor
                   </label>
-                  <select
+                  <AppSelect
                     value={roomwiseFloor}
-                    onChange={(e) => setRoomwiseFloor(e.target.value)}
-                    className="w-full h-9 rounded-lg border border-slate-300 px-3 text-xs bg-white"
-                  >
-                    <option value="">All Floors</option>
-                    {distinctFloors.map((f) => (
-                      <option key={f} value={f}>
-                        {f}
-                      </option>
-                    ))}
-                  </select>
+                    onValueChange={setRoomwiseFloor}
+                    aria-label="Filter roomwise by floor"
+                    className="w-full h-9 rounded-lg text-xs"
+                    options={[
+                      { value: "", label: "All Floors" },
+                      ...distinctFloors.map((f) => ({ value: f, label: f })),
+                    ]}
+                  />
                 </div>
 
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                     Filter by Wing
                   </label>
-                  <select
+                  <AppSelect
                     value={roomwiseSide}
-                    onChange={(e) => setRoomwiseSide(e.target.value)}
-                    className="w-full h-9 rounded-lg border border-slate-300 px-3 text-xs bg-white"
-                  >
-                    <option value="">All Wings</option>
-                    {distinctSides.map((s) => (
-                      <option key={s} value={s}>
-                        {s}
-                      </option>
-                    ))}
-                  </select>
+                    onValueChange={setRoomwiseSide}
+                    aria-label="Filter roomwise by wing"
+                    className="w-full h-9 rounded-lg text-xs"
+                    options={[
+                      { value: "", label: "All Wings" },
+                      ...distinctSides.map((s) => ({ value: s, label: s })),
+                    ]}
+                  />
                 </div>
 
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                     Select Room *
                   </label>
-                  <select
+                  <AppSelect
                     value={selectedRoomwiseId}
-                    onChange={(e) => selectRoomForRoomwise(e.target.value)}
-                    className="w-full h-9 rounded-lg border border-blue-300 bg-blue-50/40 px-3 text-xs font-semibold text-slate-900"
-                  >
-                    <option value="">Choose a Room to view Sevaks...</option>
-                    <option value="__ALL__">
-                      All Rooms — View All Sevaks ({allocatedCountInBatch})
-                    </option>
-                    {filteredRoomsForDropdown.map((r) => (
-                      <option key={r._id} value={r._id}>
-                        Room {r.roomNumber} ({r.floor}
-                        {r.side ? ` • ${r.side}` : ""}) — {(r.occupants || []).length}/
-                        {r.roomOccupancy}
-                      </option>
-                    ))}
-                  </select>
+                    onValueChange={selectRoomForRoomwise}
+                    aria-label="Select room to view Sevaks"
+                    className="w-full h-9 rounded-lg border-blue-300 bg-blue-50/40 px-3 text-xs font-semibold text-slate-900"
+                    options={[
+                      { value: "", label: "Choose a Room to view Sevaks..." },
+                      {
+                        value: "__ALL__",
+                        label: `All Rooms — View All Sevaks (${allocatedCountInBatch})`,
+                      },
+                      ...filteredRoomsForDropdown.map((r) => ({
+                        value: r._id,
+                        label: `Room ${r.roomNumber} (${r.floor}${
+                          r.side ? ` • ${r.side}` : ""
+                        }) — ${(r.occupants || []).length}/${r.roomOccupancy}`,
+                      })),
+                    ]}
+                  />
                 </div>
               </div>
 
@@ -2976,7 +3001,29 @@ export default function RoomManagementPage() {
                 </div>
               </div>
 
-              {allRoomsOccupants.length === 0 ? (
+              {loading && rooms.length === 0 ? (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 text-[11px] uppercase text-slate-500 border-b border-slate-200">
+                      <tr>
+                        <th className="py-2.5 px-4">Sr. No</th>
+                        <th className="py-2.5 px-4">Room No</th>
+                        <th className="py-2.5 px-4">Floor</th>
+                        <th className="py-2.5 px-4">Vyavastha No</th>
+                        <th className="py-2.5 px-4">Roll No</th>
+                        <th className="py-2.5 px-4">YTK ID</th>
+                        <th className="py-2.5 px-4">Sevak Name</th>
+                        <th className="py-2.5 px-4">Sleeping Type</th>
+                        <th className="py-2.5 px-4">Mode</th>
+                        <th className="py-2.5 px-4 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      <TableRowsSkeleton rows={5} cols={10} />
+                    </tbody>
+                  </table>
+                </div>
+              ) : allRoomsOccupants.length === 0 ? (
                 <div className="py-10 px-4 text-center text-xs text-slate-400">
                   {roomwiseAllSearch.trim()
                     ? "No allocated Sevaks match your search."
@@ -3027,26 +3074,23 @@ export default function RoomManagementPage() {
                             <td className="py-2.5 px-4">
                               {editingVyavasthaSevakId === s._id ? (
                                 <div className="inline-flex items-center gap-1.5">
-                                  <select
-                                    value={vyavasthaDraft}
+                                  <AppSelect
+                                    size="sm"
+                                    value={vyavasthaDraft === "" ? "" : String(vyavasthaDraft)}
                                     disabled={updatingVyavasthaId === s._id}
-                                    onChange={(e) =>
-                                      setVyavasthaDraft(
-                                        e.target.value ? Number(e.target.value) : ""
-                                      )
+                                    onValueChange={(v) =>
+                                      setVyavasthaDraft(v ? Number(v) : "")
                                     }
-                                    className="h-7 rounded-md border border-blue-400 bg-white px-2 text-xs font-semibold text-slate-800"
-                                  >
-                                    <option value="">Select</option>
-                                    {Array.from({ length: totalSlots }, (_, slotIdx) => {
-                                      const num = slotIdx + 1;
-                                      return (
-                                        <option key={num} value={num}>
-                                          {num}
-                                        </option>
-                                      );
-                                    })}
-                                  </select>
+                                    aria-label={`Edit Vyavastha number for ${s.ytkId}`}
+                                    className="h-7 rounded-md border-blue-400 px-2 text-xs font-semibold"
+                                    options={[
+                                      { value: "", label: "Select" },
+                                      ...Array.from({ length: totalSlots }, (_, slotIdx) => {
+                                        const num = slotIdx + 1;
+                                        return { value: String(num), label: String(num) };
+                                      }),
+                                    ]}
+                                  />
                                   <button
                                     type="button"
                                     disabled={
@@ -3194,20 +3238,22 @@ export default function RoomManagementPage() {
                     <UserCheck className="w-3.5 h-3.5 text-emerald-600" />
                     Room Leader:
                   </label>
-                  <select
+                  <AppSelect
                     value={selectedLeaderSevakId}
-                    onChange={(e) => setSelectedLeaderSevakId(e.target.value)}
+                    onValueChange={setSelectedLeaderSevakId}
                     disabled={activeRoomwiseOccupants.length === 0 || savingLeader}
-                    className="h-8 rounded-lg border border-slate-300 bg-white px-2.5 text-xs min-w-0 w-full sm:w-auto sm:min-w-[200px]"
-                  >
-                    <option value="">-- No Active Leader --</option>
-                    {activeRoomwiseOccupants.map((occ) => (
-                      <option key={occ.sevakId._id} value={occ.sevakId._id}>
-                        {occ.sevakId.ytkId} - {occ.sevakId.personal?.firstName}{" "}
-                        {occ.sevakId.personal?.lastName} ({occ.sleepingType})
-                      </option>
-                    ))}
-                  </select>
+                    aria-label="Select Room Leader"
+                    className="h-8 rounded-lg px-2.5 text-xs min-w-0 w-full sm:w-auto sm:min-w-[200px]"
+                    options={[
+                      { value: "", label: "-- No Active Leader --" },
+                      ...activeRoomwiseOccupants.map((occ) => ({
+                        value: occ.sevakId._id,
+                        label: `${occ.sevakId.ytkId} - ${occ.sevakId.personal?.firstName || ""} ${
+                          occ.sevakId.personal?.lastName || ""
+                        } (${occ.sleepingType})`,
+                      })),
+                    ]}
+                  />
                   <button
                     type="button"
                     disabled={activeRoomwiseOccupants.length === 0 || savingLeader}
@@ -3269,26 +3315,23 @@ export default function RoomManagementPage() {
                             <td className="py-2.5 px-4">
                               {editingVyavasthaSevakId === s._id ? (
                                 <div className="inline-flex items-center gap-1.5">
-                                  <select
-                                    value={vyavasthaDraft}
+                                  <AppSelect
+                                    size="sm"
+                                    value={vyavasthaDraft === "" ? "" : String(vyavasthaDraft)}
                                     disabled={updatingVyavasthaId === s._id}
-                                    onChange={(e) =>
-                                      setVyavasthaDraft(
-                                        e.target.value ? Number(e.target.value) : ""
-                                      )
+                                    onValueChange={(v) =>
+                                      setVyavasthaDraft(v ? Number(v) : "")
                                     }
-                                    className="h-7 rounded-md border border-blue-400 bg-white px-2 text-xs font-semibold text-slate-800"
-                                  >
-                                    <option value="">Select</option>
-                                    {Array.from({ length: totalSlots }, (_, slotIdx) => {
-                                      const num = slotIdx + 1;
-                                      return (
-                                        <option key={num} value={num}>
-                                          {num}
-                                        </option>
-                                      );
-                                    })}
-                                  </select>
+                                    aria-label={`Edit Vyavastha number for ${s.ytkId}`}
+                                    className="h-7 rounded-md border-blue-400 px-2 text-xs font-semibold"
+                                    options={[
+                                      { value: "", label: "Select" },
+                                      ...Array.from({ length: totalSlots }, (_, slotIdx) => {
+                                        const num = slotIdx + 1;
+                                        return { value: String(num), label: String(num) };
+                                      }),
+                                    ]}
+                                  />
                                   <button
                                     type="button"
                                     disabled={
@@ -3419,45 +3462,50 @@ export default function RoomManagementPage() {
                     className="w-full h-8 rounded-lg border border-slate-300 pl-8 pr-3 text-xs"
                   />
                 </div>
-                <select
+                <AppSelect
                   value={allocRoomFilter}
-                  onChange={(e) => {
-                    setAllocRoomFilter(e.target.value);
+                  onValueChange={(v) => {
+                    setAllocRoomFilter(v);
                     setAllocHistoryPage(1);
                   }}
-                  className="h-8 rounded-lg border border-slate-300 px-2.5 text-xs bg-white"
-                >
-                  <option value="">All Rooms</option>
-                  {allocHistoryRooms.map((rm) => (
-                    <option key={rm} value={rm}>
-                      Room {rm}
-                    </option>
-                  ))}
-                </select>
-                <select
+                  aria-label="Filter allocation history by room"
+                  className="h-8 rounded-lg px-2.5 text-xs"
+                  options={[
+                    { value: "", label: "All Rooms" },
+                    ...allocHistoryRooms.map((rm) => ({
+                      value: rm,
+                      label: `Room ${rm}`,
+                    })),
+                  ]}
+                />
+                <AppSelect
                   value={allocModeFilter}
-                  onChange={(e) => {
-                    setAllocModeFilter(e.target.value);
+                  onValueChange={(v) => {
+                    setAllocModeFilter(v);
                     setAllocHistoryPage(1);
                   }}
-                  className="h-8 rounded-lg border border-slate-300 px-2.5 text-xs bg-white"
-                >
-                  <option value="">All Modes</option>
-                  <option value="Manual">Manual</option>
-                  <option value="Automatic">Automatic</option>
-                </select>
-                <select
+                  aria-label="Filter allocation history by mode"
+                  className="h-8 rounded-lg px-2.5 text-xs"
+                  options={[
+                    { value: "", label: "All Modes" },
+                    { value: "Manual", label: "Manual" },
+                    { value: "Automatic", label: "Automatic" },
+                  ]}
+                />
+                <AppSelect
                   value={allocTypeFilter}
-                  onChange={(e) => {
-                    setAllocTypeFilter(e.target.value);
+                  onValueChange={(v) => {
+                    setAllocTypeFilter(v);
                     setAllocHistoryPage(1);
                   }}
-                  className="h-8 rounded-lg border border-slate-300 px-2.5 text-xs bg-white"
-                >
-                  <option value="">All Sleeping Types</option>
-                  <option value="Bed">Bed</option>
-                  <option value="Bedding">Bedding</option>
-                </select>
+                  aria-label="Filter allocation history by sleeping type"
+                  className="h-8 rounded-lg px-2.5 text-xs"
+                  options={[
+                    { value: "", label: "All Sleeping Types" },
+                    { value: "Bed", label: "Bed" },
+                    { value: "Bedding", label: "Bedding" },
+                  ]}
+                />
                 {(allocSearch || allocRoomFilter || allocModeFilter || allocTypeFilter) && (
                   <button
                     type="button"
@@ -3575,16 +3623,18 @@ export default function RoomManagementPage() {
                 <label className="block text-[11px] font-semibold text-slate-700 mb-1">
                   Page Orientation
                 </label>
-                <select
+                <AppSelect
                   value={pdfOrientation}
-                  onChange={(e) =>
-                    setPdfOrientation(e.target.value as "portrait" | "landscape")
+                  onValueChange={(v) =>
+                    setPdfOrientation(v as "portrait" | "landscape")
                   }
-                  className="w-full h-9 rounded-lg border border-slate-300 px-3 text-xs bg-white"
-                >
-                  <option value="landscape">Landscape (Wide)</option>
-                  <option value="portrait">Portrait</option>
-                </select>
+                  aria-label="PDF Page Orientation"
+                  className="w-full h-9 rounded-lg px-3 text-xs"
+                  options={[
+                    { value: "landscape", label: "Landscape (Wide)" },
+                    { value: "portrait", label: "Portrait" },
+                  ]}
+                />
               </div>
             </div>
 
@@ -3594,51 +3644,49 @@ export default function RoomManagementPage() {
                 <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                   Floor Filter
                 </label>
-                <select
+                <AppSelect
                   value={pdfFloor}
-                  onChange={(e) => setPdfFloor(e.target.value)}
-                  className="w-full h-8 rounded-lg border border-slate-300 px-2.5 text-xs bg-white"
-                >
-                  <option value="">All Floors</option>
-                  {distinctFloors.map((f) => (
-                    <option key={f} value={f}>
-                      {f}
-                    </option>
-                  ))}
-                </select>
+                  onValueChange={setPdfFloor}
+                  aria-label="PDF Floor Filter"
+                  className="w-full h-8 rounded-lg px-2.5 text-xs"
+                  options={[
+                    { value: "", label: "All Floors" },
+                    ...distinctFloors.map((f) => ({ value: f, label: f })),
+                  ]}
+                />
               </div>
               <div>
                 <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                   Wing Filter
                 </label>
-                <select
+                <AppSelect
                   value={pdfSide}
-                  onChange={(e) => setPdfSide(e.target.value)}
-                  className="w-full h-8 rounded-lg border border-slate-300 px-2.5 text-xs bg-white"
-                >
-                  <option value="">All Wings</option>
-                  {distinctSides.map((s) => (
-                    <option key={s} value={s}>
-                      {s}
-                    </option>
-                  ))}
-                </select>
+                  onValueChange={setPdfSide}
+                  aria-label="PDF Wing Filter"
+                  className="w-full h-8 rounded-lg px-2.5 text-xs"
+                  options={[
+                    { value: "", label: "All Wings" },
+                    ...distinctSides.map((s) => ({ value: s, label: s })),
+                  ]}
+                />
               </div>
               <div>
                 <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                   Room Occupancy
                 </label>
-                <select
+                <AppSelect
                   value={pdfRoomStatus}
-                  onChange={(e) =>
-                    setPdfRoomStatus(e.target.value as "ALL" | "OCCUPIED" | "VACANCY")
+                  onValueChange={(v) =>
+                    setPdfRoomStatus(v as "ALL" | "OCCUPIED" | "VACANCY")
                   }
-                  className="w-full h-8 rounded-lg border border-slate-300 px-2.5 text-xs bg-white"
-                >
-                  <option value="ALL">All Rooms</option>
-                  <option value="OCCUPIED">Occupied Only</option>
-                  <option value="VACANCY">Rooms with Vacancy</option>
-                </select>
+                  aria-label="PDF Room Occupancy"
+                  className="w-full h-8 rounded-lg px-2.5 text-xs"
+                  options={[
+                    { value: "ALL", label: "All Rooms" },
+                    { value: "OCCUPIED", label: "Occupied Only" },
+                    { value: "VACANCY", label: "Rooms with Vacancy" },
+                  ]}
+                />
               </div>
             </div>
 

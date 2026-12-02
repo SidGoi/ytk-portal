@@ -9,6 +9,7 @@ import { TableRowsSkeleton } from "@/components/ui/PageSkeletons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { AppSelect } from "@/components/ui/AppSelect";
 import {
   Dialog,
   DialogContent,
@@ -810,22 +811,25 @@ export default function ExamModulePage() {
                             )}
                           </td>
                           <td className="py-2.5 px-4">
-                            <select
+                            <AppSelect
+                              size="sm"
                               value={row.status}
-                              onChange={(e) =>
+                              onValueChange={(v) =>
                                 updateDraftEntry(row.sevakId, {
-                                  status: e.target.value as ExamAttendanceStatus,
+                                  status: v as ExamAttendanceStatus,
                                 })
                               }
-                              className={`h-8 rounded-lg border px-2 text-xs font-medium cursor-pointer ${
+                              aria-label={`Attendance status for ${row.sevakName}`}
+                              className={`h-8 rounded-lg px-2 text-xs font-medium ${
                                 row.status === "Absent"
-                                  ? "border-rose-300 bg-rose-50 text-rose-700"
-                                  : "border-slate-300 bg-white text-slate-700"
+                                  ? "border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-300"
+                                  : "text-slate-700"
                               }`}
-                            >
-                              <option value="Present">Present</option>
-                              <option value="Absent">Absent</option>
-                            </select>
+                              options={[
+                                { value: "Present", label: "Present" },
+                                { value: "Absent", label: "Absent" },
+                              ]}
+                            />
                           </td>
                           <td className="py-2.5 px-4">
                             <input
@@ -963,18 +967,20 @@ export default function ExamModulePage() {
                 )}
               </div>
 
-              <select
+              <AppSelect
                 value={statusFilter}
-                onChange={(e) => {
-                  setStatusFilter(e.target.value as "" | "Scheduled" | "Completed");
+                onValueChange={(v) => {
+                  setStatusFilter(v as "" | "Scheduled" | "Completed");
                   setPage(1);
                 }}
-                className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-700 cursor-pointer"
-              >
-                <option value="">All Exam Statuses</option>
-                <option value="Scheduled">Scheduled</option>
-                <option value="Completed">Completed</option>
-              </select>
+                aria-label="Filter by exam status"
+                className="h-9 rounded-lg px-3 text-xs"
+                options={[
+                  { value: "", label: "All Exam Statuses" },
+                  { value: "Scheduled", label: "Scheduled" },
+                  { value: "Completed", label: "Completed" },
+                ]}
+              />
             </div>
 
             <div className="overflow-x-auto">

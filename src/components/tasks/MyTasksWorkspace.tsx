@@ -29,6 +29,9 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { AppSelect } from "@/components/ui/AppSelect";
+import { Skeleton } from "@/components/ui/skeleton";
+import { TaskListSkeleton } from "@/components/ui/PageSkeletons";
 import type { AssignedTaskDTO } from "@/lib/taskHelpers";
 import { formatRefreshTimeISTLabel } from "@/lib/taskTime";
 
@@ -254,19 +257,35 @@ export function MyTasksWorkspace({
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="rounded-2xl bg-white border border-slate-200/80 p-4 shadow-xs">
           <p className="text-[11px] text-slate-500">Total Assigned</p>
-          <p className="text-2xl font-bold text-slate-900 mt-0.5">{tasks.length}</p>
+          {loading && tasks.length === 0 ? (
+            <Skeleton className="h-7 w-12 mt-1 rounded-md bg-slate-200/80" />
+          ) : (
+            <p className="text-2xl font-bold text-slate-900 mt-0.5">{tasks.length}</p>
+          )}
         </div>
         <div className="rounded-2xl bg-amber-50/70 border border-amber-200 p-4">
           <p className="text-[11px] text-amber-800">To Do (Pending)</p>
-          <p className="text-2xl font-bold text-amber-800 mt-0.5">{pendingCount}</p>
+          {loading && tasks.length === 0 ? (
+            <Skeleton className="h-7 w-12 mt-1 rounded-md bg-amber-200/70" />
+          ) : (
+            <p className="text-2xl font-bold text-amber-800 mt-0.5">{pendingCount}</p>
+          )}
         </div>
         <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200 p-4">
           <p className="text-[11px] text-emerald-700">Completed</p>
-          <p className="text-2xl font-bold text-emerald-700 mt-0.5">{completedCount}</p>
+          {loading && tasks.length === 0 ? (
+            <Skeleton className="h-7 w-12 mt-1 rounded-md bg-emerald-200/70" />
+          ) : (
+            <p className="text-2xl font-bold text-emerald-700 mt-0.5">{completedCount}</p>
+          )}
         </div>
         <div className="rounded-2xl bg-rose-50/70 border border-rose-200 p-4">
           <p className="text-[11px] text-rose-700">Missed Routine Dates</p>
-          <p className="text-2xl font-bold text-rose-700 mt-0.5">{missedTotal}</p>
+          {loading && tasks.length === 0 ? (
+            <Skeleton className="h-7 w-12 mt-1 rounded-md bg-rose-200/70" />
+          ) : (
+            <p className="text-2xl font-bold text-rose-700 mt-0.5">{missedTotal}</p>
+          )}
         </div>
       </div>
 
@@ -306,26 +325,26 @@ export function MyTasksWorkspace({
             ))}
           </div>
 
-          <select
+          <AppSelect
             value={filterType}
-            onChange={(e) =>
-              setFilterType(e.target.value as "ALL" | "TASK" | "EVENT_BASED")
+            onValueChange={(v) =>
+              setFilterType((v as "ALL" | "TASK" | "EVENT_BASED") || "ALL")
             }
-            className="h-8 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700"
-          >
-            <option value="ALL">All Types</option>
-            <option value="TASK">Routine / General Task</option>
-            <option value="EVENT_BASED">Event Based Task</option>
-          </select>
+            aria-label="Filter by task type"
+            className="h-8 rounded-xl border-slate-200 text-xs font-medium text-slate-700"
+            options={[
+              { value: "ALL", label: "All Types" },
+              { value: "TASK", label: "Routine / General Task" },
+              { value: "EVENT_BASED", label: "Event Based Task" },
+            ]}
+          />
         </div>
       </div>
 
       {/* To-Do List */}
       <div className="space-y-3">
         {loading ? (
-          <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-xs text-slate-400">
-            Loading your assigned tasks...
-          </div>
+          <TaskListSkeleton count={4} showCheckbox />
         ) : visibleTasks.length === 0 ? (
           <div className="bg-white rounded-2xl border border-dashed border-slate-200 p-12 text-center space-y-2">
             <CheckSquare className="w-8 h-8 text-slate-300 mx-auto" />

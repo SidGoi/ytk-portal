@@ -6,6 +6,7 @@ import {
   validateInviteToken,
 } from "@/lib/registrationInvite";
 import { PublicRegistrationClient } from "@/components/sevaks/PublicRegistrationClient";
+import { FormPageSkeleton } from "@/components/ui/PageSkeletons";
 
 async function PublicRegistrationLoader({
   params,
@@ -54,8 +55,10 @@ export default function PublicRegistrationPage({
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-slate-50 dark:bg-black flex items-center justify-center p-6 text-xs text-slate-500 dark:text-zinc-400">
-          Loading registration form...
+        <div className="min-h-screen bg-slate-50 dark:bg-black p-4 sm:p-8">
+          <div className="max-w-5xl mx-auto">
+            <FormPageSkeleton />
+          </div>
         </div>
       }
     >

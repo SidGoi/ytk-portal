@@ -15,6 +15,8 @@ import {
 import { useBatch } from "@/context/BatchContext";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { TableRowsSkeleton } from "@/components/ui/PageSkeletons";
 
 interface AttendanceRecord {
   id: string;
@@ -169,9 +171,13 @@ export default function AttendancePage() {
                 <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
                   {stat.label}
                 </p>
-                <p className="text-2xl font-bold text-slate-900 dark:text-zinc-100 mt-1">
-                  {stat.value}
-                </p>
+                {loading && data.records.length === 0 ? (
+                  <Skeleton className="h-7 w-12 mt-1.5 rounded-md bg-slate-200/80 dark:bg-zinc-800" />
+                ) : (
+                  <p className="text-2xl font-bold text-slate-900 dark:text-zinc-100 mt-1">
+                    {stat.value}
+                  </p>
+                )}
               </div>
               <div className={`w-10 h-10 rounded-xl border flex items-center justify-center ${stat.tint}`}>
                 <Icon className="w-5 h-5" />
@@ -246,7 +252,9 @@ export default function AttendancePage() {
               </tr>
             </thead>
             <tbody>
-              {data.records.length > 0 ? (
+              {loading ? (
+                <TableRowsSkeleton rows={5} cols={7} />
+              ) : data.records.length > 0 ? (
                 data.records.map((row) => (
                   <tr
                     key={row.id}

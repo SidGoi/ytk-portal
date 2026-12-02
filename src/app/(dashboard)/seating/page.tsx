@@ -15,6 +15,8 @@ import { buildAutoColWidths } from "@/lib/exportUtils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { AppSelect } from "@/components/ui/AppSelect";
+import { SeatingWorkspaceSkeleton } from "@/components/ui/PageSkeletons";
 import {
   Dialog,
   DialogContent,
@@ -849,17 +851,16 @@ export default function SeatingArrangementPage() {
 
         <div className="flex flex-wrap items-center gap-2">
           {layouts.length > 0 && (
-            <select
+            <AppSelect
               value={activeLayoutId}
-              onChange={(e) => selectLayoutById(e.target.value)}
-              className="h-9 rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 cursor-pointer"
-            >
-              {layouts.map((l) => (
-                <option key={l._id} value={l._id}>
-                  {l.name} ({l.seats?.length || 0} seats · Batch {l.talimBatch})
-                </option>
-              ))}
-            </select>
+              onValueChange={selectLayoutById}
+              aria-label="Select classroom layout"
+              className="h-9 rounded-xl px-3 text-xs font-semibold"
+              options={layouts.map((l) => ({
+                value: l._id,
+                label: `${l.name} (${l.seats?.length || 0} seats · Batch ${l.talimBatch})`,
+              }))}
+            />
           )}
 
           {workingLayout && (
@@ -899,10 +900,7 @@ export default function SeatingArrangementPage() {
 
       {/* Empty or Loading State */}
       {loading ? (
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-12 flex items-center justify-center gap-2 text-xs text-slate-500">
-          <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
-          Loading classroom layouts &amp; batch Sevaks...
-        </div>
+        <SeatingWorkspaceSkeleton />
       ) : !workingLayout ? (
         <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-12 text-center space-y-3">
           <Grid3X3 className="w-8 h-8 text-slate-400 mx-auto" />
@@ -1337,20 +1335,22 @@ export default function SeatingArrangementPage() {
                                     )}
                                   </div>
                                 ) : (
-                                  <select
+                                  <AppSelect
+                                    size="sm"
                                     value=""
-                                    onChange={(e) =>
-                                      handleAssignRollToSeat(seat.seatId, e.target.value)
+                                    onValueChange={(v) =>
+                                      handleAssignRollToSeat(seat.seatId, v)
                                     }
-                                    className="w-full text-[10px] border border-slate-200 rounded bg-slate-50 py-1 px-1 cursor-pointer print:hidden"
-                                  >
-                                    <option value="">Empty</option>
-                                    {unassignedSevaks.map((u) => (
-                                      <option key={u._id} value={u.rollNo}>
-                                        {u.rollNo} — {u.fullName}
-                                      </option>
-                                    ))}
-                                  </select>
+                                    aria-label={`Assign Sevak to seat ${seat.seatId}`}
+                                    className="w-full h-7 text-[10px] border-slate-200 rounded bg-slate-50 px-1.5 print:hidden"
+                                    options={[
+                                      { value: "", label: "Empty" },
+                                      ...unassignedSevaks.map((u) => ({
+                                        value: String(u.rollNo),
+                                        label: `${u.rollNo} — ${u.fullName}`,
+                                      })),
+                                    ]}
+                                  />
                                 )}
                               </div>
                             );

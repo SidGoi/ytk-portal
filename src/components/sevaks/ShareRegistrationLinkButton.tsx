@@ -14,6 +14,8 @@ import {
 } from "lucide-react";
 import { useBatch } from "@/context/BatchContext";
 import { Button } from "@/components/ui/button";
+import { AppSelect } from "@/components/ui/AppSelect";
+import { InviteLinksSkeleton } from "@/components/ui/PageSkeletons";
 import {
   Dialog,
   DialogContent,
@@ -230,21 +232,21 @@ export function ShareRegistrationLinkButton() {
                   title="Auto-disable after this duration (leave empty for no expiry)"
                   className="flex-1 min-w-[74px] sm:w-20 h-9 rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#111] px-2.5 text-xs text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500"
                 />
-                <select
+                <AppSelect
                   value={durationUnit}
-                  onChange={(e) => {
-                    const v = e.target.value;
+                  onValueChange={(v) =>
                     setDurationUnit(
                       v === "minutes" || v === "days" ? v : "hours"
-                    );
-                  }}
+                    )
+                  }
                   aria-label="Duration unit"
-                  className="h-9 shrink-0 rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#111] px-2 text-xs text-slate-900 dark:text-zinc-100 cursor-pointer"
-                >
-                  <option value="minutes">Minutes</option>
-                  <option value="hours">Hours</option>
-                  <option value="days">Days</option>
-                </select>
+                  className="h-9 shrink-0 rounded-lg border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#111] px-2 text-xs"
+                  options={[
+                    { value: "minutes", label: "Minutes" },
+                    { value: "hours", label: "Hours" },
+                    { value: "days", label: "Days" },
+                  ]}
+                />
                 <Button
                   type="button"
                   size="sm"
@@ -268,9 +270,7 @@ export function ShareRegistrationLinkButton() {
 
           {/* -- Links list -- */}
           {loading ? (
-            <div className="py-8 flex items-center justify-center text-xs text-slate-500">
-              <Loader2 className="w-4 h-4 animate-spin mr-2" /> Loading links…
-            </div>
+            <InviteLinksSkeleton count={2} />
           ) : invites.length === 0 ? (
             <p className="text-xs text-slate-500 py-6 text-center">
               No links yet. Click <strong>Add Link</strong> above to generate one.

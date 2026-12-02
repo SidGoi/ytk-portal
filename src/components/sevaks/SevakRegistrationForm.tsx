@@ -11,6 +11,9 @@ import { PhoneInput, validatePhoneNumber } from "@/components/ui/PhoneInput";
 import { validateMasterValueName } from "@/lib/masterValidation";
 import { uploadMediaFile } from "@/lib/clientUpload";
 import { Button } from "@/components/ui/button";
+import { AppSelect } from "@/components/ui/AppSelect";
+import { FloatingMenuPortal } from "@/components/ui/FloatingMenuPortal";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Dialog,
   DialogContent,
@@ -693,7 +696,7 @@ function SearchableOptionSelect({
   const [savingMaster, setSavingMaster] = useState(false);
   const [pendingConfirmValue, setPendingConfirmValue] = useState<string | null>(null);
   const [masterAddError, setMasterAddError] = useState("");
-  const containerRef = useRef<HTMLDivElement>(null);
+  const triggerBtnRef = useRef<HTMLButtonElement>(null);
   const listboxId = useId();
 
   const mergedOptions = useMemo(() => {
@@ -714,27 +717,10 @@ function SearchableOptionSelect({
     return out;
   }, [masterOptions, options]);
 
-  useEffect(() => {
-    if (!open) return;
-    const handleOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpen(false);
-        setQuery("");
-      }
-    };
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setOpen(false);
-        setQuery("");
-      }
-    };
-    document.addEventListener("mousedown", handleOutside);
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", handleOutside);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [open]);
+  const closeDropdown = () => {
+    setOpen(false);
+    setQuery("");
+  };
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -822,17 +808,16 @@ function SearchableOptionSelect({
   };
 
   return (
-    <div ref={containerRef} className="space-y-1.5 relative min-w-0">
-      <label className="flex items-center justify-between text-xs font-medium text-slate-700">
+    <div className="space-y-1.5 relative min-w-0">
+      <label className="flex items-center justify-between text-xs font-medium text-slate-700 dark:text-zinc-300">
         <span className="truncate">{label}</span>
         {loading && (
-          <span className="text-[10px] text-blue-600 font-medium shrink-0">
-            Loading...
-          </span>
+          <Skeleton className="h-3.5 w-14 rounded-full bg-slate-200 dark:bg-zinc-800 shrink-0" />
         )}
       </label>
 
       <button
+        ref={triggerBtnRef}
         type="button"
         role="combobox"
         aria-expanded={open}
@@ -868,14 +853,16 @@ function SearchableOptionSelect({
         <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
       </button>
 
-      {open && !disabled && (
-        <div
-          id={listboxId}
-          role="listbox"
-          className="absolute z-50 mt-1 w-full min-w-[210px] rounded-xl border border-slate-200 bg-white shadow-xl p-2 space-y-1.5"
-        >
+      <FloatingMenuPortal
+        open={open && !disabled}
+        anchorRef={triggerBtnRef}
+        onClose={closeDropdown}
+        minWidth={210}
+        className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#141414] shadow-xl p-2 space-y-1.5"
+      >
+        <div id={listboxId} role="listbox" className="space-y-1.5">
           <div className="relative">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+            <Search className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 absolute left-2.5 top-2.5" />
             <input
               type="text"
               autoFocus
@@ -903,7 +890,7 @@ function SearchableOptionSelect({
                 }
               }}
               placeholder={`Search ${label}...`}
-              className="w-full rounded-lg border border-slate-200 bg-slate-50 pl-8 pr-2.5 py-1.5 text-xs focus:bg-white focus:border-blue-500 outline-none"
+              className="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#1a1a1a] pl-8 pr-2.5 py-1.5 text-xs text-slate-900 dark:text-zinc-100 focus:bg-white dark:focus:bg-[#111] focus:border-blue-500 outline-none"
             />
           </div>
 
@@ -913,16 +900,16 @@ function SearchableOptionSelect({
             </p>
           )}
 
-          <div className="max-h-48 overflow-y-auto divide-y divide-slate-50">
+          <div className="max-h-48 overflow-y-auto divide-y divide-slate-50 dark:divide-zinc-800/70">
             {filtered.length === 0 ? (
-              <div className="p-2 text-xs text-slate-500 space-y-1.5">
+              <div className="p-2 text-xs text-slate-500 dark:text-zinc-400 space-y-1.5">
                 <p>No match found.</p>
                 {(allowCustom || (masterCategory && allowMasterCreate)) && query.trim() && (
                   <button
                     type="button"
                     disabled={savingMaster}
                     onClick={() => requestAddMaster(query.trim())}
-                    className="w-full text-left font-medium text-blue-600 hover:underline cursor-pointer"
+                    className="w-full text-left font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
                   >
                     {savingMaster
                       ? "Adding to Master Data..."
@@ -938,17 +925,17 @@ function SearchableOptionSelect({
                   key={opt}
                   type="button"
                   onClick={() => pickValue(opt)}
-                  className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs hover:bg-blue-50 cursor-pointer flex items-center justify-between ${
+                  className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs cursor-pointer flex items-center justify-between transition-colors ${
                     value === opt
-                      ? "bg-blue-50/70 font-medium text-blue-700"
+                      ? "bg-blue-50 dark:bg-blue-950/60 font-semibold text-blue-700 dark:text-blue-300"
                       : idx === highlightIdx
-                      ? "bg-slate-100 text-slate-900"
-                      : "text-slate-700"
+                      ? "bg-blue-50/60 dark:bg-zinc-800 text-slate-900 dark:text-zinc-100"
+                      : "text-slate-700 dark:text-zinc-200 hover:bg-blue-50/50 dark:hover:bg-zinc-800/70"
                   }`}
                 >
                   <span className="truncate">{opt}</span>
                   {value === opt && (
-                    <Check className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                    <Check className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
                   )}
                 </button>
               ))
@@ -959,12 +946,12 @@ function SearchableOptionSelect({
             query.trim() &&
             filtered.length > 0 &&
             !filtered.some((f) => f.toLowerCase() === query.trim().toLowerCase()) && (
-              <div className="border-t border-slate-100 pt-1">
+              <div className="border-t border-slate-100 dark:border-zinc-800 pt-1">
                 <button
                   type="button"
                   disabled={savingMaster}
                   onClick={() => requestAddMaster(query.trim())}
-                  className="w-full text-left px-2 py-1 rounded-lg text-xs font-medium text-blue-600 hover:bg-blue-50 cursor-pointer"
+                  className="w-full text-left px-2 py-1 rounded-lg text-xs font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 cursor-pointer"
                 >
                   {savingMaster
                     ? "Saving..."
@@ -973,7 +960,7 @@ function SearchableOptionSelect({
               </div>
             )}
         </div>
-      )}
+      </FloatingMenuPortal>
 
       {pendingConfirmValue && masterCategory && (
         <Dialog
@@ -4111,25 +4098,27 @@ export function SevakRegistrationForm({
                       <label className="text-[11px] font-medium text-slate-600">
                         Search By
                       </label>
-                      <select
+                      <AppSelect
                         value={form.inspiredBy.ytkSevak.lookupMode}
-                        onChange={(e) =>
+                        onValueChange={(v) =>
                           setForm({
                             ...form,
                             inspiredBy: {
                               ...form.inspiredBy,
                               ytkSevak: {
                                 ...form.inspiredBy.ytkSevak,
-                                lookupMode: e.target.value,
+                                lookupMode: v,
                               },
                             },
                           })
                         }
-                        className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs cursor-pointer"
-                      >
-                        <option value="YTK ID">YTK ID</option>
-                        <option value="Mobile Number">Mobile Number</option>
-                      </select>
+                        aria-label="Search YTK Sevak by"
+                        className="h-9 rounded-lg px-3 text-xs"
+                        options={[
+                          { value: "YTK ID", label: "YTK ID" },
+                          { value: "Mobile Number", label: "Mobile Number" },
+                        ]}
+                      />
                     </div>
                     <div className="flex-1 min-w-0 w-full sm:min-w-[200px] space-y-1">
                       <label className="text-[11px] font-medium text-slate-600">
@@ -5983,26 +5972,24 @@ export function SevakRegistrationForm({
                       <label className="block text-xs font-medium text-slate-700">
                         Grade
                       </label>
-                      <select
+                      <AppSelect
                         value={tal.grade}
-                        onChange={(e) => {
+                        onValueChange={(v) => {
                           const next = form.other.talents.map((item: any, i: number) =>
-                            i === idx ? { ...item, grade: e.target.value } : item
+                            i === idx ? { ...item, grade: v } : item
                           );
                           setForm({ ...form, other: { ...form.other, talents: next } });
                         }}
-                        className="w-full h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm cursor-pointer"
-                      >
-                        <option value="">Select Grade</option>
-                        {TALENT_GRADE_OPTIONS.map((g) => (
-                          <option key={g} value={g}>
-                            {g}
-                          </option>
-                        ))}
-                        {tal.grade && !TALENT_GRADE_OPTIONS.includes(tal.grade) && (
-                          <option value={tal.grade}>{tal.grade}</option>
-                        )}
-                      </select>
+                        aria-label="Select talent grade"
+                        className="w-full h-10 rounded-lg px-3 text-sm"
+                        options={[
+                          { value: "", label: "Select Grade" },
+                          ...TALENT_GRADE_OPTIONS.map((g) => ({ value: g, label: g })),
+                          ...(tal.grade && !TALENT_GRADE_OPTIONS.includes(tal.grade)
+                            ? [{ value: tal.grade, label: tal.grade }]
+                            : []),
+                        ]}
+                      />
                     </div>
                     <div className="space-y-1.5">
                       <label className="block text-xs font-medium text-slate-700">
@@ -6028,13 +6015,10 @@ export function SevakRegistrationForm({
                         const { years, months } = parseTalentExperience(tal.experience);
                         return (
                           <div className="grid grid-cols-2 gap-2">
-                            <select
+                            <AppSelect
                               value={years}
-                              onChange={(e) => {
-                                const nextExp = formatTalentExperience(
-                                  e.target.value,
-                                  months
-                                );
+                              onValueChange={(v) => {
+                                const nextExp = formatTalentExperience(v, months);
                                 const next = form.other.talents.map((item: any, i: number) =>
                                   i === idx ? { ...item, experience: nextExp } : item
                                 );
@@ -6043,22 +6027,20 @@ export function SevakRegistrationForm({
                                   other: { ...form.other, talents: next },
                                 });
                               }}
-                              className="w-full h-10 rounded-lg border border-slate-300 bg-white px-2 text-xs cursor-pointer"
-                            >
-                              <option value="">Years</option>
-                              {TALENT_YEAR_OPTIONS.map((yr) => (
-                                <option key={yr} value={yr}>
-                                  {yr} {yr === "1" ? "Yr" : "Yrs"}
-                                </option>
-                              ))}
-                            </select>
-                            <select
+                              aria-label="Experience years"
+                              className="w-full h-10 rounded-lg px-2 text-xs"
+                              options={[
+                                { value: "", label: "Years" },
+                                ...TALENT_YEAR_OPTIONS.map((yr) => ({
+                                  value: yr,
+                                  label: `${yr} ${yr === "1" ? "Yr" : "Yrs"}`,
+                                })),
+                              ]}
+                            />
+                            <AppSelect
                               value={months}
-                              onChange={(e) => {
-                                const nextExp = formatTalentExperience(
-                                  years,
-                                  e.target.value
-                                );
+                              onValueChange={(v) => {
+                                const nextExp = formatTalentExperience(years, v);
                                 const next = form.other.talents.map((item: any, i: number) =>
                                   i === idx ? { ...item, experience: nextExp } : item
                                 );
@@ -6067,15 +6049,16 @@ export function SevakRegistrationForm({
                                   other: { ...form.other, talents: next },
                                 });
                               }}
-                              className="w-full h-10 rounded-lg border border-slate-300 bg-white px-2 text-xs cursor-pointer"
-                            >
-                              <option value="">Months</option>
-                              {TALENT_MONTH_OPTIONS.map((mo) => (
-                                <option key={mo} value={mo}>
-                                  {mo} {mo === "1" ? "Mo" : "Mos"}
-                                </option>
-                              ))}
-                            </select>
+                              aria-label="Experience months"
+                              className="w-full h-10 rounded-lg px-2 text-xs"
+                              options={[
+                                { value: "", label: "Months" },
+                                ...TALENT_MONTH_OPTIONS.map((mo) => ({
+                                  value: mo,
+                                  label: `${mo} ${mo === "1" ? "Mo" : "Mos"}`,
+                                })),
+                              ]}
+                            />
                           </div>
                         );
                       })()}

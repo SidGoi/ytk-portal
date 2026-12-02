@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { useBatch } from "@/context/BatchContext";
 import { TableRowsSkeleton } from "@/components/ui/PageSkeletons";
 import { FilterSelect, type FilterOption } from "@/components/ui/FilterSelect";
+import { AppSelect } from "@/components/ui/AppSelect";
 import { ShareRegistrationLinkButton } from "@/components/sevaks/ShareRegistrationLinkButton";
 import { BulkPhotoUploadDialog } from "@/components/sevaks/BulkPhotoUploadDialog";
 import {
@@ -573,32 +574,41 @@ export default function SevakDirectoryPage() {
 
             {/* Status */}
             <div className="lg:col-span-2">
-              <select
+              <AppSelect
                 value={filters.status}
-                onChange={(e) => updateFilter("status", e.target.value)}
-                className={`w-full h-9 rounded-lg border px-2.5 text-xs cursor-pointer ${
+                onValueChange={(v) => updateFilter("status", v)}
+                aria-label="Filter by status"
+                className={`w-full h-9 rounded-lg px-2.5 text-xs ${
                   filters.status
-                    ? "border-blue-300 bg-blue-50/50 text-blue-800 font-medium"
-                    : "border-slate-300 bg-white text-slate-700"
+                    ? "border-blue-300 bg-blue-50/50 text-blue-800 dark:text-blue-300 font-medium"
+                    : "text-slate-700"
                 }`}
-              >
-                <option value="">All Statuses</option>
-                <option value="Arrived">
-                  Arrived{meta?.statusCounts?.Arrived ? ` (${meta.statusCounts.Arrived})` : ""}
-                </option>
-                <option value="Not Arrived">
-                  Not Arrived
-                  {meta?.statusCounts?.["Not Arrived"]
-                    ? ` (${meta.statusCounts["Not Arrived"]})`
-                    : ""}
-                </option>
-                <option value="Not Complete">
-                  Not Complete
-                  {meta?.statusCounts?.["Not Complete"]
-                    ? ` (${meta.statusCounts["Not Complete"]})`
-                    : ""}
-                </option>
-              </select>
+                options={[
+                  { value: "", label: "All Statuses" },
+                  {
+                    value: "Arrived",
+                    label: `Arrived${
+                      meta?.statusCounts?.Arrived ? ` (${meta.statusCounts.Arrived})` : ""
+                    }`,
+                  },
+                  {
+                    value: "Not Arrived",
+                    label: `Not Arrived${
+                      meta?.statusCounts?.["Not Arrived"]
+                        ? ` (${meta.statusCounts["Not Arrived"]})`
+                        : ""
+                    }`,
+                  },
+                  {
+                    value: "Not Complete",
+                    label: `Not Complete${
+                      meta?.statusCounts?.["Not Complete"]
+                        ? ` (${meta.statusCounts["Not Complete"]})`
+                        : ""
+                    }`,
+                  },
+                ]}
+              />
             </div>
 
             {/* More Filters Toggle */}
@@ -639,19 +649,20 @@ export default function SevakDirectoryPage() {
                 <label className="block text-[11px] font-medium text-slate-600 mb-1">
                   Room Allocation
                 </label>
-                <select
+                <AppSelect
                   value={filters.room}
-                  onChange={(e) => updateFilter("room", e.target.value)}
-                  className="w-full h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-700 cursor-pointer"
-                >
-                  <option value="">All Rooms</option>
-                  <option value="UNALLOCATED">Unallocated (No Room)</option>
-                  {rooms.map((r) => (
-                    <option key={r._id} value={r._id}>
-                      Room {r.roomNumber} ({r.floor})
-                    </option>
-                  ))}
-                </select>
+                  onValueChange={(v) => updateFilter("room", v)}
+                  aria-label="Filter by Room Allocation"
+                  className="w-full h-9 rounded-lg px-2.5 text-xs"
+                  options={[
+                    { value: "", label: "All Rooms" },
+                    { value: "UNALLOCATED", label: "Unallocated (No Room)" },
+                    ...rooms.map((r) => ({
+                      value: r._id,
+                      label: `Room ${r.roomNumber} (${r.floor})`,
+                    })),
+                  ]}
+                />
               </div>
 
               <FilterSelect
@@ -698,89 +709,103 @@ export default function SevakDirectoryPage() {
                 <label className="block text-[11px] font-medium text-slate-600 mb-1">
                   Marital Status
                 </label>
-                <select
+                <AppSelect
                   value={filters.maritalStatus}
-                  onChange={(e) => updateFilter("maritalStatus", e.target.value)}
-                  className="w-full h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-700 cursor-pointer"
-                >
-                  <option value="">All Marital Statuses</option>
-                  {(meta?.maritalStatuses?.length
-                    ? meta.maritalStatuses
-                    : [
-                        { value: "SINGLE", label: "Single" },
-                        { value: "MARRIED", label: "Married" },
-                      ]
-                  ).map((m) => (
-                    <option key={m.value} value={m.value}>
-                      {m.label}
-                      {"count" in m && typeof m.count === "number" ? ` (${m.count})` : ""}
-                    </option>
-                  ))}
-                </select>
+                  onValueChange={(v) => updateFilter("maritalStatus", v)}
+                  aria-label="Filter by Marital Status"
+                  className="w-full h-9 rounded-lg px-2.5 text-xs"
+                  options={[
+                    { value: "", label: "All Marital Statuses" },
+                    ...(meta?.maritalStatuses?.length
+                      ? meta.maritalStatuses
+                      : [
+                          { value: "SINGLE", label: "Single" },
+                          { value: "MARRIED", label: "Married" },
+                        ]
+                    ).map((m) => ({
+                      value: m.value,
+                      label: `${m.label}${
+                        "count" in m && typeof m.count === "number" ? ` (${m.count})` : ""
+                      }`,
+                    })),
+                  ]}
+                />
               </div>
 
               <div>
                 <label className="block text-[11px] font-medium text-slate-600 mb-1">
                   Goggles / Specs
                 </label>
-                <select
+                <AppSelect
                   value={filters.hasGoggles}
-                  onChange={(e) => updateFilter("hasGoggles", e.target.value)}
-                  className="w-full h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-700 cursor-pointer"
-                >
-                  <option value="">All</option>
-                  <option value="true">With Goggles</option>
-                  <option value="false">Without Goggles</option>
-                </select>
+                  onValueChange={(v) => updateFilter("hasGoggles", v)}
+                  aria-label="Filter by Goggles"
+                  className="w-full h-9 rounded-lg px-2.5 text-xs"
+                  options={[
+                    { value: "", label: "All" },
+                    { value: "true", label: "With Goggles" },
+                    { value: "false", label: "Without Goggles" },
+                  ]}
+                />
               </div>
 
               <div>
                 <label className="block text-[11px] font-medium text-slate-600 mb-1">
                   Availability
                 </label>
-                <select
+                <AppSelect
                   value={filters.availabilityStatus}
-                  onChange={(e) => updateFilter("availabilityStatus", e.target.value)}
-                  className="w-full h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-700 cursor-pointer"
-                >
-                  <option value="">All Availability</option>
-                  <option value="Available">
-                    Available
-                    {meta?.availabilityCounts?.Available
-                      ? ` (${meta.availabilityCounts.Available})`
-                      : ""}
-                  </option>
-                  <option value="Sick">
-                    Sick
-                    {meta?.availabilityCounts?.Sick
-                      ? ` (${meta.availabilityCounts.Sick})`
-                      : ""}
-                  </option>
-                  <option value="Unavailable">
-                    Unavailable
-                    {meta?.availabilityCounts?.Unavailable
-                      ? ` (${meta.availabilityCounts.Unavailable})`
-                      : ""}
-                  </option>
-                </select>
+                  onValueChange={(v) => updateFilter("availabilityStatus", v)}
+                  aria-label="Filter by Availability"
+                  className="w-full h-9 rounded-lg px-2.5 text-xs"
+                  options={[
+                    { value: "", label: "All Availability" },
+                    {
+                      value: "Available",
+                      label: `Available${
+                        meta?.availabilityCounts?.Available
+                          ? ` (${meta.availabilityCounts.Available})`
+                          : ""
+                      }`,
+                    },
+                    {
+                      value: "Sick",
+                      label: `Sick${
+                        meta?.availabilityCounts?.Sick
+                          ? ` (${meta.availabilityCounts.Sick})`
+                          : ""
+                      }`,
+                    },
+                    {
+                      value: "Unavailable",
+                      label: `Unavailable${
+                        meta?.availabilityCounts?.Unavailable
+                          ? ` (${meta.availabilityCounts.Unavailable})`
+                          : ""
+                      }`,
+                    },
+                  ]}
+                />
               </div>
 
               <div>
                 <label className="block text-[11px] font-medium text-slate-600 mb-1">
                   Sort By
                 </label>
-                <select
+                <AppSelect
                   value={filters.sort}
-                  onChange={(e) => updateFilter("sort", e.target.value)}
-                  className="w-full h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-700 cursor-pointer"
-                >
-                  <option value="roll_asc">Roll No (Low → High)</option>
-                  <option value="roll_desc">Roll No (High → Low)</option>
-                  <option value="name_asc">Name (A → Z)</option>
-                  <option value="name_desc">Name (Z → A)</option>
-                  <option value="city_asc">City / Area (A → Z)</option>
-                  <option value="newest">Newest First</option>
-                </select>
+                  onValueChange={(v) => updateFilter("sort", v)}
+                  aria-label="Sort Sevaks"
+                  className="w-full h-9 rounded-lg px-2.5 text-xs"
+                  options={[
+                    { value: "roll_asc", label: "Roll No (Low → High)" },
+                    { value: "roll_desc", label: "Roll No (High → Low)" },
+                    { value: "name_asc", label: "Name (A → Z)" },
+                    { value: "name_desc", label: "Name (Z → A)" },
+                    { value: "city_asc", label: "City / Area (A → Z)" },
+                    { value: "newest", label: "Newest First" },
+                  ]}
+                />
               </div>
             </div>
           )}
@@ -959,18 +984,20 @@ export default function SevakDirectoryPage() {
                         {s.contact?.primary?.mobileNo || "—"}
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">
-                        <select
+                        <AppSelect
+                          size="sm"
                           aria-label={`Availability for ${fullName}`}
                           value={avail}
-                          onChange={(e) =>
-                            void updateAvailability(s._id, e.target.value, avail)
+                          onValueChange={(v) =>
+                            void updateAvailability(s._id, v, avail)
                           }
-                          className={`h-7 rounded-full border px-2.5 text-[11px] font-semibold cursor-pointer focus:outline-none ${availStyle}`}
-                        >
-                          <option value="Available">Available</option>
-                          <option value="Sick">Sick</option>
-                          <option value="Unavailable">Unavailable</option>
-                        </select>
+                          className={`h-7 rounded-full px-2.5 text-[11px] font-semibold ${availStyle}`}
+                          options={[
+                            { value: "Available", label: "Available" },
+                            { value: "Sick", label: "Sick" },
+                            { value: "Unavailable", label: "Unavailable" },
+                          ]}
+                        />
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">
                         <div className="flex items-center gap-3 whitespace-nowrap">

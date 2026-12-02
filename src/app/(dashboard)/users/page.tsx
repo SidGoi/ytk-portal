@@ -24,6 +24,8 @@ import {
 } from "@/lib/permissions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { AppSelect } from "@/components/ui/AppSelect";
+import { TableRowsSkeleton } from "@/components/ui/PageSkeletons";
 import {
   Dialog,
   DialogContent,
@@ -534,11 +536,7 @@ export default function UsersRolesPage() {
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {loading ? (
-                    <tr>
-                      <td colSpan={5} className="py-10 text-center text-slate-400">
-                        Loading portal accounts...
-                      </td>
-                    </tr>
+                    <TableRowsSkeleton rows={5} cols={5} />
                   ) : filteredUsers.length === 0 ? (
                     <tr>
                       <td colSpan={5} className="py-10 text-center text-slate-400">
@@ -725,19 +723,21 @@ export default function UsersRolesPage() {
                 <label className="text-xs font-medium text-slate-700 block">
                   Account Role Preset
                 </label>
-                <select
+                <AppSelect
                   value={form.role}
-                  onChange={(e) => {
-                    const nextRole = e.target.value as PortalRole;
+                  onValueChange={(v) => {
+                    const nextRole = v as PortalRole;
                     setForm({ ...form, role: nextRole });
                     setCreatePermissions(getDefaultPermissions(nextRole));
                   }}
-                  className="w-full h-9 rounded-xl border border-slate-300 bg-white px-3 text-xs font-medium text-slate-800 cursor-pointer"
-                >
-                  <option value="ADMIN">ADMIN (Management Preset)</option>
-                  <option value="OPERATOR">OPERATOR (Staff Preset)</option>
-                  <option value="SUPER_ADMIN">SUPER_ADMIN (Full Access)</option>
-                </select>
+                  aria-label="Account role preset"
+                  className="w-full h-9 rounded-xl text-xs font-medium"
+                  options={[
+                    { value: "ADMIN", label: "ADMIN (Management Preset)" },
+                    { value: "OPERATOR", label: "OPERATOR (Staff Preset)" },
+                    { value: "SUPER_ADMIN", label: "SUPER_ADMIN (Full Access)" },
+                  ]}
+                />
                 <p className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200/70 rounded-xl px-3 py-2 leading-relaxed">
                   {ROLE_DESCRIPTIONS[form.role]}
                 </p>
@@ -836,20 +836,22 @@ export default function UsersRolesPage() {
               </div>
               <div className="space-y-1">
                 <label className="text-[11px] font-medium text-slate-600">Role</label>
-                <select
+                <AppSelect
                   disabled={Boolean(editTarget?.isPermanent)}
                   value={editForm.role}
-                  onChange={(e) => {
-                    const nextRole = e.target.value as PortalRole;
+                  onValueChange={(v) => {
+                    const nextRole = v as PortalRole;
                     setEditForm({ ...editForm, role: nextRole });
                     setEditPermissions(getDefaultPermissions(nextRole));
                   }}
-                  className="w-full h-9 rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-700 cursor-pointer disabled:bg-slate-100"
-                >
-                  <option value="ADMIN">ADMIN</option>
-                  <option value="OPERATOR">OPERATOR</option>
-                  <option value="SUPER_ADMIN">SUPER_ADMIN</option>
-                </select>
+                  aria-label="Edit user role"
+                  className="w-full h-9 rounded-lg text-xs"
+                  options={[
+                    { value: "ADMIN", label: "ADMIN" },
+                    { value: "OPERATOR", label: "OPERATOR" },
+                    { value: "SUPER_ADMIN", label: "SUPER_ADMIN" },
+                  ]}
+                />
               </div>
             </div>
 

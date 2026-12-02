@@ -13,6 +13,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   fetchFreshUploadSignature,
   safeReadJson,
@@ -495,11 +496,13 @@ export function BulkPhotoUploadDialog({
                 </span>
                 <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-zinc-400">
                   <span>
-                    {loadingIndex
-                      ? "Loading Sevak IDs..."
-                      : indexError
-                      ? "Index failed to load"
-                      : `${sevaksMap.size} Sevaks indexed ${batch ? `(Batch ${batch})` : "(All Batches)"}`}
+                    {loadingIndex ? (
+                      <Skeleton className="inline-block h-3.5 w-28 rounded bg-slate-200 dark:bg-zinc-800 align-middle" />
+                    ) : indexError ? (
+                      "Index failed to load"
+                    ) : (
+                      `${sevaksMap.size} Sevaks indexed ${batch ? `(Batch ${batch})` : "(All Batches)"}`
+                    )}
                   </span>
                   {indexError && !loadingIndex && (
                     <button

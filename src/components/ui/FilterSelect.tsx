@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useMemo, useRef } from "react";
 import { ChevronDown, Check, Search, X } from "lucide-react";
+import { FloatingMenuPortal } from "@/components/ui/FloatingMenuPortal";
 
 export interface FilterOption {
   value: string;
@@ -54,16 +55,14 @@ export function FilterSelect({
 
   useEffect(() => {
     if (!open) return;
-    setTimeout(() => inputRef.current?.focus(), 0);
-    const handleOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpen(false);
-        setQuery("");
-      }
-    };
-    document.addEventListener("mousedown", handleOutside);
-    return () => document.removeEventListener("mousedown", handleOutside);
+    const timer = window.setTimeout(() => inputRef.current?.focus(), 10);
+    return () => window.clearTimeout(timer);
   }, [open]);
+
+  const closeMenu = () => {
+    setOpen(false);
+    setQuery("");
+  };
 
   const handleSelect = (val: string) => {
     onChange(val);
@@ -73,13 +72,13 @@ export function FilterSelect({
   };
 
   return (
-    <div ref={containerRef} className={`relative ${className}`}>
+    <div className={`relative ${className}`}>
       {label && (
-        <label className="block text-[11px] font-medium text-slate-600 mb-1">
+        <label className="block text-[11px] font-medium text-slate-600 dark:text-zinc-400 mb-1">
           {label}
         </label>
       )}
-      <div className="relative flex items-center">
+      <div ref={containerRef} className="relative flex items-center">
         <button
           type="button"
           disabled={disabled}
@@ -91,8 +90,8 @@ export function FilterSelect({
           }}
           className={`w-full h-9 rounded-lg border px-2.5 pr-8 text-left text-xs transition flex items-center justify-between cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
             value
-              ? "border-blue-300 bg-blue-50/50 text-blue-800 font-medium"
-              : "border-slate-300 bg-white text-slate-700 hover:border-slate-400"
+              ? "border-blue-300 bg-blue-50/50 text-blue-800 dark:text-blue-300 font-medium"
+              : "border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#111] text-slate-700 dark:text-zinc-200 hover:border-slate-400 dark:hover:border-zinc-600"
           }`}
         >
           <span className="truncate">
@@ -108,18 +107,23 @@ export function FilterSelect({
               e.stopPropagation();
               handleSelect("");
             }}
-            className="absolute right-2 p-0.5 rounded text-blue-600 hover:bg-blue-100 cursor-pointer"
+            className="absolute right-2 p-0.5 rounded text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-950/60 cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>
         ) : (
-          <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 pointer-events-none" />
+          <ChevronDown className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 absolute right-2.5 pointer-events-none" />
         )}
       </div>
 
-      {open && (
-        <div className="absolute z-40 mt-1 w-full min-w-[210px] rounded-xl border border-slate-200 bg-white shadow-lg overflow-hidden">
-          <div className="p-1.5 border-b border-slate-100 relative">
+      <FloatingMenuPortal
+        open={open}
+        anchorRef={containerRef}
+        onClose={closeMenu}
+        minWidth={210}
+        className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#141414] shadow-xl overflow-hidden"
+      >
+          <div className="p-1.5 border-b border-slate-100 dark:border-zinc-800 relative">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3.5 top-3.5 pointer-events-none" />
             <input
               ref={inputRef}
@@ -142,12 +146,11 @@ export function FilterSelect({
                     handleSelect(filtered[highlightIdx].value);
                   }
                 } else if (e.key === "Escape") {
-                  setOpen(false);
-                  setQuery("");
+                  closeMenu();
                 }
               }}
               placeholder="Type to filter..."
-              className="w-full h-8 rounded-lg border border-slate-200 bg-slate-50 pl-7 pr-2 text-xs text-slate-800 outline-none focus:border-blue-400 focus:bg-white"
+              className="w-full h-8 rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#1a1a1a] pl-7 pr-2 text-xs text-slate-800 dark:text-zinc-100 outline-none focus:border-blue-500 focus:bg-white dark:focus:bg-[#111]"
             />
           </div>
 
@@ -155,16 +158,18 @@ export function FilterSelect({
             <button
               type="button"
               onClick={() => handleSelect("")}
-              className={`w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-slate-50 cursor-pointer ${
-                !value ? "font-semibold text-blue-700 bg-blue-50/50" : "text-slate-600"
+              className={`w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-blue-50/70 dark:hover:bg-zinc-800/70 cursor-pointer transition-colors ${
+                !value
+                  ? "font-semibold text-blue-700 dark:text-blue-300 bg-blue-50/60 dark:bg-blue-950/60"
+                  : "text-slate-600 dark:text-zinc-300"
               }`}
             >
               <span>{placeholder}</span>
-              {!value && <Check className="w-3.5 h-3.5 text-blue-600" />}
+              {!value && <Check className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />}
             </button>
 
             {filtered.length === 0 ? (
-              <div className="px-3 py-3 text-center text-slate-400 text-[11px]">
+              <div className="px-3 py-3 text-center text-slate-400 dark:text-zinc-500 text-[11px]">
                 No matching options
               </div>
             ) : (
@@ -177,37 +182,36 @@ export function FilterSelect({
                     type="button"
                     onMouseEnter={() => setHighlightIdx(idx)}
                     onClick={() => handleSelect(opt.value)}
-                    className={`w-full px-3 py-1.5 text-left flex items-center justify-between gap-2 cursor-pointer ${
+                    className={`w-full px-3 py-1.5 text-left flex items-center justify-between gap-2 cursor-pointer transition-colors ${
                       isSelected
-                        ? "bg-blue-50 text-blue-700 font-medium"
+                        ? "bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-semibold"
                         : isHighlighted
-                        ? "bg-slate-100 text-slate-900"
-                        : "text-slate-700 hover:bg-slate-50"
+                        ? "bg-blue-50/60 dark:bg-zinc-800 text-slate-900 dark:text-zinc-100"
+                        : "text-slate-700 dark:text-zinc-200 hover:bg-blue-50/50 dark:hover:bg-zinc-800/70"
                     }`}
                   >
                     <div className="min-w-0 truncate">
                       <span className="truncate">{opt.label}</span>
                       {opt.extra && (
-                        <span className="ml-1.5 text-[10px] text-slate-400">
+                        <span className="ml-1.5 text-[10px] text-slate-400 dark:text-zinc-500">
                           ({opt.extra})
                         </span>
                       )}
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
                       {typeof opt.count === "number" && (
-                        <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
+                        <span className="rounded-md bg-slate-100 dark:bg-zinc-800 px-1.5 py-0.5 text-[10px] font-medium text-slate-500 dark:text-zinc-400">
                           {opt.count}
                         </span>
                       )}
-                      {isSelected && <Check className="w-3.5 h-3.5 text-blue-600" />}
+                      {isSelected && <Check className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />}
                     </div>
                   </button>
                 );
               })
             )}
           </div>
-        </div>
-      )}
+      </FloatingMenuPortal>
     </div>
   );
 }

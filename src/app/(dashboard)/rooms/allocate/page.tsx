@@ -2396,55 +2396,31 @@ export default function RoomManagementPage() {
                               </div>
                             </div>
                           </div>
-<<<<<<< HEAD
-
-                          <select
-                            aria-label={`Assign ${fullName || s.ytkId} to room`}
-=======
                           <AppSelect
                             size="sm"
->>>>>>> 94ab153aae2572675cfb2643272c93f1996af3f4
                             value=""
                             onValueChange={(v) => {
                               if (v) moveSevakOnBoard(s._id, v);
                             }}
-<<<<<<< HEAD
                             title="Assign to room"
-                            className="w-full h-8 rounded-lg border border-slate-200 bg-slate-50 hover:bg-white px-2.5 text-[11px] font-medium text-slate-700 cursor-pointer focus:border-blue-600 focus:outline-none"
-                          >
-                            <option value="">Assign to Room...</option>
-                            {sortedBoardRooms.map((r) => {
-                              const occ = (boardOccupantsByRoom[r._id] || []).length;
-                              const free = Math.max(0, r.roomOccupancy - occ);
-                              return (
-                                <option key={r._id} value={r._id} disabled={free === 0}>
-                                  Room {r.roomNumber} · {r.floor} ({occ}/{r.roomOccupancy}
-                                  {free === 0 ? " — Full" : ` — ${free} free`})
-                                </option>
-                              );
-                            })}
-                          </select>
-=======
-                            title="Quick assign to room"
                             aria-label={`Assign ${fullName || s.ytkId} to room`}
-                            align="end"
-                            className="w-28 h-7 rounded-md border-slate-200 bg-slate-50 px-1.5 text-[10px] font-semibold text-slate-700 shrink-0"
+                            align="start"
+                            className="w-full h-8 rounded-lg border-slate-200 bg-slate-50 hover:bg-white px-2.5 text-[11px] font-medium text-slate-700"
                             options={[
-                              { value: "", label: "Assign Rm..." },
+                              { value: "", label: "Assign to Room..." },
                               ...sortedBoardRooms.map((r) => {
                                 const occ = (boardOccupantsByRoom[r._id] || []).length;
                                 const free = Math.max(0, r.roomOccupancy - occ);
                                 return {
                                   value: r._id,
                                   disabled: free === 0,
-                                  label: `Rm ${r.roomNumber} (${occ}/${r.roomOccupancy}${
-                                    free === 0 ? " Full" : ""
+                                  label: `Room ${r.roomNumber} · ${r.floor} (${occ}/${r.roomOccupancy}${
+                                    free === 0 ? " — Full" : ` — ${free} free`
                                   })`,
                                 };
                               }),
                             ]}
                           />
->>>>>>> 94ab153aae2572675cfb2643272c93f1996af3f4
                         </div>
                       );
                     })

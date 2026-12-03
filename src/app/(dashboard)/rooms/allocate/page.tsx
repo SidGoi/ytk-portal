@@ -156,24 +156,29 @@ function SevakAvatar({
   size = "md",
 }: {
   sevak: SevakSummary;
-  size?: "sm" | "md";
+  size?: "sm" | "md" | "lg";
 }) {
-  const [failed, setFailed] = useState(false);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const avatarUrl = sevak.personal?.latestPhotoUrl || sevak.personal?.sevakPhotoUrl || "";
   const fullName =
     `${sevak.personal?.firstName || ""} ${sevak.personal?.lastName || ""}`.trim() ||
     sevak.ytkId;
   const initial = (sevak.personal?.firstName?.[0] || sevak.ytkId?.[0] || "S").toUpperCase();
-  const dim = size === "sm" ? "w-7 h-7 text-[11px]" : "w-8 h-8 text-xs";
+  const dim =
+    size === "lg"
+      ? "w-10 h-10 text-sm"
+      : size === "md"
+      ? "w-8 h-8 text-xs"
+      : "w-7 h-7 text-[11px]";
 
-  if (avatarUrl && !failed) {
+  if (avatarUrl && failedUrl !== avatarUrl) {
     return (
       // eslint-disable-next-line @next/next/no-img-element
       <img
         src={avatarUrl}
         alt={fullName}
-        onError={() => setFailed(true)}
-        className={`${dim} rounded-full object-cover border border-slate-200 bg-slate-100 shrink-0`}
+        onError={() => setFailedUrl(avatarUrl)}
+        className={`${dim} rounded-full object-cover object-top border border-slate-200 bg-slate-100 shrink-0`}
       />
     );
   }
@@ -2314,7 +2319,7 @@ export default function RoomManagementPage() {
                   </button>
                 </div>
 
-                <div className="max-h-[540px] overflow-y-auto space-y-1.5 pr-0.5">
+                <div className="max-h-[580px] overflow-y-auto space-y-2 pr-0.5">
                   {unassignedBoardSevaks.length === 0 ? (
                     <div className="py-10 text-center text-xs text-slate-400 border border-dashed border-slate-200 rounded-xl bg-white">
                       {Object.keys(effectiveBoard).length === sevaks.length
@@ -2337,7 +2342,7 @@ export default function RoomManagementPage() {
                             setDraggedBoardSevakId(s._id);
                           }}
                           onDragEnd={clearBoardDragState}
-                          className={`flex items-center gap-2 p-2 rounded-xl border bg-white text-xs transition cursor-grab active:cursor-grabbing ${
+                          className={`p-2.5 rounded-xl border bg-white text-xs space-y-2 transition cursor-grab active:cursor-grabbing ${
                             isDragging
                               ? "opacity-45 border-blue-400"
                               : checked
@@ -2345,39 +2350,43 @@ export default function RoomManagementPage() {
                               : "border-slate-200 hover:border-slate-300"
                           }`}
                         >
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => toggleUnassignedCheck(s._id)}
-                            className="rounded border-slate-300 text-blue-600 shrink-0 cursor-pointer"
-                          />
-                          <GripVertical className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                          <SevakAvatar sevak={s} size="md" />
-                          <div className="min-w-0 flex-1">
-                            <div className="font-semibold text-slate-800 truncate">
-                              {fullName || s.ytkId}
-                            </div>
-                            <div className="text-[10px] text-slate-500 truncate">
-                              {s.ytkId}
-                              {s.rollNumber ? ` · #${s.rollNumber}` : ""}
+                          <div className="flex items-center gap-2.5">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleUnassignedCheck(s._id)}
+                              className="rounded border-slate-300 text-blue-600 shrink-0 cursor-pointer"
+                            />
+                            <GripVertical className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                            <SevakAvatar sevak={s} size="lg" />
+                            <div className="min-w-0 flex-1">
+                              <div className="font-semibold text-slate-900 leading-snug break-words">
+                                {fullName || s.ytkId}
+                              </div>
+                              <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                                {s.ytkId}
+                                {s.rollNumber ? ` · Roll #${s.rollNumber}` : ""}
+                              </div>
                             </div>
                           </div>
+
                           <select
+                            aria-label={`Assign ${fullName || s.ytkId} to room`}
                             value=""
                             onChange={(e) => {
                               if (e.target.value) moveSevakOnBoard(s._id, e.target.value);
                             }}
-                            title="Quick assign to room"
-                            className="w-28 h-7 rounded-md border border-slate-200 bg-slate-50 px-1.5 text-[10px] font-semibold text-slate-700 cursor-pointer shrink-0"
+                            title="Assign to room"
+                            className="w-full h-8 rounded-lg border border-slate-200 bg-slate-50 hover:bg-white px-2.5 text-[11px] font-medium text-slate-700 cursor-pointer focus:border-blue-600 focus:outline-none"
                           >
-                            <option value="">Assign Rm...</option>
+                            <option value="">Assign to Room...</option>
                             {sortedBoardRooms.map((r) => {
                               const occ = (boardOccupantsByRoom[r._id] || []).length;
                               const free = Math.max(0, r.roomOccupancy - occ);
                               return (
                                 <option key={r._id} value={r._id} disabled={free === 0}>
-                                  Rm {r.roomNumber} ({occ}/{r.roomOccupancy}
-                                  {free === 0 ? " Full" : ""})
+                                  Room {r.roomNumber} · {r.floor} ({occ}/{r.roomOccupancy}
+                                  {free === 0 ? " — Full" : ` — ${free} free`})
                                 </option>
                               );
                             })}

@@ -464,10 +464,10 @@ export function TaskNotificationCenter() {
               ? "Notifications are turned off — click to turn on"
               : "Task & Device Notifications"
           }
-          className={`relative flex items-center justify-center w-9 h-9 rounded-xl border transition-colors cursor-pointer ${
+          className={`relative flex items-center justify-center w-9 h-9 rounded-full border transition-all cursor-pointer ${
             !pushSubscribed && browserPerm === "denied"
               ? "border-amber-300 bg-amber-50 text-amber-700 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
-              : "border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#161616] text-slate-600 dark:text-zinc-300 hover:text-slate-900 hover:bg-slate-50"
+              : "border-slate-200/80 dark:border-zinc-800 bg-slate-50/80 dark:bg-[#181a20] text-slate-600 dark:text-zinc-300 hover:text-slate-900 hover:bg-slate-100"
           }`}
         >
           {!pushSubscribed && browserPerm === "denied" ? (

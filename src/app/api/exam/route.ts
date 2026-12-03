@@ -73,7 +73,10 @@ async function buildMergedRoster(
   maxMarks = 100,
   passingMarks = 35
 ): Promise<ExamMarkEntry[]> {
-  const sevaks = (await Sevak.find({ talimBatch })
+  const sevaks = (await Sevak.find({
+    talimBatch,
+    isPermanentlyInactive: { $ne: true },
+  })
     .select("ytkId rollNumber rollNo personal addresses")
     .sort({ rollNumber: 1, createdAt: 1 })
     .lean()) as unknown as LeanSevak[];
@@ -114,12 +117,14 @@ async function buildMergedRoster(
     };
   });
 
-  // Preserve any historical entries whose Sevak record was later deleted
-  const activeIds = new Set(merged.map((m) => m.sevakId));
-  for (const prev of existingEntries) {
-    const sid = String(prev.sevakId);
-    if (!activeIds.has(sid)) {
-      merged.push({ ...prev, sevakId: sid });
+  // Preserve any historical entries only after marks were already finalized/saved
+  if (marksSaved) {
+    const activeIds = new Set(merged.map((m) => m.sevakId));
+    for (const prev of existingEntries) {
+      const sid = String(prev.sevakId);
+      if (!activeIds.has(sid)) {
+        merged.push({ ...prev, sevakId: sid });
+      }
     }
   }
 

@@ -14,26 +14,26 @@ export function DashboardSkeleton() {
         {Array.from({ length: 4 }).map((_, i) => (
           <div
             key={i}
-            className="bg-white dark:bg-[#111] p-5 rounded-2xl border border-slate-200/80 dark:border-zinc-800 shadow-xs flex items-center gap-4"
+            className="bg-white/95 dark:bg-[#111216] p-5 rounded-3xl border border-slate-200/75 dark:border-zinc-800 shadow-xs flex items-center gap-4"
           >
-            <Skeleton className="w-11 h-11 rounded-xl shrink-0 bg-slate-200/80 dark:bg-zinc-800" />
+            <Skeleton className="w-11 h-11 rounded-2xl shrink-0 bg-slate-200/80 dark:bg-zinc-800" />
             <div className="space-y-2 flex-1">
-              <Skeleton className="h-3.5 w-28 rounded bg-slate-200/70 dark:bg-zinc-800/80" />
-              <Skeleton className="h-7 w-14 rounded-md bg-slate-200/90 dark:bg-zinc-700" />
+              <Skeleton className="h-3.5 w-28 rounded-full bg-slate-200/70 dark:bg-zinc-800/80" />
+              <Skeleton className="h-7 w-14 rounded-lg bg-slate-200/90 dark:bg-zinc-700" />
             </div>
           </div>
         ))}
       </div>
 
       {/* Main Content Card */}
-      <div className="bg-white dark:bg-[#111] p-6 rounded-2xl border border-slate-200/80 dark:border-zinc-800 shadow-xs space-y-4">
+      <div className="bg-white/95 dark:bg-[#111216] p-6 rounded-3xl border border-slate-200/75 dark:border-zinc-800 shadow-xs space-y-4">
         <div className="flex items-center justify-between">
-          <Skeleton className="h-5 w-44 rounded-md bg-slate-200/80 dark:bg-zinc-800" />
-          <Skeleton className="h-9 w-32 rounded-xl bg-slate-200/80 dark:bg-zinc-800" />
+          <Skeleton className="h-5 w-44 rounded-full bg-slate-200/80 dark:bg-zinc-800" />
+          <Skeleton className="h-9 w-32 rounded-full bg-slate-200/80 dark:bg-zinc-800" />
         </div>
         <div className="space-y-3 pt-2">
           {Array.from({ length: 5 }).map((_, i) => (
-            <Skeleton key={i} className="h-11 w-full rounded-xl bg-slate-100 dark:bg-zinc-900" />
+            <Skeleton key={i} className="h-12 w-full rounded-2xl bg-slate-100 dark:bg-zinc-900" />
           ))}
         </div>
       </div>

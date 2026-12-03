@@ -97,13 +97,15 @@ export default function DashboardLayout({
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen flex bg-slate-50 dark:bg-black">
-          <div className="w-64 shrink-0 border-r border-slate-200 dark:border-[#262626] bg-white dark:bg-[#111111] hidden md:block" />
+        <div className="min-h-screen flex bg-[#edf1f7] dark:bg-[#07080a]">
+          <div className="w-64 shrink-0 border-r border-slate-200/75 dark:border-zinc-800/80 bg-[#f4f6fa] dark:bg-[#0d0e12] hidden md:block" />
           <div className="flex-1 flex flex-col min-w-0">
-            <div className="h-14 sm:h-16 bg-white dark:bg-[#111111] border-b border-slate-200 dark:border-[#262626]" />
-            <div className="p-3 sm:p-6 max-w-7xl w-full mx-auto space-y-4 animate-pulse">
-              <div className="h-8 w-48 bg-slate-200/70 dark:bg-[#222222] rounded-xl" />
-              <div className="h-32 bg-white dark:bg-[#111111] rounded-2xl border border-slate-200/80 dark:border-[#262626]" />
+            <div className="px-3 sm:px-5 lg:px-6 pt-2.5 sm:pt-3.5 pb-1">
+              <div className="max-w-7xl mx-auto h-13 sm:h-14 rounded-2xl bg-white/90 dark:bg-[#111216]/90 border border-slate-200/75 dark:border-zinc-800/90" />
+            </div>
+            <div className="px-3 pb-6 pt-3 sm:px-5 sm:pt-4 lg:px-6 max-w-7xl w-full mx-auto space-y-4 animate-pulse">
+              <div className="h-8 w-48 bg-slate-200/70 dark:bg-[#21242c] rounded-full" />
+              <div className="h-32 bg-white/95 dark:bg-[#111216] rounded-3xl border border-slate-200/75 dark:border-zinc-800" />
             </div>
           </div>
         </div>

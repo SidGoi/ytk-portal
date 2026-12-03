@@ -16,6 +16,10 @@ const SevakSchema = new Schema(
       default: "Available",
       index: true,
     },
+    isPermanentlyInactive: { type: Boolean, default: false, index: true },
+    inactivatedAt: { type: Date, default: null },
+    inactiveReason: { type: String, default: "", trim: true },
+    inactivatedBy: { type: String, default: "", trim: true },
     personal: {
       firstName: { type: String, required: true, trim: true },
       middleName: { type: String, required: true, trim: true },
@@ -92,6 +96,7 @@ const SevakSchema = new Schema(
 SevakSchema.index({ talimBatch: 1, rollNumber: 1 }, { unique: true });
 SevakSchema.index({ talimBatch: 1, status: 1 });
 SevakSchema.index({ talimBatch: 1, availabilityStatus: 1 });
+SevakSchema.index({ talimBatch: 1, isPermanentlyInactive: 1 });
 SevakSchema.index({ talimBatch: 1, "personal.firstName": 1, rollNumber: 1 });
 SevakSchema.index({ "contact.primary.mobileNo": 1 });
 SevakSchema.index({

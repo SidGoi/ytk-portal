@@ -4,6 +4,10 @@ import { useState } from "react";
 import { signOut } from "next-auth/react";
 import { toast } from "sonner";
 import { LogOut, Loader2 } from "lucide-react";
+import {
+  AUTH_LOGOUT_STORAGE_KEY,
+  AUTH_SYNC_CHANNEL,
+} from "@/lib/sessionTimeout";
 
 export function SignOutButton({ collapsed = false }: { collapsed?: boolean }) {
   const [signingOut, setSigningOut] = useState(false);
@@ -48,6 +52,17 @@ export function SignOutButton({ collapsed = false }: { collapsed?: boolean }) {
 
     try {
       await unregisterPushSubscription();
+      await fetch("/api/auth/heartbeat", { method: "DELETE" }).catch(() => {});
+      try {
+        localStorage.setItem(AUTH_LOGOUT_STORAGE_KEY, `signed_out:${Date.now()}`);
+        if ("BroadcastChannel" in window) {
+          const ch = new BroadcastChannel(AUTH_SYNC_CHANNEL);
+          ch.postMessage({ type: "logout", reason: "signed_out" });
+          ch.close();
+        }
+      } catch {
+        // Best-effort tab sync
+      }
       let completed = false;
       await Promise.race([
         signOut({ redirect: false }).then(() => {

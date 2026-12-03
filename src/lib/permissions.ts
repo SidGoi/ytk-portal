@@ -14,6 +14,7 @@ export const PERMISSION_MODULES = [
   { key: "seating", label: "Seating Arrangement" },
   { key: "exams", label: "Exams & Marks" },
   { key: "groups", label: "Group Allocation" },
+  { key: "groth", label: "Groth (Sevak Evaluation)" },
   { key: "masters", label: "Master Data Hub" },
   { key: "logs", label: "Audit Logs" },
   { key: "tasks", label: "My Task (To-Do List)" },
@@ -34,6 +35,7 @@ function makeAll(val: ModulePermission): UserPermissionsMap {
     seating: { ...val },
     exams: { ...val },
     groups: { ...val },
+    groth: { ...val },
     masters: { ...val },
     logs: { ...val },
     tasks: { ...val },
@@ -63,6 +65,7 @@ export function getDefaultPermissions(role?: string): UserPermissionsMap {
     seating: { view: true, edit: true, delete: false },
     exams: { view: true, edit: true, delete: false },
     groups: { view: true, edit: true, delete: false },
+    groth: { view: true, edit: true, delete: false },
     masters: { view: true, edit: false, delete: false },
     logs: { view: false, edit: false, delete: false },
     tasks: { view: true, edit: true, delete: false },
@@ -181,6 +184,9 @@ export function mapPathnameToModule(
     pathname.startsWith("/api/groups")
   ) {
     return "groups";
+  }
+  if (pathname.startsWith("/groth") || pathname.startsWith("/api/groth")) {
+    return "groth";
   }
   if (pathname.startsWith("/masters") || pathname.startsWith("/api/masters")) {
     return "masters";

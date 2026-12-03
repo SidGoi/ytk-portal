@@ -17,6 +17,10 @@ import {
   RegisteredSevakPieChart,
   type PieSlice,
 } from "@/components/dashboard/RegisteredSevakPieChart";
+import {
+  DashboardStatusCards,
+  type DashboardSevakQuickRow,
+} from "@/components/dashboard/DashboardStatusCards";
 import { ensureBatchesSyncedToMasters } from "@/lib/batchSync";
 import { getLiveTaskActor } from "@/lib/taskHelpers";
 import {
@@ -29,7 +33,7 @@ import {
   Grid3X3,
   MapPin,
   Network,
-  UserCheck,
+  Sparkles,
   UserPlus,
   Users,
 } from "lucide-react";
@@ -41,6 +45,7 @@ interface RecentSevakRow {
   rollNumber?: number;
   ytkId?: string;
   status?: string;
+  isPermanentlyInactive?: boolean;
   talimBatch?: string;
   personal?: {
     firstName?: string;
@@ -50,6 +55,31 @@ interface RecentSevakRow {
   addresses?: {
     current?: {
       cityVillage?: string | { name?: string };
+    };
+  };
+}
+
+interface AvailabilitySevakLean {
+  _id: unknown;
+  rollNumber?: number;
+  ytkId?: string;
+  status?: string;
+  availabilityStatus?: string;
+  talimBatch?: string;
+  personal?: {
+    firstName?: string;
+    middleName?: string;
+    lastName?: string;
+  };
+  addresses?: {
+    current?: {
+      cityVillage?: string | { name?: string };
+    };
+    talimKshetra?: unknown;
+  };
+  contact?: {
+    primary?: {
+      mobileNo?: string;
     };
   };
 }
@@ -72,6 +102,12 @@ function getCityLabel(cityVillage?: string | { name?: string }): string {
   if (!cityVillage) return "Unspecified";
   if (typeof cityVillage === "string") return cityVillage.trim() || "Unspecified";
   return (cityVillage.name || "").trim() || "Unspecified";
+}
+
+function getSevakInitials(firstName?: string, lastName?: string): string {
+  const f = (firstName || "").trim().charAt(0).toUpperCase();
+  const l = (lastName || "").trim().charAt(0).toUpperCase();
+  return `${f}${l}` || "S";
 }
 
 async function DashboardMetrics() {
@@ -102,6 +138,7 @@ async function DashboardMetrics() {
       : sortedBatches[0]?.code || "";
 
   const batchMatch = activeBatch ? { talimBatch: activeBatch } : {};
+  const activeSevakMatch = { ...batchMatch, isPermanentlyInactive: { $ne: true } };
 
   const [
     sevakBreakdown,
@@ -113,12 +150,21 @@ async function DashboardMetrics() {
     recentExams,
     cityBreakdown,
     recentSevaks,
+    sickAndUnavailableRaw,
+    kshetraMasterDoc,
   ] = await Promise.all([
-    Sevak.aggregate<{ _id: { batch: string | null; status: string | null }; count: number }>([
+    Sevak.aggregate<{
+      _id: { batch: string | null; status: string | null; inactive: boolean };
+      count: number;
+    }>([
       ...(activeBatch ? [{ $match: batchMatch }] : []),
       {
         $group: {
-          _id: { batch: "$talimBatch", status: "$status" },
+          _id: {
+            batch: "$talimBatch",
+            status: "$status",
+            inactive: { $eq: ["$isPermanentlyInactive", true] },
+          },
           count: { $sum: 1 },
         },
       },
@@ -199,7 +245,7 @@ async function DashboardMetrics() {
       .limit(4)
       .lean<RecentExamRow[]>(),
     Sevak.aggregate<{ _id: string; count: number }>([
-      ...(activeBatch ? [{ $match: batchMatch }] : []),
+      { $match: activeSevakMatch },
       {
         $project: {
           cityName: {
@@ -223,13 +269,84 @@ async function DashboardMetrics() {
       { $limit: 6 },
     ]),
     Sevak.find(batchMatch)
-      .select("rollNumber ytkId status talimBatch personal addresses.current.cityVillage")
+      .select("rollNumber ytkId status isPermanentlyInactive talimBatch personal addresses.current.cityVillage")
       .sort({ createdAt: -1 })
       .limit(6)
       .lean<RecentSevakRow[]>(),
+    Sevak.find({
+      ...activeSevakMatch,
+      availabilityStatus: { $in: ["Sick", "Unavailable"] },
+    })
+      .select(
+        "rollNumber ytkId status availabilityStatus talimBatch personal.firstName personal.middleName personal.lastName addresses.current.cityVillage addresses.talimKshetra contact.primary.mobileNo"
+      )
+      .sort({ rollNumber: 1, createdAt: 1 })
+      .lean<AvailabilitySevakLean[]>(),
+    MasterItem.findOne({ $or: [{ categoryKey: "KSHETRA" }, { category: "KSHETRA" }] })
+      .select("items")
+      .lean<{ items?: Array<{ _id: unknown; name?: string }> } | null>(),
   ]);
 
+  const flaggedIds = sickAndUnavailableRaw.map((s) => String(s._id));
+  const flaggedAllocs =
+    flaggedIds.length > 0
+      ? await RoomAllocation.find({ sevakId: { $in: flaggedIds } })
+          .select("sevakId roomNumber sleepingType")
+          .lean<Array<{ sevakId: unknown; roomNumber?: string; sleepingType?: string }>>()
+      : [];
+  const flaggedAllocMap = new Map(
+    flaggedAllocs.map((a) => [
+      String(a.sevakId),
+      { roomNumber: a.roomNumber || "", sleepingType: a.sleepingType || "" },
+    ])
+  );
+  const kshetraMap = new Map<string, string>(
+    (kshetraMasterDoc?.items || []).map((k) => [String(k._id), String(k.name || "")])
+  );
+
+  const toQuickRow = (sv: AvailabilitySevakLean): DashboardSevakQuickRow => {
+    const id = String(sv._id);
+    const fullName = [
+      sv.personal?.firstName,
+      sv.personal?.middleName,
+      sv.personal?.lastName,
+    ]
+      .filter(Boolean)
+      .join(" ");
+    const kVal = sv.addresses?.talimKshetra;
+    const kshetraName =
+      typeof kVal === "object" && kVal !== null
+        ? String((kVal as { name?: string }).name || "")
+        : kshetraMap.get(String(kVal || "")) || String(kVal || "");
+    const alloc = flaggedAllocMap.get(id);
+    return {
+      _id: id,
+      rollNumber: typeof sv.rollNumber === "number" ? sv.rollNumber : null,
+      ytkId: sv.ytkId || "",
+      name: fullName || "Unnamed Sevak",
+      city: getCityLabel(sv.addresses?.current?.cityVillage),
+      kshetra: kshetraName,
+      mobileNo: sv.contact?.primary?.mobileNo || "",
+      roomNumber: alloc?.roomNumber || "",
+      sleepingType: alloc?.sleepingType || "",
+      status: sv.status || "Not Arrived",
+      talimBatch: sv.talimBatch || "",
+    };
+  };
+
+  const sickSevaks: DashboardSevakQuickRow[] = [];
+  const unavailableSevaks: DashboardSevakQuickRow[] = [];
+  for (const sv of sickAndUnavailableRaw) {
+    if (sv.availabilityStatus === "Sick") {
+      sickSevaks.push(toQuickRow(sv));
+    } else if (sv.availabilityStatus === "Unavailable") {
+      unavailableSevaks.push(toQuickRow(sv));
+    }
+  }
+
   let totalSevaks = 0;
+  let totalActiveSevaks = 0;
+  let inactiveSevaks = 0;
   let arrivedSevaks = 0;
   let notArrivedSevaks = 0;
   let incompleteSevaks = 0;
@@ -237,9 +354,14 @@ async function DashboardMetrics() {
 
   for (const row of sevakBreakdown) {
     totalSevaks += row.count;
-    if (row._id.status === "Arrived") arrivedSevaks += row.count;
-    else if (row._id.status === "Not Arrived") notArrivedSevaks += row.count;
-    else if (row._id.status === "Not Complete") incompleteSevaks += row.count;
+    if (row._id.inactive) {
+      inactiveSevaks += row.count;
+    } else {
+      totalActiveSevaks += row.count;
+      if (row._id.status === "Arrived") arrivedSevaks += row.count;
+      else if (row._id.status === "Not Arrived") notArrivedSevaks += row.count;
+      else if (row._id.status === "Not Complete") incompleteSevaks += row.count;
+    }
 
     const batchKey = row._id.batch || "";
     batchCountMap.set(batchKey, (batchCountMap.get(batchKey) || 0) + row.count);
@@ -286,13 +408,16 @@ async function DashboardMetrics() {
 
   const otherStatusCount = Math.max(
     0,
-    totalSevaks - arrivedSevaks - notArrivedSevaks - incompleteSevaks
+    totalActiveSevaks - arrivedSevaks - notArrivedSevaks - incompleteSevaks
   );
 
   const statusSlices: PieSlice[] = [
     { label: "Arrived", count: arrivedSevaks, color: "#10b981" },
     { label: "Not Arrived", count: notArrivedSevaks, color: "#2563eb" },
     { label: "Not Complete", count: incompleteSevaks, color: "#f59e0b" },
+    ...(inactiveSevaks > 0
+      ? [{ label: "Permanently Inactive", count: inactiveSevaks, color: "#e11d48" }]
+      : []),
     ...(otherStatusCount > 0
       ? [{ label: "Other", count: otherStatusCount, color: "#64748b" }]
       : []),
@@ -304,48 +429,12 @@ async function DashboardMetrics() {
     color: BATCH_COLORS[idx % BATCH_COLORS.length],
   }));
 
-  const cards = [
-    {
-      label: "Total Registered Sevaks",
-      value: String(totalSevaks),
-      sub: `${notArrivedSevaks} pending arrival · ${incompleteSevaks} incomplete`,
-      icon: Users,
-      color: "text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/50",
-    },
-    {
-      label: "Arrived Sevaks",
-      value: String(arrivedSevaks),
-      sub:
-        totalSevaks > 0
-          ? `${Math.round((arrivedSevaks / totalSevaks) * 100)}% of batch strength`
-          : "No registrations yet",
-      icon: UserCheck,
-      color: "text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/50",
-    },
-    {
-      label: "Room Occupancy",
-      value: `${allocatedCount}/${roomSummary.totalCapacity}`,
-      sub: `${roomSummary.activeRooms} active rooms (${occupancyPct}% occupied)`,
-      icon: BedDouble,
-      color: "text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/50",
-    },
-    {
-      label: "Exams & Pass Rate",
-      value: completedExams.length > 0 ? `${avgPassRate}%` : String(recentExams.length),
-      sub:
-        completedExams.length > 0
-          ? `${completedExams.length} completed · ${recentExams.length} recent`
-          : `${recentExams.length} scheduled exam(s)`,
-      icon: FileSpreadsheet,
-      color: "text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/50",
-    },
-  ];
-
   const quickActions = [
     ...(taskActor?.canViewTasks ? [{ label: "My Task", href: "/tasks", icon: CheckSquare }] : []),
     ...(taskActor?.canAssignTasks
       ? [{ label: "Assign Task", href: "/tasks/assign", icon: ClipboardList }]
       : []),
+    ...(taskActor?.canViewGroth ? [{ label: "Groth", href: "/groth", icon: Sparkles }] : []),
     { label: "Register Sevak", href: "/sevaks/register", icon: UserPlus },
     { label: "Allocate Rooms", href: "/rooms/allocate", icon: BedDouble },
     { label: "Seating Blueprint", href: "/seating", icon: Grid3X3 },
@@ -355,65 +444,63 @@ async function DashboardMetrics() {
   const maxCityCount = Math.max(1, ...cityBreakdown.map((c) => c.count));
 
   return (
-    <div className="space-y-6">
-      {/* Header & Quick Actions */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <h1 className="text-xl font-semibold text-slate-900 dark:text-zinc-100">
-              Satra Executive Overview
-            </h1>
-            <span className="rounded-lg bg-blue-50 dark:bg-blue-950/50 border border-blue-200/70 dark:border-blue-800/60 px-2.5 py-0.5 text-xs font-semibold text-blue-700 dark:text-blue-300">
-              {activeBatch ? `Batch ${activeBatch}` : "All Batches"}
-            </span>
-          </div>
-          <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-            Real-time Sevak strength, accommodation, seating, exam analytics, and master catalog ({totalMasters} active master records).
-          </p>
-        </div>
-
-        <div className="flex items-center flex-wrap gap-2">
-          {quickActions.map((action) => {
-            const Icon = action.icon;
-            return (
-              <Link
-                key={action.href}
-                href={action.href}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#111] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-900 transition-colors"
-              >
-                <Icon className="w-3.5 h-3.5 text-brand" />
-                {action.label}
-              </Link>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Primary KPI Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {cards.map((card) => {
-          const Icon = card.icon;
-          return (
-            <div
-              key={card.label}
-              className="bg-white dark:bg-[#111] p-5 rounded-2xl border border-slate-200/80 dark:border-zinc-800 shadow-xs flex items-start gap-4"
-            >
-              <div className={`w-11 h-11 rounded-xl shrink-0 flex items-center justify-center ${card.color}`}>
-                <Icon className="w-5 h-5" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs text-slate-500 dark:text-zinc-400">{card.label}</p>
-                <p className="text-2xl font-bold text-slate-900 dark:text-zinc-100 mt-0.5">
-                  {card.value}
-                </p>
-                <p className="text-[11px] text-slate-500 dark:text-zinc-500 mt-1 truncate">
-                  {card.sub}
-                </p>
-              </div>
+    <div className="space-y-5 sm:space-y-6">
+      {/* Executive Command Hero & Quick Actions */}
+      <section className="relative overflow-hidden rounded-3xl bg-white/95 dark:bg-[#111216] border border-slate-200/75 dark:border-zinc-800/85 p-5 sm:p-6 shadow-[0_6px_28px_-10px_rgba(15,23,42,0.06)] dark:shadow-none">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-16 -right-16 h-48 w-48 rounded-full bg-blue-500/10 blur-3xl dark:bg-blue-500/15"
+        />
+        <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+          <div className="space-y-1.5 min-w-0">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-zinc-100">
+                Satra Executive Overview
+              </h1>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 dark:bg-blue-950/50 border border-blue-200/70 dark:border-blue-800/60 px-3 py-1 text-xs font-semibold text-blue-700 dark:text-blue-300">
+                <span className="w-1.5 h-1.5 rounded-full bg-blue-600 dark:bg-blue-400" />
+                {activeBatch ? `Batch ${activeBatch}` : "All Batches"}
+              </span>
             </div>
-          );
-        })}
-      </div>
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-zinc-400">
+              Real-time Sevak strength, availability, accommodation, seating, exam analytics, and master catalog (
+              <span className="font-semibold text-slate-700 dark:text-zinc-200 tabular-nums">
+                {totalMasters}
+              </span>{" "}
+              active records).
+            </p>
+          </div>
+
+          <div className="flex items-center flex-wrap gap-2">
+            {quickActions.map((action) => {
+              const Icon = action.icon;
+              return (
+                <Link
+                  key={action.href}
+                  href={action.href}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-200/80 dark:border-zinc-800 bg-slate-50/85 dark:bg-[#181a20] px-3.5 py-1.5 text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-white dark:hover:bg-[#1f222a] hover:border-slate-300 dark:hover:border-zinc-700 hover:shadow-xs transition-all"
+                >
+                  <Icon className="w-3.5 h-3.5 text-brand shrink-0" />
+                  {action.label}
+                </Link>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* Primary Interactive 4 States: Total, Total Active, Sick, Unavailable */}
+      <DashboardStatusCards
+        activeBatch={activeBatch}
+        totalCount={totalSevaks}
+        totalActiveCount={totalActiveSevaks}
+        arrivedCount={arrivedSevaks}
+        notArrivedCount={notArrivedSevaks}
+        incompleteCount={incompleteSevaks}
+        inactiveCount={inactiveSevaks}
+        sickSevaks={sickSevaks}
+        unavailableSevaks={unavailableSevaks}
+      />
 
       {/* Pie Breakdown */}
       <RegisteredSevakPieChart
@@ -422,30 +509,32 @@ async function DashboardMetrics() {
         batchSlices={batchSlices}
       />
 
-      {/* Operational Coverage Row */}
+      {/* Operational Coverage Bento Row */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {/* Accommodation Card */}
-        <div className="bg-white dark:bg-[#111] p-5 rounded-2xl border border-slate-200/80 dark:border-zinc-800 space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <BedDouble className="w-4 h-4 text-indigo-500" />
-              <h2 className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
+        <div className="bg-white/95 dark:bg-[#111216] p-5 sm:p-6 rounded-3xl border border-slate-200/75 dark:border-zinc-800/85 shadow-[0_6px_28px_-10px_rgba(15,23,42,0.06)] dark:shadow-none space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 rounded-2xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                <BedDouble className="w-4 h-4" />
+              </div>
+              <h2 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-zinc-100 truncate">
                 Accommodation Utilization
               </h2>
             </div>
             <Link
               href="/rooms/allocate"
-              className="text-xs font-medium text-brand hover:underline inline-flex items-center gap-0.5"
+              className="inline-flex items-center gap-1 rounded-full border border-slate-200/80 dark:border-zinc-800 bg-slate-50/90 dark:bg-[#181a20] hover:bg-slate-100 dark:hover:bg-zinc-800 px-3 py-1 text-[11px] font-medium text-slate-600 dark:text-zinc-300 transition-colors shrink-0"
             >
-              Manage <ArrowUpRight className="w-3.5 h-3.5" />
+              <ArrowUpRight className="w-3 h-3" /> Manage
             </Link>
           </div>
           <div className="space-y-2">
-            <div className="flex items-baseline justify-between text-xs">
+            <div className="flex items-baseline justify-between text-xs gap-2">
               <span className="text-slate-500 dark:text-zinc-400">
-                {allocatedCount} Sevaks allotted of {roomSummary.totalCapacity} sleeping capacity
+                {allocatedCount} Sevaks allotted of {roomSummary.totalCapacity} capacity
               </span>
-              <span className="font-semibold text-slate-900 dark:text-zinc-100">
+              <span className="font-bold text-slate-900 dark:text-zinc-100 tabular-nums shrink-0">
                 {occupancyPct}%
               </span>
             </div>
@@ -456,22 +545,22 @@ async function DashboardMetrics() {
               />
             </div>
           </div>
-          <div className="grid grid-cols-3 gap-2 pt-1 text-center">
-            <div className="rounded-xl bg-slate-50 dark:bg-[#171717] p-2.5 border border-slate-100 dark:border-zinc-800/80">
+          <div className="grid grid-cols-3 gap-2.5 pt-1 text-center">
+            <div className="rounded-2xl bg-slate-50/85 dark:bg-[#171920] p-3 border border-slate-200/60 dark:border-zinc-800/80">
               <p className="text-[11px] text-slate-500 dark:text-zinc-400">Rooms</p>
-              <p className="text-sm font-bold text-slate-900 dark:text-zinc-100">
+              <p className="text-sm font-bold text-slate-900 dark:text-zinc-100 mt-0.5 tabular-nums">
                 {roomSummary.activeRooms}
               </p>
             </div>
-            <div className="rounded-xl bg-slate-50 dark:bg-[#171717] p-2.5 border border-slate-100 dark:border-zinc-800/80">
+            <div className="rounded-2xl bg-slate-50/85 dark:bg-[#171920] p-3 border border-slate-200/60 dark:border-zinc-800/80">
               <p className="text-[11px] text-slate-500 dark:text-zinc-400">Beds</p>
-              <p className="text-sm font-bold text-slate-900 dark:text-zinc-100">
+              <p className="text-sm font-bold text-slate-900 dark:text-zinc-100 mt-0.5 tabular-nums">
                 {roomSummary.bedCount}
               </p>
             </div>
-            <div className="rounded-xl bg-slate-50 dark:bg-[#171717] p-2.5 border border-slate-100 dark:border-zinc-800/80">
+            <div className="rounded-2xl bg-slate-50/85 dark:bg-[#171920] p-3 border border-slate-200/60 dark:border-zinc-800/80">
               <p className="text-[11px] text-slate-500 dark:text-zinc-400">Vacant</p>
-              <p className="text-sm font-bold text-emerald-600 dark:text-emerald-400">
+              <p className="text-sm font-bold text-emerald-600 dark:text-emerald-400 mt-0.5 tabular-nums">
                 {Math.max(0, roomSummary.totalCapacity - allocatedCount)}
               </p>
             </div>
@@ -479,27 +568,29 @@ async function DashboardMetrics() {
         </div>
 
         {/* Seating & Groups Card */}
-        <div className="bg-white dark:bg-[#111] p-5 rounded-2xl border border-slate-200/80 dark:border-zinc-800 space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Grid3X3 className="w-4 h-4 text-emerald-500" />
-              <h2 className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
-                Seating & Study Groups
+        <div className="bg-white/95 dark:bg-[#111216] p-5 sm:p-6 rounded-3xl border border-slate-200/75 dark:border-zinc-800/85 shadow-[0_6px_28px_-10px_rgba(15,23,42,0.06)] dark:shadow-none space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                <Grid3X3 className="w-4 h-4" />
+              </div>
+              <h2 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-zinc-100 truncate">
+                Seating &amp; Study Groups
               </h2>
             </div>
             <Link
               href="/seating"
-              className="text-xs font-medium text-brand hover:underline inline-flex items-center gap-0.5"
+              className="inline-flex items-center gap-1 rounded-full border border-slate-200/80 dark:border-zinc-800 bg-slate-50/90 dark:bg-[#181a20] hover:bg-slate-100 dark:hover:bg-zinc-800 px-3 py-1 text-[11px] font-medium text-slate-600 dark:text-zinc-300 transition-colors shrink-0"
             >
-              Blueprints <ArrowUpRight className="w-3.5 h-3.5" />
+              <ArrowUpRight className="w-3 h-3" /> Blueprints
             </Link>
           </div>
           <div className="space-y-2">
-            <div className="flex items-baseline justify-between text-xs">
+            <div className="flex items-baseline justify-between text-xs gap-2">
               <span className="text-slate-500 dark:text-zinc-400">
                 {seatingSummary.assignedSeats} seats assigned across {seatingSummary.totalLayouts} hall(s)
               </span>
-              <span className="font-semibold text-slate-900 dark:text-zinc-100">
+              <span className="font-bold text-slate-900 dark:text-zinc-100 tabular-nums shrink-0">
                 {seatingPct}%
               </span>
             </div>
@@ -513,21 +604,21 @@ async function DashboardMetrics() {
           <div className="grid grid-cols-2 gap-2.5 pt-1">
             <Link
               href="/seating"
-              className="rounded-xl bg-slate-50 dark:bg-[#171717] p-3 border border-slate-100 dark:border-zinc-800/80 hover:border-brand/40 transition-colors"
+              className="rounded-2xl bg-slate-50/85 dark:bg-[#171920] p-3 border border-slate-200/60 dark:border-zinc-800/80 hover:bg-white dark:hover:bg-[#1d2028] hover:border-slate-300 dark:hover:border-zinc-700 transition-all"
             >
               <p className="text-[11px] text-slate-500 dark:text-zinc-400">Available Seats</p>
-              <p className="text-base font-bold text-slate-900 dark:text-zinc-100 mt-0.5">
+              <p className="text-base font-bold text-slate-900 dark:text-zinc-100 mt-0.5 tabular-nums">
                 {seatingSummary.totalSeats}
               </p>
             </Link>
             <Link
               href="/groups"
-              className="rounded-xl bg-slate-50 dark:bg-[#171717] p-3 border border-slate-100 dark:border-zinc-800/80 hover:border-brand/40 transition-colors"
+              className="rounded-2xl bg-slate-50/85 dark:bg-[#171920] p-3 border border-slate-200/60 dark:border-zinc-800/80 hover:bg-white dark:hover:bg-[#1d2028] hover:border-slate-300 dark:hover:border-zinc-700 transition-all"
             >
               <div className="flex items-center gap-1 text-[11px] text-slate-500 dark:text-zinc-400">
                 <Network className="w-3 h-3" /> Active Groups
               </div>
-              <p className="text-base font-bold text-slate-900 dark:text-zinc-100 mt-0.5">
+              <p className="text-base font-bold text-slate-900 dark:text-zinc-100 mt-0.5 tabular-nums">
                 {groupSummary.totalGroups}{" "}
                 <span className="text-[11px] font-normal text-slate-500 dark:text-zinc-400">
                   ({groupSummary.totalSessions} sessions)
@@ -538,19 +629,31 @@ async function DashboardMetrics() {
         </div>
 
         {/* Recent Exams Summary */}
-        <div className="bg-white dark:bg-[#111] p-5 rounded-2xl border border-slate-200/80 dark:border-zinc-800 space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <FileSpreadsheet className="w-4 h-4 text-amber-500" />
-              <h2 className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
-                Recent Exams
-              </h2>
+        <div className="bg-white/95 dark:bg-[#111216] p-5 sm:p-6 rounded-3xl border border-slate-200/75 dark:border-zinc-800/85 shadow-[0_6px_28px_-10px_rgba(15,23,42,0.06)] dark:shadow-none space-y-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 rounded-2xl bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                <FileSpreadsheet className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-zinc-100 truncate">
+                  Recent Exams
+                </h2>
+                {completedExams.length > 0 && (
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                    Avg pass rate{" "}
+                    <span className="font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                      {avgPassRate}%
+                    </span>
+                  </p>
+                )}
+              </div>
             </div>
             <Link
               href="/exams"
-              className="text-xs font-medium text-brand hover:underline inline-flex items-center gap-0.5"
+              className="inline-flex items-center gap-1 rounded-full border border-slate-200/80 dark:border-zinc-800 bg-slate-50/90 dark:bg-[#181a20] hover:bg-slate-100 dark:hover:bg-zinc-800 px-3 py-1 text-[11px] font-medium text-slate-600 dark:text-zinc-300 transition-colors shrink-0"
             >
-              All Exams <ArrowUpRight className="w-3.5 h-3.5" />
+              <ArrowUpRight className="w-3 h-3" /> View all
             </Link>
           </div>
           {recentExams.length === 0 ? (
@@ -562,13 +665,13 @@ async function DashboardMetrics() {
               {recentExams.map((ex) => (
                 <div
                   key={String(ex._id)}
-                  className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 dark:bg-[#171717] px-3 py-2 border border-slate-100 dark:border-zinc-800/80"
+                  className="flex items-center justify-between gap-2.5 rounded-2xl bg-slate-50/85 dark:bg-[#171920] px-3.5 py-2.5 border border-slate-200/60 dark:border-zinc-800/80"
                 >
                   <div className="min-w-0">
                     <p className="text-xs font-semibold text-slate-900 dark:text-zinc-100 truncate">
                       {ex.examName}
                     </p>
-                    <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                    <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
                       {new Date(ex.examDate).toLocaleDateString("en-IN", {
                         day: "2-digit",
                         month: "short",
@@ -579,12 +682,17 @@ async function DashboardMetrics() {
                   </div>
                   <div className="text-right shrink-0">
                     <span
-                      className={`inline-block text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                      className={`inline-flex items-center gap-1.5 text-[10px] font-semibold px-2.5 py-0.5 rounded-full ${
                         ex.status === "Completed"
-                          ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                          : "bg-blue-500/10 text-blue-600 dark:text-blue-400"
+                          ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                          : "bg-blue-500/10 text-blue-700 dark:text-blue-300"
                       }`}
                     >
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          ex.status === "Completed" ? "bg-emerald-500" : "bg-blue-500"
+                        }`}
+                      />
                       {ex.status === "Completed"
                         ? `${ex.summary?.passPercentage ?? 0}% Pass`
                         : "Scheduled"}
@@ -600,19 +708,21 @@ async function DashboardMetrics() {
       {/* City Distribution & Recent Registrations */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* Top Cities */}
-        <div className="bg-white dark:bg-[#111] p-5 rounded-2xl border border-slate-200/80 dark:border-zinc-800 space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <MapPin className="w-4 h-4 text-brand" />
-              <h2 className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
+        <div className="bg-white/95 dark:bg-[#111216] p-5 sm:p-6 rounded-3xl border border-slate-200/75 dark:border-zinc-800/85 shadow-[0_6px_28px_-10px_rgba(15,23,42,0.06)] dark:shadow-none space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 rounded-2xl bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                <MapPin className="w-4 h-4" />
+              </div>
+              <h2 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-zinc-100 truncate">
                 Top Cities / Villages
               </h2>
             </div>
             <Link
               href="/sevaks"
-              className="text-xs font-medium text-brand hover:underline inline-flex items-center gap-0.5"
+              className="inline-flex items-center gap-1 rounded-full border border-slate-200/80 dark:border-zinc-800 bg-slate-50/90 dark:bg-[#181a20] hover:bg-slate-100 dark:hover:bg-zinc-800 px-3 py-1 text-[11px] font-medium text-slate-600 dark:text-zinc-300 transition-colors shrink-0"
             >
-              Directory <ArrowUpRight className="w-3.5 h-3.5" />
+              <ArrowUpRight className="w-3 h-3" /> Directory
             </Link>
           </div>
           {cityBreakdown.length === 0 ? (
@@ -624,18 +734,21 @@ async function DashboardMetrics() {
               {cityBreakdown.map((city) => {
                 const widthPct = Math.round((city.count / maxCityCount) * 100);
                 return (
-                  <div key={city._id} className="space-y-1">
-                    <div className="flex items-center justify-between text-xs">
+                  <div
+                    key={city._id}
+                    className="rounded-2xl bg-slate-50/75 dark:bg-[#171920] px-3.5 py-2.5 border border-slate-200/50 dark:border-zinc-800/70 space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between text-xs gap-2">
                       <span className="font-medium text-slate-700 dark:text-zinc-200 truncate">
                         {city._id}
                       </span>
-                      <span className="font-semibold text-slate-900 dark:text-zinc-100">
+                      <span className="inline-flex items-center rounded-full bg-white dark:bg-zinc-900 border border-slate-200/70 dark:border-zinc-800 px-2 py-0.5 text-[11px] font-bold text-slate-800 dark:text-zinc-100 tabular-nums">
                         {city.count}
                       </span>
                     </div>
-                    <div className="h-2 rounded-full bg-slate-100 dark:bg-zinc-900 overflow-hidden">
+                    <div className="h-2 rounded-full bg-slate-200/70 dark:bg-zinc-900 overflow-hidden">
                       <div
-                        className="h-full rounded-full bg-brand/80"
+                        className="h-full rounded-full bg-brand/85 transition-all"
                         style={{ width: `${widthPct}%` }}
                       />
                     </div>
@@ -647,19 +760,21 @@ async function DashboardMetrics() {
         </div>
 
         {/* Recent Sevak Registrations */}
-        <div className="bg-white dark:bg-[#111] p-5 rounded-2xl border border-slate-200/80 dark:border-zinc-800 space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Users className="w-4 h-4 text-brand" />
-              <h2 className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
+        <div className="bg-white/95 dark:bg-[#111216] p-5 sm:p-6 rounded-3xl border border-slate-200/75 dark:border-zinc-800/85 shadow-[0_6px_28px_-10px_rgba(15,23,42,0.06)] dark:shadow-none space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 rounded-2xl bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                <Users className="w-4 h-4" />
+              </div>
+              <h2 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-zinc-100 truncate">
                 Recent Registrations
               </h2>
             </div>
             <Link
               href="/sevaks"
-              className="text-xs font-medium text-brand hover:underline inline-flex items-center gap-0.5"
+              className="inline-flex items-center gap-1 rounded-full border border-slate-200/80 dark:border-zinc-800 bg-slate-50/90 dark:bg-[#181a20] hover:bg-slate-100 dark:hover:bg-zinc-800 px-3 py-1 text-[11px] font-medium text-slate-600 dark:text-zinc-300 transition-colors shrink-0"
             >
-              View All <ArrowUpRight className="w-3.5 h-3.5" />
+              <ArrowUpRight className="w-3 h-3" /> View all
             </Link>
           </div>
           {recentSevaks.length === 0 ? (
@@ -667,7 +782,7 @@ async function DashboardMetrics() {
               No Sevaks registered yet.
             </p>
           ) : (
-            <div className="divide-y divide-slate-100 dark:divide-zinc-800/80">
+            <div className="space-y-2">
               {recentSevaks.map((sv) => {
                 const fullName = [
                   sv.personal?.firstName,
@@ -676,30 +791,52 @@ async function DashboardMetrics() {
                 ]
                   .filter(Boolean)
                   .join(" ");
+                const initials = getSevakInitials(
+                  sv.personal?.firstName,
+                  sv.personal?.lastName
+                );
                 return (
                   <div
                     key={String(sv._id)}
-                    className="py-2.5 flex items-center justify-between gap-3"
+                    className="rounded-2xl bg-slate-50/80 dark:bg-[#171920] px-3.5 py-2.5 border border-slate-200/55 dark:border-zinc-800/80 flex items-center justify-between gap-3 hover:bg-white dark:hover:bg-[#1d2028] transition-colors"
                   >
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-slate-900 dark:text-zinc-100 truncate">
-                        {sv.rollNumber ? `#${sv.rollNumber} · ` : ""}
-                        {fullName || "Unnamed Sevak"}
-                      </p>
-                      <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
-                        {sv.ytkId || "No ID"} · {getCityLabel(sv.addresses?.current?.cityVillage)}
-                      </p>
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-9 h-9 rounded-full bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200/60 dark:border-blue-800/50 text-xs font-bold flex items-center justify-center shrink-0">
+                        {initials}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-slate-900 dark:text-zinc-100 truncate">
+                          {sv.rollNumber ? `#${sv.rollNumber} · ` : ""}
+                          {fullName || "Unnamed Sevak"}
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
+                          {sv.ytkId || "No ID"} · {getCityLabel(sv.addresses?.current?.cityVillage)}
+                        </p>
+                      </div>
                     </div>
                     <span
-                      className={`shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-full ${
-                        sv.status === "Arrived"
-                          ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                      className={`shrink-0 inline-flex items-center gap-1.5 text-[10px] font-semibold px-2.5 py-0.5 rounded-full border ${
+                        sv.isPermanentlyInactive
+                          ? "bg-rose-500/10 border-rose-500/20 text-rose-700 dark:text-rose-300"
+                          : sv.status === "Arrived"
+                          ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-700 dark:text-emerald-300"
                           : sv.status === "Not Complete"
-                          ? "bg-amber-500/10 text-amber-600 dark:text-amber-400"
-                          : "bg-blue-500/10 text-blue-600 dark:text-blue-400"
+                          ? "bg-amber-500/10 border-amber-500/20 text-amber-700 dark:text-amber-300"
+                          : "bg-blue-500/10 border-blue-500/20 text-blue-700 dark:text-blue-300"
                       }`}
                     >
-                      {sv.status || "Pending"}
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          sv.isPermanentlyInactive
+                            ? "bg-rose-500"
+                            : sv.status === "Arrived"
+                            ? "bg-emerald-500"
+                            : sv.status === "Not Complete"
+                            ? "bg-amber-500"
+                            : "bg-blue-500"
+                        }`}
+                      />
+                      {sv.isPermanentlyInactive ? "Inactive" : sv.status || "Pending"}
                     </span>
                   </div>
                 );

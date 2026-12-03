@@ -1,12 +1,13 @@
 import type { NextAuthConfig } from "next-auth";
 import type { UserPermissionsMap } from "./permissions";
+import { SESSION_MAX_AGE_SEC } from "./sessionTimeout";
 
 export const authConfig: NextAuthConfig = {
   trustHost: true,
   session: {
     strategy: "jwt",
-    maxAge: 12 * 60 * 60, // 12 hours
-    updateAge: 60 * 60,
+    maxAge: SESSION_MAX_AGE_SEC, // 8 hours absolute session & cookie expiry
+    updateAge: 15 * 60,
   },
   pages: { signIn: "/login" },
   providers: [], // Providers using Mongoose/bcrypt stay in src/lib/auth.ts
@@ -21,6 +22,7 @@ export const authConfig: NextAuthConfig = {
         token.role = u.role;
         token.isPermanent = Boolean(u.isPermanent);
         token.permissions = u.permissions;
+        token.loginAt = Date.now();
       }
       return token;
     },
@@ -37,6 +39,8 @@ export const authConfig: NextAuthConfig = {
         u.isPermanent = Boolean(token.isPermanent);
         u.permissions = token.permissions as UserPermissionsMap | undefined;
       }
+      (session as { loginAt?: number }).loginAt =
+        typeof token.loginAt === "number" ? token.loginAt : undefined;
       return session;
     },
   },

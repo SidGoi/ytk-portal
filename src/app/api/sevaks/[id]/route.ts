@@ -8,8 +8,9 @@ import {
   recordAuditLog,
 } from "@/lib/auditLogger";
 import Sevak from "@/models/Sevak";
+import SevakGrowth from "@/models/SevakGrowth";
 import MasterItem from "@/models/MasterItem";
-import { RoomAllocation } from "@/models/RoomAllocation";
+import { RoomAllocation, RoomAllocationHistory } from "@/models/RoomAllocation";
 import Room from "@/models/Room";
 import ClassroomLayout from "@/models/Classroom";
 import GroupSession from "@/models/GroupSession";
@@ -36,8 +37,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     return NextResponse.json(sevak);
   }
 
-  // Enrich with resolved Master Data names, allocations, and exam results
-  const [masterDocs, roomAlloc, classrooms, groupSessions, examMarks] = await Promise.all([
+  // Enrich with resolved Master Data names, allocations, exam results, and Groth evaluations
+  const [masterDocs, roomAlloc, classrooms, groupSessions, examMarks, growthEntries] =
+    await Promise.all([
     MasterItem.find({})
       .select("categoryKey category items")
       .lean<
@@ -98,6 +100,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
           status?: string;
         }>
       >(),
+    SevakGrowth.find({ sevakId: id })
+      .sort({ eventDate: -1, createdAt: -1 })
+      .lean(),
   ]);
 
   const masterById = new Map<string, string>();
@@ -243,6 +248,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   return NextResponse.json({
     ...sevak,
     resolvedProfile,
+    growthEntries,
     allocations: {
       room: roomDetails,
       seats: seatAssignments,
@@ -301,9 +307,81 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const existing = await Sevak.findById(id).lean<Record<string, unknown> | null>();
     if (!existing) return NextResponse.json({ error: "Sevak not found" }, { status: 404 });
 
+    const adminName = String(session.user?.name || session.user?.email || "Admin");
+    const wasInactive = Boolean(existing.isPermanentlyInactive);
+    let markingInactive = false;
+    let restoringActive = false;
+
+    if (typeof body.isPermanentlyInactive === "boolean") {
+      if (body.isPermanentlyInactive && !wasInactive) {
+        markingInactive = true;
+        body.inactivatedAt = new Date();
+        body.inactiveReason = String(body.inactiveReason || "").trim();
+        body.inactivatedBy = adminName;
+      } else if (!body.isPermanentlyInactive && wasInactive) {
+        restoringActive = true;
+        body.inactivatedAt = null;
+        body.inactiveReason = "";
+        body.inactivatedBy = "";
+      }
+    }
+
     const changes = computeFieldChanges(existing, body as Record<string, unknown>);
     const updated = await Sevak.findByIdAndUpdate(id, { $set: body }, { new: true });
     if (!updated) return NextResponse.json({ error: "Sevak not found" }, { status: 404 });
+
+    let releasedRoom = "";
+    let releasedSeatsCount = 0;
+
+    if (markingInactive) {
+      // Release current room allocation & active room leadership while keeping historical logs intact
+      const releasedAlloc = await RoomAllocation.findOneAndDelete({ sevakId: id }).lean<{
+        roomNumber?: string;
+        sleepingType?: string;
+        talimBatch?: string;
+      } | null>();
+      if (releasedAlloc) {
+        releasedRoom = String(releasedAlloc.roomNumber || "");
+        await Promise.all([
+          Room.updateMany(
+            { "activeLeader.sevakId": id },
+            { $set: { activeLeader: null } }
+          ),
+          RoomAllocationHistory.create({
+            sevakId: id,
+            talimBatch: String(releasedAlloc.talimBatch || existing.talimBatch || ""),
+            previousRoom: releasedRoom,
+            previousSleepingType: String(releasedAlloc.sleepingType || ""),
+            newRoom: "Left Program (Permanently Inactive)",
+            newSleepingType: "-",
+            criteriaUsed: [],
+            updatedBy: adminName,
+          }),
+        ]);
+      }
+
+      // Release assigned classroom seats so the room/hall layout immediately frees them
+      const seatDocs = await ClassroomLayout.find({ "seats.assignedSevakId": id });
+      for (const cls of seatDocs) {
+        let changed = false;
+        for (const seat of cls.seats || []) {
+          if (seat.assignedSevakId && String(seat.assignedSevakId) === id) {
+            changed = true;
+            releasedSeatsCount += 1;
+            seat.assignedSevakId = null;
+            seat.assignedRollNo = null;
+            seat.isPinned = false;
+          }
+        }
+        if (changed) {
+          cls.history.push({
+            action: `Vacated seat after Sevak marked Permanently Inactive`,
+            updatedBy: adminName,
+          });
+          await cls.save();
+        }
+      }
+    }
 
     const uRecord = updated as unknown as {
       _id: unknown;
@@ -316,6 +394,18 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       .filter(Boolean)
       .join(" ");
     const diffSummary = formatFieldChangesSummary(changes);
+    const auditDescription = markingInactive
+      ? `Marked Sevak ${uRecord.ytkId || id}${uName ? ` - ${uName}` : ""} as Permanently Inactive${
+          body.inactiveReason ? ` (${String(body.inactiveReason)})` : ""
+        }${releasedRoom ? ` · Vacated Room ${releasedRoom}` : ""}${
+          releasedSeatsCount ? ` · Released ${releasedSeatsCount} seat(s)` : ""
+        }`
+      : restoringActive
+      ? `Restored Sevak ${uRecord.ytkId || id}${uName ? ` - ${uName}` : ""} back to Active status`
+      : `Updated Sevak ${uRecord.ytkId || id}${uName ? ` - ${uName}` : ""}${
+          diffSummary ? ` · ${diffSummary}` : ""
+        }`;
+
     await recordAuditLog({
       session,
       req,
@@ -326,16 +416,21 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         ? `${uRecord.ytkId}${uName ? ` (${uName})` : ""}`
         : id,
       talimBatch: uRecord.talimBatch,
-      description: `Updated Sevak ${uRecord.ytkId || id}${uName ? ` - ${uName}` : ""}${
-        diffSummary ? ` · ${diffSummary}` : ""
-      }`,
+      description: auditDescription,
+      severity: markingInactive ? "WARNING" : "INFO",
       metadata: {
         changes,
         updatedFields: Object.keys(body || {}),
+        ...(markingInactive ? { releasedRoom, releasedSeatsCount } : {}),
       },
     });
 
-    return NextResponse.json(updated);
+    const responseObj = updated.toObject() as Record<string, unknown>;
+    return NextResponse.json({
+      ...responseObj,
+      releasedRoom,
+      releasedSeatsCount,
+    });
   } catch (err: unknown) {
     console.error("PATCH /api/sevaks/[id] error:", err);
     const mongoErr = err as { code?: number; message?: string };

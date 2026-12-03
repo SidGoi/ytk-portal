@@ -206,6 +206,12 @@ export async function POST(req: Request) {
           { status: 400 }
         );
       }
+      if (targetSevaks.some((s) => Boolean((s as { isPermanentlyInactive?: boolean }).isPermanentlyInactive))) {
+        return NextResponse.json(
+          { error: "Permanently Inactive Sevaks cannot be allocated a room." },
+          { status: 400 }
+        );
+      }
 
       const totalSlots = getTotalSlots(room);
       const activeBatch =
@@ -394,7 +400,10 @@ export async function POST(req: Request) {
     const reshuffleAll = Boolean(body.reshuffleAll);
     const talimBatch = String(body.talimBatch || "").trim();
 
-    const sevakQuery: Record<string, unknown> = { status: { $ne: "Not Complete" } };
+    const sevakQuery: Record<string, unknown> = {
+      status: { $ne: "Not Complete" },
+      isPermanentlyInactive: { $ne: true },
+    };
     if (talimBatch) sevakQuery.talimBatch = talimBatch;
 
     const allSevaks = await Sevak.find(sevakQuery).lean<SevakDocLean[]>();
@@ -885,7 +894,7 @@ export async function PUT(req: Request) {
       });
     }
 
-    const sevakFilter: Record<string, unknown> = {};
+    const sevakFilter: Record<string, unknown> = { isPermanentlyInactive: { $ne: true } };
     if (talimBatch) sevakFilter.talimBatch = talimBatch;
 
     const [allRooms, batchSevaks, rawExisting] = await Promise.all([

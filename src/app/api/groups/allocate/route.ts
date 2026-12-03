@@ -54,7 +54,11 @@ export async function POST(req: Request) {
       langCatDoc,
     ] = await Promise.all([
       MasterItem.findOne({ "items._id": body.groupNameMaster }).lean(),
-      Sevak.find({ talimBatch: batchCode, status: { $ne: "Not Complete" } }).lean(),
+      Sevak.find({
+        talimBatch: batchCode,
+        status: { $ne: "Not Complete" },
+        isPermanentlyInactive: { $ne: true },
+      }).lean(),
       RoomAllocation.find().lean(),
       ClassroomLayout.find({ talimBatch: batchCode }).lean(),
       ExamSchedule.find({ talimBatch: batchCode }).lean(),

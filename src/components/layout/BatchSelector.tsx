@@ -73,13 +73,13 @@ export function BatchSelector() {
   return (
     <>
       <div className="flex items-center gap-2">
-        <div className="hidden sm:flex items-center gap-1.5 text-xs font-medium text-slate-500">
+        <div className="hidden sm:flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-zinc-400">
           <Layers className="w-3.5 h-3.5 text-blue-600" />
           <span>Batch:</span>
         </div>
 
         <Select value={selectedBatch || "ALL"} onValueChange={handleSelectChange}>
-          <SelectTrigger className="h-9 min-w-0 max-w-[132px] sm:max-w-none sm:min-w-[165px] rounded-xl border-slate-200 bg-blue-50/50 hover:bg-blue-50 text-xs font-semibold text-slate-800 cursor-pointer transition focus:ring-blue-600">
+          <SelectTrigger className="h-9 min-w-0 max-w-[132px] sm:max-w-none sm:min-w-[165px] rounded-full border-slate-200/80 bg-slate-100/80 hover:bg-slate-200/70 dark:bg-zinc-900/80 text-xs font-semibold text-slate-800 cursor-pointer transition focus:ring-blue-600 px-3.5">
             <SelectValue placeholder="Select Batch">
               {selectedBatch ? `Batch ${selectedBatch}` : "All Batches"}
             </SelectValue>

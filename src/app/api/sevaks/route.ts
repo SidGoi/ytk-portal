@@ -34,6 +34,7 @@ interface SevakFacetDoc {
   rollNumber?: number;
   status?: string;
   availabilityStatus?: string;
+  isPermanentlyInactive?: boolean;
   personal?: {
     firstName?: string;
     bloodGroup?: unknown;
@@ -196,7 +197,7 @@ async function computeFilterMeta(batch: string, masterItems: MasterDoc[]) {
   const baseFilter = batch ? { talimBatch: batch } : {};
   const docs = (await Sevak.find(baseFilter)
     .select(
-      "rollNumber status availabilityStatus personal.firstName personal.bloodGroup personal.caste personal.category personal.maritalStatus addresses.current.cityVillage addresses.current.cityArea addresses.current.district addresses.current.taluka addresses.talimKshetra"
+      "rollNumber status availabilityStatus isPermanentlyInactive personal.firstName personal.bloodGroup personal.caste personal.category personal.maritalStatus addresses.current.cityVillage addresses.current.cityArea addresses.current.district addresses.current.taluka addresses.talimKshetra"
     )
     .lean()) as SevakFacetDoc[];
 
@@ -233,6 +234,7 @@ async function computeFilterMeta(batch: string, masterItems: MasterDoc[]) {
 
   let minRoll: number | null = null;
   let maxRoll: number | null = null;
+  let permanentlyInactiveCount = 0;
 
   for (const s of docs) {
     if (typeof s.rollNumber === "number" && !Number.isNaN(s.rollNumber)) {
@@ -245,14 +247,18 @@ async function computeFilterMeta(batch: string, masterItems: MasterDoc[]) {
       alphabetCounts[firstChar] = (alphabetCounts[firstChar] || 0) + 1;
     }
 
-    if (s.status) {
-      statusCounts[s.status] = (statusCounts[s.status] || 0) + 1;
+    if (s.isPermanentlyInactive) {
+      permanentlyInactiveCount += 1;
+    } else {
+      if (s.status) {
+        statusCounts[s.status] = (statusCounts[s.status] || 0) + 1;
+      }
+      const availKey =
+        s.availabilityStatus === "Sick" || s.availabilityStatus === "Unavailable"
+          ? s.availabilityStatus
+          : "Available";
+      availabilityCounts[availKey] = (availabilityCounts[availKey] || 0) + 1;
     }
-    const availKey =
-      s.availabilityStatus === "Sick" || s.availabilityStatus === "Unavailable"
-        ? s.availabilityStatus
-        : "Available";
-    availabilityCounts[availKey] = (availabilityCounts[availKey] || 0) + 1;
 
     const city = String(s.addresses?.current?.cityVillage || "").trim();
     const area = String(s.addresses?.current?.cityArea || "").trim();
@@ -288,6 +294,8 @@ async function computeFilterMeta(batch: string, masterItems: MasterDoc[]) {
 
   return {
     totalInBatch: docs.length,
+    totalActiveInBatch: docs.length - permanentlyInactiveCount,
+    permanentlyInactiveCount,
     rollRange: minRoll !== null && maxRoll !== null ? { min: minRoll, max: maxRoll } : null,
     alphabetCounts,
     statusCounts,
@@ -348,6 +356,7 @@ export async function GET(req: Request) {
     const search = (searchParams.get("search") || "").trim();
     const status = (searchParams.get("status") || "").trim();
     const availabilityStatus = (searchParams.get("availabilityStatus") || "").trim();
+    const includeInactive = searchParams.get("includeInactive") === "1";
     const roll = (searchParams.get("roll") || "").trim();
     const rollFrom = (searchParams.get("rollFrom") || "").trim();
     const rollTo = (searchParams.get("rollTo") || "").trim();
@@ -369,7 +378,16 @@ export async function GET(req: Request) {
 
     const andClauses: MongoCondition[] = [];
     if (batch) andClauses.push({ talimBatch: batch });
-    if (status) andClauses.push({ status });
+    if (status === "Permanently Inactive") {
+      andClauses.push({ isPermanentlyInactive: true });
+    } else if (status === "All (Incl. Inactive)") {
+      // Explicitly show both active and permanently inactive Sevaks
+    } else {
+      if (status) andClauses.push({ status });
+      if (!includeInactive) {
+        andClauses.push({ isPermanentlyInactive: { $ne: true } });
+      }
+    }
     if (availabilityStatus) {
       if (availabilityStatus === "Available") {
         andClauses.push({
@@ -554,7 +572,7 @@ export async function GET(req: Request) {
     }
     if (view === "directory") {
       findQuery.select(
-        "ytkId talimBatch rollNumber status availabilityStatus personal addresses contact satsang.bapsId educations employments other.preferredLanguage createdAt"
+        "ytkId talimBatch rollNumber status availabilityStatus isPermanentlyInactive inactivatedAt inactiveReason inactivatedBy personal addresses contact satsang.bapsId educations employments other.preferredLanguage createdAt"
       );
     }
 

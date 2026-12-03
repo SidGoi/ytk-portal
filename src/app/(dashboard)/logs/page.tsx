@@ -93,6 +93,7 @@ const MODULE_OPTIONS = [
   { value: "SEATING", label: "Seating Arrangement" },
   { value: "EXAMS", label: "Exams & Marks" },
   { value: "GROUPS", label: "Group Allocation" },
+  { value: "GROTH", label: "Groth (Evaluation)" },
   { value: "MASTERS", label: "Master Data" },
   { value: "BATCHES", label: "Talim Batches" },
   { value: "USERS", label: "Users & Roles" },

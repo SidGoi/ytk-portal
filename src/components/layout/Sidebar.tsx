@@ -18,6 +18,7 @@ import {
   ClipboardList,
   ScrollText,
   Settings,
+  Sparkles,
   X,
 } from "lucide-react";
 import { SignOutButton } from "@/components/layout/SignOutButton";
@@ -42,6 +43,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: "Seating Arrangement", href: "/seating", module: "seating", icon: Grid3X3 },
   { label: "Exams & Marks", href: "/exams", module: "exams", icon: FileSpreadsheet },
   { label: "Group Allocation", href: "/groups", module: "groups", icon: Network },
+  { label: "Groth", href: "/groth", module: "groth", icon: Sparkles },
   { label: "My Task", href: "/tasks", module: "tasks", icon: CheckSquare },
   { label: "Assign Task", href: "/tasks/assign", module: "assignTasks", icon: ClipboardList },
   { label: "Master Data Hub", href: "/masters", module: "masters", icon: Database },
@@ -139,7 +141,7 @@ export function Sidebar({
               : {}),
           } as React.CSSProperties
         }
-        className={`fixed inset-y-0 left-0 z-50 w-64 md:sticky md:top-0 md:z-auto md:w-[var(--sb-w)] shrink-0 border-r border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#111111] flex flex-col justify-between h-dvh max-h-dvh overflow-hidden transform-gpu ${
+        className={`fixed inset-y-0 left-0 z-50 w-64 md:sticky md:top-0 md:z-auto md:w-[var(--sb-w)] shrink-0 border-r border-slate-200/75 dark:border-zinc-800/80 bg-[#f4f6fa]/95 dark:bg-[#0d0e12]/95 backdrop-blur-md flex flex-col justify-between h-dvh max-h-dvh overflow-hidden transform-gpu ${
           isDragging
             ? "transition-none"
             : "transition-[transform,width,box-shadow] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]"
@@ -151,7 +153,7 @@ export function Sidebar({
       >
         <div className="overflow-y-auto overflow-x-hidden flex-1 sidebar-scroll touch-pan-y overscroll-contain">
           {/* Brand Header: fixed px-[18px] keeps 36px logo locked dead-center in 72px desktop rail */}
-          <div className="h-16 flex items-center justify-between px-[18px] border-b border-slate-200 dark:border-zinc-800 overflow-hidden sticky top-0 bg-white dark:bg-[#111111] z-10">
+          <div className="h-16 flex items-center justify-between px-[18px] border-b border-slate-200/70 dark:border-zinc-800/80 overflow-hidden sticky top-0 bg-[#f4f6fa]/95 dark:bg-[#0d0e12]/95 backdrop-blur-md z-10">
             <div className="flex items-center min-w-0">
               <div className="w-9 h-9 shrink-0 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center overflow-hidden">
                 <img
@@ -179,7 +181,7 @@ export function Sidebar({
                 type="button"
                 onClick={onCloseMobile}
                 aria-label="Close navigation menu"
-                className="md:hidden w-8 h-8 rounded-lg border border-slate-200 dark:border-zinc-800 flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-zinc-100 shrink-0 cursor-pointer"
+                className="md:hidden w-8 h-8 rounded-full border border-slate-200/80 dark:border-zinc-800 bg-white/80 dark:bg-zinc-900 flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-zinc-100 shrink-0 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -204,10 +206,10 @@ export function Sidebar({
                   prefetch={true}
                   onClick={onCloseMobile}
                   title={desktopCollapsed ? item.label : undefined}
-                  className={`flex items-center px-4 py-2.5 rounded-xl text-xs font-medium transition-colors duration-150 overflow-hidden ${
+                  className={`flex items-center px-4 py-2.5 rounded-2xl text-xs font-medium transition-all duration-150 overflow-hidden ${
                     active
-                      ? "bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 font-semibold"
-                      : "text-slate-600 dark:text-zinc-400 hover:bg-slate-50 dark:hover:bg-zinc-900 hover:text-slate-900 dark:hover:text-zinc-100"
+                      ? "bg-white dark:bg-[#191b22] text-blue-700 dark:text-blue-300 font-semibold shadow-[0_2px_10px_-3px_rgba(15,23,42,0.09)] dark:shadow-none ring-1 ring-slate-200/80 dark:ring-zinc-700/70"
+                      : "text-slate-600 dark:text-zinc-400 hover:bg-white/75 dark:hover:bg-zinc-900/70 hover:text-slate-900 dark:hover:text-zinc-100"
                   }`}
                 >
                   <Icon
@@ -230,13 +232,13 @@ export function Sidebar({
             })}
 
             {/* Mobile Sign Out placed directly after Settings inside scrollable drawer */}
-            <div className="md:hidden pt-2 mt-2 border-t border-slate-200 dark:border-zinc-800">
+            <div className="md:hidden pt-2.5 mt-2.5 border-t border-slate-200/70 dark:border-zinc-800/80">
               <SignOutButton collapsed={false} />
             </div>
           </nav>
         </div>
 
-        <div className="hidden md:block p-3 border-t border-slate-200 dark:border-zinc-800 overflow-hidden shrink-0">
+        <div className="hidden md:block p-3 border-t border-slate-200/70 dark:border-zinc-800/80 overflow-hidden shrink-0">
           <SignOutButton collapsed={desktopCollapsed} />
         </div>
       </aside>

@@ -19,6 +19,7 @@ export interface TaskActor {
   canEditTasks: boolean;
   canAssignTasks: boolean;
   canDeleteTasks: boolean;
+  canViewGroth: boolean;
 }
 
 export interface PortalUserOption {
@@ -104,6 +105,7 @@ export async function getLiveTaskActor(): Promise<TaskActor | null> {
       hasModulePermission(permTarget, "assignTasks", "view"),
     canDeleteTasks:
       isSuper || hasModulePermission(permTarget, "assignTasks", "delete"),
+    canViewGroth: isSuper || hasModulePermission(permTarget, "groth", "view"),
   };
 }
 

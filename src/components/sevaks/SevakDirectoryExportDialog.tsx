@@ -31,6 +31,9 @@ export interface ExportableSevakRow {
   rollNo?: number;
   status: string;
   availabilityStatus?: string;
+  isPermanentlyInactive?: boolean;
+  inactivatedAt?: string | null;
+  inactiveReason?: string;
   personal?: {
     firstName?: string;
     middleName?: string;

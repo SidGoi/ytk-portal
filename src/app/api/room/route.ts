@@ -35,6 +35,7 @@ interface AllocationLean {
     ytkId?: string;
     talimBatch?: string;
     rollNumber?: number;
+    isPermanentlyInactive?: boolean;
     personal?: {
       firstName?: string;
       lastName?: string;
@@ -70,7 +71,7 @@ export async function GET(req: Request) {
     const [rooms, allocations] = await Promise.all([
       Room.find({ isActive: true }).sort({ floor: 1, roomNumber: 1 }).lean<RoomLean[]>(),
       RoomAllocation.find()
-        .populate("sevakId", "ytkId rollNumber personal talimBatch")
+        .populate("sevakId", "ytkId rollNumber personal talimBatch isPermanentlyInactive")
         .lean<AllocationLean[]>(),
     ]);
 
@@ -78,9 +79,10 @@ export async function GET(req: Request) {
       ? allocations.filter(
           (a) =>
             Boolean(a.sevakId) &&
+            !a.sevakId?.isPermanentlyInactive &&
             (a.talimBatch === batch || a.sevakId?.talimBatch === batch)
         )
-      : allocations.filter((a) => Boolean(a.sevakId));
+      : allocations.filter((a) => Boolean(a.sevakId) && !a.sevakId?.isPermanentlyInactive);
 
     const enriched = rooms.map((r) => {
       const rid = r._id.toString();

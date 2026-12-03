@@ -25,6 +25,10 @@ export default function LoginPage() {
         setError(
           "Your signed-in account has no portal module permissions enabled. Sign in with an authorized account or ask your Super Admin to grant permissions."
         );
+      } else if (params.get("reason") === "idle_expired") {
+        setError(
+          "Your session expired due to inactivity. Please sign in again to continue."
+        );
       }
     });
     return () => {
@@ -57,6 +61,7 @@ export default function LoginPage() {
         return;
       }
 
+      await fetch("/api/auth/heartbeat?init=1", { method: "POST" }).catch(() => {});
       sessionStorage.setItem("ytk_login_welcome", "1");
       window.location.replace("/");
     } catch {
@@ -78,13 +83,21 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-50 via-slate-100/80 to-blue-50/50 dark:from-black dark:via-[#0a0a0a] dark:to-[#111111] p-4 sm:p-6">
-      <Card className="w-full max-w-md border-slate-200/80 shadow-xl rounded-2xl bg-white p-1.5 sm:p-4">
+    <div className="min-h-screen flex items-center justify-center bg-[#edf1f7] dark:bg-[#07080a] p-4 sm:p-6 relative overflow-hidden">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-28 -left-24 h-80 w-80 rounded-full bg-blue-500/10 blur-3xl dark:bg-blue-500/15"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -bottom-28 -right-24 h-80 w-80 rounded-full bg-indigo-500/10 blur-3xl dark:bg-indigo-500/10"
+      />
+      <Card className="relative z-10 w-full max-w-md border border-slate-200/80 dark:border-zinc-800/90 shadow-[0_18px_50px_-18px_rgba(15,23,42,0.14)] dark:shadow-none rounded-3xl bg-white/95 dark:bg-[#111216]/95 backdrop-blur-xl p-1.5 sm:p-4">
         <CardHeader className="space-y-2.5 text-center px-4 sm:px-6 pt-5 sm:pt-6 pb-4">
-          <div className="mx-auto w-14 h-14 rounded-2xl bg-blue-600/10 text-blue-600 flex items-center justify-center mb-1 transition-transform duration-200 hover:scale-105">
+          <div className="mx-auto w-14 h-14 rounded-2xl bg-blue-50 text-blue-600 ring-1 ring-blue-200/60 dark:ring-blue-500/20 flex items-center justify-center mb-1 transition-transform duration-200 hover:scale-105">
             <UserCheck className="w-7 h-7 stroke-[2.2]" />
           </div>
-          <CardTitle className="text-xl sm:text-2xl font-semibold -mb-1 text-slate-900">
+          <CardTitle className="text-xl sm:text-2xl font-semibold tracking-tight -mb-1 text-slate-900">
             Yuva Talim Kendra
           </CardTitle>
           <CardDescription className="text-xs sm:text-sm font-normal text-slate-500">
@@ -168,7 +181,7 @@ export default function LoginPage() {
             <Button
               type="submit"
               disabled={loading}
-              className="w-full h-11 mt-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-xl shadow-sm cursor-pointer transition-all group"
+              className="w-full h-11 mt-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-full shadow-sm hover:shadow-md cursor-pointer transition-all group"
             >
               {loading ? (
                 <>

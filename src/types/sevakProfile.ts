@@ -78,6 +78,20 @@ export interface SevakUtsavSevaEntry {
   days?: string | number;
 }
 
+export interface SevakGrowthEntry {
+  _id: string;
+  sevakId: string;
+  talimBatch?: string;
+  category: "Prasang" | "Gun" | "Skill" | "Vishesh Seva";
+  title: string;
+  description: string;
+  level?: "Good" | "Notable" | "Exemplary";
+  eventDate?: string;
+  tags?: string[];
+  recordedByName?: string;
+  createdAt?: string;
+}
+
 export interface FullSevakProfile {
   _id: string;
   ytkId?: string;
@@ -86,8 +100,13 @@ export interface FullSevakProfile {
   rollNo?: number;
   status?: string;
   availabilityStatus?: "Available" | "Sick" | "Unavailable" | string;
+  isPermanentlyInactive?: boolean;
+  inactivatedAt?: string | null;
+  inactiveReason?: string;
+  inactivatedBy?: string;
   createdAt?: string;
   updatedAt?: string;
+  growthEntries?: SevakGrowthEntry[];
   personal?: {
     firstName?: string;
     middleName?: string;

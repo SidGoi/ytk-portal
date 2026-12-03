@@ -38,6 +38,8 @@ import {
   X,
   RotateCcw,
   Hash,
+  UserX,
+  UserCheck,
 } from "lucide-react";
 
 interface RoomOption {
@@ -55,6 +57,8 @@ interface SevakRow extends ExportableSevakRow {
 
 interface FilterMeta {
   totalInBatch: number;
+  totalActiveInBatch?: number;
+  permanentlyInactiveCount?: number;
   rollRange: { min: number; max: number } | null;
   statusCounts: Record<string, number>;
   availabilityCounts?: Record<string, number>;
@@ -126,6 +130,15 @@ export default function SevakDirectoryPage() {
     ytkId?: string;
   } | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [inactiveTarget, setInactiveTarget] = useState<{
+    id: string;
+    name: string;
+    ytkId?: string;
+    isCurrentlyInactive: boolean;
+    reason?: string;
+  } | null>(null);
+  const [inactiveReasonInput, setInactiveReasonInput] = useState("");
+  const [savingInactive, setSavingInactive] = useState(false);
   const [viewSevakId, setViewSevakId] = useState<string | null>(null);
   const [downloadingRowPdfId, setDownloadingRowPdfId] = useState<string | null>(null);
   const metaLoadedBatchRef = useRef<string | null>(null);
@@ -446,6 +459,52 @@ export default function SevakDirectoryPage() {
     }
   };
 
+  const confirmTogglePermanentlyInactive = async () => {
+    if (!inactiveTarget || savingInactive) return;
+    setSavingInactive(true);
+    const nextInactive = !inactiveTarget.isCurrentlyInactive;
+    try {
+      const res = await fetch(`/api/sevaks/${inactiveTarget.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          isPermanentlyInactive: nextInactive,
+          ...(nextInactive ? { inactiveReason: inactiveReasonInput.trim() } : {}),
+        }),
+      });
+      const data = (await res.json()) as {
+        error?: string;
+        releasedRoom?: string;
+        releasedSeatsCount?: number;
+      };
+      if (!res.ok) {
+        toast.error(data?.error || "Failed to update Sevak status.");
+        return;
+      }
+
+      if (nextInactive) {
+        const extras: string[] = [];
+        if (data.releasedRoom) extras.push(`Room ${data.releasedRoom} freed`);
+        if (data.releasedSeatsCount) extras.push(`${data.releasedSeatsCount} seat(s) freed`);
+        toast.success(
+          `${inactiveTarget.name} marked Permanently Inactive${
+            extras.length ? ` (${extras.join(", ")})` : ""
+          }.`
+        );
+      } else {
+        toast.success(`${inactiveTarget.name} restored to Active program.`);
+      }
+      setInactiveTarget(null);
+      setInactiveReasonInput("");
+      metaLoadedBatchRef.current = null;
+      setRefreshTick((t) => t + 1);
+    } catch {
+      toast.error("Failed to update Sevak status.");
+    } finally {
+      setSavingInactive(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -457,8 +516,32 @@ export default function SevakDirectoryPage() {
             </span>
             {meta && (
               <span className="rounded-lg bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600">
-                {total} of {meta.totalInBatch} Sevaks
+                {total} of{" "}
+                {filters.status === "All (Incl. Inactive)"
+                  ? meta.totalInBatch
+                  : filters.status === "Permanently Inactive"
+                  ? meta.permanentlyInactiveCount ?? 0
+                  : meta.totalActiveInBatch ?? meta.totalInBatch}{" "}
+                Sevaks
               </span>
+            )}
+            {(meta?.permanentlyInactiveCount ?? 0) > 0 && (
+              <button
+                type="button"
+                onClick={() =>
+                  updateFilter(
+                    "status",
+                    filters.status === "Permanently Inactive" ? "" : "Permanently Inactive"
+                  )
+                }
+                className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold border cursor-pointer transition ${
+                  filters.status === "Permanently Inactive"
+                    ? "bg-rose-600 text-white border-rose-600"
+                    : "bg-rose-50 text-rose-700 border-rose-200/80 hover:bg-rose-100"
+                }`}
+              >
+                {meta?.permanentlyInactiveCount} Permanently Inactive
+              </button>
             )}
           </div>
           <p className="text-xs text-slate-500 mt-0.5">
@@ -584,7 +667,14 @@ export default function SevakDirectoryPage() {
                     : "text-slate-700"
                 }`}
                 options={[
-                  { value: "", label: "All Statuses" },
+                  {
+                    value: "",
+                    label: `All Active${
+                      typeof meta?.totalActiveInBatch === "number"
+                        ? ` (${meta.totalActiveInBatch})`
+                        : ""
+                    }`,
+                  },
                   {
                     value: "Arrived",
                     label: `Arrived${
@@ -606,6 +696,16 @@ export default function SevakDirectoryPage() {
                         ? ` (${meta.statusCounts["Not Complete"]})`
                         : ""
                     }`,
+                  },
+                  {
+                    value: "Permanently Inactive",
+                    label: `Permanently Inactive (${meta?.permanentlyInactiveCount ?? 0})`,
+                  },
+                  {
+                    value: "All (Incl. Inactive)",
+                    label: `All (Incl. Inactive${
+                      typeof meta?.totalInBatch === "number" ? ` · ${meta.totalInBatch}` : ""
+                    })`,
                   },
                 ]}
               />
@@ -922,10 +1022,13 @@ export default function SevakDirectoryPage() {
                       : avail === "Unavailable"
                       ? "bg-rose-50 text-rose-800 border-rose-200"
                       : "bg-emerald-50 text-emerald-800 border-emerald-200";
+                  const isLeft = Boolean(s.isPermanentlyInactive);
                   return (
                     <tr
                       key={s._id}
-                      className="hover:bg-slate-50/70 dark:hover:bg-zinc-900/40 transition-colors"
+                      className={`hover:bg-slate-50/70 dark:hover:bg-zinc-900/40 transition-colors ${
+                        isLeft ? "bg-rose-50/25 dark:bg-rose-950/10" : ""
+                      }`}
                     >
                       <td className="py-3 px-4 whitespace-nowrap">
                         <button
@@ -946,7 +1049,9 @@ export default function SevakDirectoryPage() {
                           <img
                             src={avatarUrl}
                             alt={fullName}
-                            className="w-9 h-9 rounded-full object-cover border border-slate-200"
+                            className={`w-9 h-9 rounded-full object-cover border border-slate-200 ${
+                              isLeft ? "grayscale opacity-75" : ""
+                            }`}
                           />
                         ) : (
                           <div className="w-9 h-9 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center font-semibold">
@@ -958,7 +1063,22 @@ export default function SevakDirectoryPage() {
                         {s.ytkId}
                       </td>
                       <td className="py-3 px-4 font-medium text-slate-900 whitespace-nowrap">
-                        <span>{fullName}</span>
+                        <div className="flex items-center gap-2">
+                          <span>{fullName}</span>
+                          {isLeft && (
+                            <span
+                              title={s.inactiveReason || "Left Program / Permanently Inactive"}
+                              className="inline-flex items-center rounded-full bg-rose-50 border border-rose-200 px-2 py-0.5 text-[10px] font-semibold text-rose-700"
+                            >
+                              Inactive
+                            </span>
+                          )}
+                        </div>
+                        {isLeft && s.inactiveReason ? (
+                          <p className="text-[10px] text-slate-500 max-w-[200px] truncate mt-0.5">
+                            {s.inactiveReason}
+                          </p>
+                        ) : null}
                       </td>
                       <td className="py-3 px-4 text-slate-600 whitespace-nowrap">
                         <div className="font-medium text-slate-800">
@@ -1050,6 +1170,35 @@ export default function SevakDirectoryPage() {
                           </Link>
                           <button
                             type="button"
+                            onClick={() => {
+                              setInactiveReasonInput(s.inactiveReason || "");
+                              setInactiveTarget({
+                                id: s._id,
+                                name: fullName || s.ytkId || "this Sevak",
+                                ytkId: s.ytkId,
+                                isCurrentlyInactive: isLeft,
+                                reason: s.inactiveReason || "",
+                              });
+                            }}
+                            title={
+                              isLeft
+                                ? "Restore Sevak to Active"
+                                : "Mark Permanently Inactive (Left Program)"
+                            }
+                            className={`p-1.5 rounded-lg cursor-pointer transition ${
+                              isLeft
+                                ? "text-emerald-600 hover:bg-emerald-50"
+                                : "text-slate-500 hover:text-amber-600 hover:bg-amber-50"
+                            }`}
+                          >
+                            {isLeft ? (
+                              <UserCheck className="w-3.5 h-3.5" />
+                            ) : (
+                              <UserX className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
                             onClick={() =>
                               setDeleteTarget({
                                 id: s._id,
@@ -1088,6 +1237,90 @@ export default function SevakDirectoryPage() {
         sevakId={viewSevakId}
         onClose={() => setViewSevakId(null)}
       />
+
+      {/* Permanently Inactive Confirmation / Restore Dialog */}
+      <Dialog
+        open={Boolean(inactiveTarget)}
+        onOpenChange={(open) => {
+          if (!open && !savingInactive) {
+            setInactiveTarget(null);
+            setInactiveReasonInput("");
+          }
+        }}
+      >
+        <DialogContent showCloseButton={false} className="sm:max-w-md rounded-2xl p-6">
+          <DialogHeader>
+            <DialogTitle className="text-base font-semibold text-slate-900">
+              {inactiveTarget?.isCurrentlyInactive
+                ? "Restore Sevak to Active"
+                : "Mark Permanently Inactive"}
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-600 leading-relaxed">
+              {inactiveTarget?.isCurrentlyInactive ? (
+                <>
+                  Restore{" "}
+                  <span className="font-semibold text-slate-900">{inactiveTarget?.name}</span>
+                  {inactiveTarget?.ytkId ? ` (${inactiveTarget.ytkId})` : ""} back to the active
+                  Satra roster so they can participate in room, seat, group, and exam allocations.
+                </>
+              ) : (
+                <>
+                  Mark{" "}
+                  <span className="font-semibold text-slate-900">{inactiveTarget?.name}</span>
+                  {inactiveTarget?.ytkId ? ` (${inactiveTarget.ytkId})` : ""} as Permanently
+                  Inactive (left the program and returned home). Their full profile and history
+                  will be preserved, while active room/seat allocations are freed and future
+                  room/seat/group/exam rosters exclude them.
+                </>
+              )}
+            </DialogDescription>
+          </DialogHeader>
+
+          {!inactiveTarget?.isCurrentlyInactive && (
+            <div className="space-y-1.5 my-2">
+              <label className="block text-xs font-medium text-slate-700">
+                Reason / Note (Optional)
+              </label>
+              <Input
+                value={inactiveReasonInput}
+                onChange={(e) => setInactiveReasonInput(e.target.value)}
+                placeholder="e.g., Left program and went home"
+                className="h-9 text-xs"
+              />
+            </div>
+          )}
+
+          <DialogFooter className="mt-2 bg-transparent border-0 p-0 m-0 flex-row justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={savingInactive}
+              onClick={() => {
+                setInactiveTarget(null);
+                setInactiveReasonInput("");
+              }}
+              className="rounded-xl text-xs cursor-pointer"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={savingInactive}
+              onClick={confirmTogglePermanentlyInactive}
+              className={`rounded-xl text-white text-xs cursor-pointer ${
+                inactiveTarget?.isCurrentlyInactive
+                  ? "bg-emerald-600 hover:bg-emerald-700"
+                  : "bg-amber-600 hover:bg-amber-700"
+              }`}
+            >
+              {savingInactive && <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />}
+              {inactiveTarget?.isCurrentlyInactive
+                ? "Yes, Restore Active"
+                : "Yes, Mark Permanently Inactive"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Delete Confirmation Popup */}
       <Dialog

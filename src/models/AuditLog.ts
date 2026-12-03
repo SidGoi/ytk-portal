@@ -19,6 +19,7 @@ export const AUDIT_MODULES = [
   "SEATING",
   "EXAMS",
   "GROUPS",
+  "GROTH",
   "MASTERS",
   "BATCHES",
   "USERS",

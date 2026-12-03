@@ -189,6 +189,7 @@ export async function POST(req: Request) {
         Sevak.find({
           talimBatch: layout.talimBatch,
           status: { $ne: "Not Complete" },
+          isPermanentlyInactive: { $ne: true },
         }).lean(),
         ExamSchedule.find({ talimBatch: layout.talimBatch }).lean(),
       ]);

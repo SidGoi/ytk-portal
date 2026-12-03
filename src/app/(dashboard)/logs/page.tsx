@@ -21,6 +21,9 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { AppSelect } from "@/components/ui/AppSelect";
+import { Skeleton } from "@/components/ui/skeleton";
+import { TableRowsSkeleton } from "@/components/ui/PageSkeletons";
 import {
   Dialog,
   DialogContent,
@@ -533,9 +536,13 @@ export default function AuditLogsPage() {
             <span>Total Stored Logs</span>
             <ScrollText className="w-4 h-4 text-slate-400" />
           </div>
-          <p className="mt-2 text-2xl font-bold text-slate-900 dark:text-zinc-100">
-            {summary.totalLogs.toLocaleString()}
-          </p>
+          {loading && total === 0 && logs.length === 0 ? (
+            <Skeleton className="mt-2.5 h-7 w-16 rounded-md bg-slate-200/80 dark:bg-zinc-800" />
+          ) : (
+            <p className="mt-2 text-2xl font-bold text-slate-900 dark:text-zinc-100">
+              {summary.totalLogs.toLocaleString()}
+            </p>
+          )}
         </div>
 
         <div className="bg-white dark:bg-[#141414] border border-slate-200 dark:border-zinc-800 rounded-xl p-4">
@@ -543,9 +550,13 @@ export default function AuditLogsPage() {
             <span>Logins (24h)</span>
             <LogIn className="w-4 h-4 text-emerald-500" />
           </div>
-          <p className="mt-2 text-2xl font-bold text-emerald-600 dark:text-emerald-400">
-            {summary.logins24h.toLocaleString()}
-          </p>
+          {loading && total === 0 && logs.length === 0 ? (
+            <Skeleton className="mt-2.5 h-7 w-12 rounded-md bg-slate-200/80 dark:bg-zinc-800" />
+          ) : (
+            <p className="mt-2 text-2xl font-bold text-emerald-600 dark:text-emerald-400">
+              {summary.logins24h.toLocaleString()}
+            </p>
+          )}
         </div>
 
         <div className="bg-white dark:bg-[#141414] border border-slate-200 dark:border-zinc-800 rounded-xl p-4">
@@ -553,9 +564,13 @@ export default function AuditLogsPage() {
             <span>Failed Logins (24h)</span>
             <AlertTriangle className="w-4 h-4 text-red-500" />
           </div>
-          <p className="mt-2 text-2xl font-bold text-red-600 dark:text-red-400">
-            {summary.failedLogins24h.toLocaleString()}
-          </p>
+          {loading && total === 0 && logs.length === 0 ? (
+            <Skeleton className="mt-2.5 h-7 w-12 rounded-md bg-slate-200/80 dark:bg-zinc-800" />
+          ) : (
+            <p className="mt-2 text-2xl font-bold text-red-600 dark:text-red-400">
+              {summary.failedLogins24h.toLocaleString()}
+            </p>
+          )}
         </div>
 
         <div className="bg-white dark:bg-[#141414] border border-slate-200 dark:border-zinc-800 rounded-xl p-4">
@@ -563,9 +578,13 @@ export default function AuditLogsPage() {
             <span>DB CRUD Actions (24h)</span>
             <Activity className="w-4 h-4 text-blue-500" />
           </div>
-          <p className="mt-2 text-2xl font-bold text-blue-600 dark:text-blue-400">
-            {summary.crud24h.toLocaleString()}
-          </p>
+          {loading && total === 0 && logs.length === 0 ? (
+            <Skeleton className="mt-2.5 h-7 w-14 rounded-md bg-slate-200/80 dark:bg-zinc-800" />
+          ) : (
+            <p className="mt-2 text-2xl font-bold text-blue-600 dark:text-blue-400">
+              {summary.crud24h.toLocaleString()}
+            </p>
+          )}
         </div>
 
         <div className="bg-white dark:bg-[#141414] border border-slate-200 dark:border-zinc-800 rounded-xl p-4 col-span-2 sm:col-span-1">
@@ -573,9 +592,13 @@ export default function AuditLogsPage() {
             <span>Critical / Denied (24h)</span>
             <ShieldAlert className="w-4 h-4 text-purple-500" />
           </div>
-          <p className="mt-2 text-2xl font-bold text-purple-600 dark:text-purple-400">
-            {summary.criticalCount.toLocaleString()}
-          </p>
+          {loading && total === 0 && logs.length === 0 ? (
+            <Skeleton className="mt-2.5 h-7 w-12 rounded-md bg-slate-200/80 dark:bg-zinc-800" />
+          ) : (
+            <p className="mt-2 text-2xl font-bold text-purple-600 dark:text-purple-400">
+              {summary.criticalCount.toLocaleString()}
+            </p>
+          )}
         </div>
       </div>
 
@@ -592,44 +615,29 @@ export default function AuditLogsPage() {
             />
           </div>
 
-          <select
+          <AppSelect
             value={actionFilter}
-            onChange={(e) => setActionFilter(e.target.value)}
+            onValueChange={setActionFilter}
             aria-label="Filter by action"
-            className="h-9 rounded-md border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 text-xs sm:text-sm text-slate-800 dark:text-zinc-100"
-          >
-            {ACTION_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
+            className="w-full h-9 rounded-md border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs sm:text-sm"
+            options={ACTION_OPTIONS}
+          />
 
-          <select
+          <AppSelect
             value={moduleFilter}
-            onChange={(e) => setModuleFilter(e.target.value)}
+            onValueChange={setModuleFilter}
             aria-label="Filter by module"
-            className="h-9 rounded-md border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 text-xs sm:text-sm text-slate-800 dark:text-zinc-100"
-          >
-            {MODULE_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
+            className="w-full h-9 rounded-md border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs sm:text-sm"
+            options={MODULE_OPTIONS}
+          />
 
-          <select
+          <AppSelect
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onValueChange={setStatusFilter}
             aria-label="Filter by status"
-            className="h-9 rounded-md border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 text-xs sm:text-sm text-slate-800 dark:text-zinc-100"
-          >
-            {STATUS_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
+            className="w-full h-9 rounded-md border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs sm:text-sm"
+            options={STATUS_OPTIONS}
+          />
 
           <Button
             type="button"
@@ -706,14 +714,7 @@ export default function AuditLogsPage() {
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-zinc-800/80 text-xs">
               {loading ? (
-                <tr>
-                  <td
-                    colSpan={isSuperAdmin ? 9 : 8}
-                    className="py-12 text-center text-slate-500 dark:text-zinc-400"
-                  >
-                    Loading audit log trail...
-                  </td>
-                </tr>
+                <TableRowsSkeleton rows={8} cols={isSuperAdmin ? 9 : 8} />
               ) : logs.length === 0 ? (
                 <tr>
                   <td

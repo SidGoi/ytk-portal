@@ -8,6 +8,7 @@ import { GujaratiInput } from "@/components/ui/GujaratiInput";
 import { FileUploader } from "@/components/ui/FileUploader";
 import { PhoneInput, COUNTRY_RULES } from "@/components/ui/PhoneInput";
 import { CalendarPicker } from "@/components/ui/CalendarPicker";
+import { AppSelect } from "@/components/ui/AppSelect";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -379,7 +380,7 @@ export function SevakWizardForm({ initialData }: { initialData?: any }) {
   };
 
   const selectClass =
-    "w-full h-9 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-800 shadow-2xs focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20";
+    "w-full h-9 rounded-md px-3 text-sm shadow-2xs";
 
   return (
     <div className="space-y-6">
@@ -544,32 +545,34 @@ export function SevakWizardForm({ initialData }: { initialData?: any }) {
                 />
                 <div className="space-y-1.5">
                   <Label className="text-xs font-medium text-slate-700">Gender</Label>
-                  <select
+                  <AppSelect
                     value={form.personal.gender}
-                    onChange={(e) =>
-                      setForm({ ...form, personal: { ...form.personal, gender: e.target.value } })
+                    onValueChange={(v) =>
+                      setForm({ ...form, personal: { ...form.personal, gender: v } })
                     }
                     className={selectClass}
-                  >
-                    <option value="Male">Male</option>
-                    <option value="Female">Female</option>
-                  </select>
+                    options={[
+                      { value: "Male", label: "Male" },
+                      { value: "Female", label: "Female" },
+                    ]}
+                  />
                 </div>
                 <div className="space-y-1.5">
                   <Label className="text-xs font-medium text-slate-700">Marital Status</Label>
-                  <select
+                  <AppSelect
                     value={form.personal.maritalStatus}
-                    onChange={(e) =>
+                    onValueChange={(v) =>
                       setForm({
                         ...form,
-                        personal: { ...form.personal, maritalStatus: e.target.value },
+                        personal: { ...form.personal, maritalStatus: v },
                       })
                     }
                     className={selectClass}
-                  >
-                    <option value="SINGLE">SINGLE</option>
-                    <option value="MARRIED">MARRIED</option>
-                  </select>
+                    options={[
+                      { value: "SINGLE", label: "SINGLE" },
+                      { value: "MARRIED", label: "MARRIED" },
+                    ]}
+                  />
                 </div>
                 <div className="space-y-1.5">
                   <Label className="text-xs font-medium text-slate-700">Height (ft, e.g., 5.8)</Label>
@@ -893,22 +896,23 @@ export function SevakWizardForm({ initialData }: { initialData?: any }) {
                     <div className="flex flex-wrap items-end gap-3">
                       <div className="space-y-1">
                         <Label className="text-[11px] font-medium text-slate-600">Search By</Label>
-                        <select
+                        <AppSelect
                           value={form.inspiredBy.ytkSevak.lookupMode}
-                          onChange={(e) =>
+                          onValueChange={(v) =>
                             setForm({
                               ...form,
                               inspiredBy: {
                                 ...form.inspiredBy,
-                                ytkSevak: { ...form.inspiredBy.ytkSevak, lookupMode: e.target.value },
+                                ytkSevak: { ...form.inspiredBy.ytkSevak, lookupMode: v },
                               },
                             })
                           }
                           className={selectClass}
-                        >
-                          <option value="YTK ID">YTK ID</option>
-                          <option value="Mobile Number">Mobile Number</option>
-                        </select>
+                          options={[
+                            { value: "YTK ID", label: "YTK ID" },
+                            { value: "Mobile Number", label: "Mobile Number" },
+                          ]}
+                        />
                       </div>
                       <div className="flex-1 min-w-[200px] space-y-1">
                         <Label className="text-[11px] font-medium text-slate-600">
@@ -1327,18 +1331,19 @@ export function SevakWizardForm({ initialData }: { initialData?: any }) {
               >
                 <div className="space-y-1.5">
                   <Label className="text-xs font-medium text-slate-700">Satsangi / Gunbhavi</Label>
-                  <select
+                  <AppSelect
                     value={fam.satsangStatus}
-                    onChange={(e) => {
+                    onValueChange={(v) => {
                       const next = [...form.familyMembers];
-                      next[idx].satsangStatus = e.target.value;
+                      next[idx].satsangStatus = v;
                       setForm({ ...form, familyMembers: next });
                     }}
                     className={selectClass}
-                  >
-                    <option value="Satsangi">Satsangi</option>
-                    <option value="Gunbhavi">Gunbhavi</option>
-                  </select>
+                    options={[
+                      { value: "Satsangi", label: "Satsangi" },
+                      { value: "Gunbhavi", label: "Gunbhavi" },
+                    ]}
+                  />
                 </div>
                 <SmartDropdown
                   label="Relationship"
@@ -1403,20 +1408,21 @@ export function SevakWizardForm({ initialData }: { initialData?: any }) {
                 />
                 <div className="space-y-1.5">
                   <Label className="text-xs font-medium text-slate-700">Occupation</Label>
-                  <select
+                  <AppSelect
                     value={fam.occupation}
-                    onChange={(e) => {
+                    onValueChange={(v) => {
                       const next = [...form.familyMembers];
-                      next[idx].occupation = e.target.value;
+                      next[idx].occupation = v;
                       setForm({ ...form, familyMembers: next });
                     }}
                     className={selectClass}
-                  >
-                    <option value="Retired">Retired</option>
-                    <option value="Job">Job</option>
-                    <option value="Business / Farming">Business / Farming</option>
-                    <option value="Other">Other</option>
-                  </select>
+                    options={[
+                      { value: "Retired", label: "Retired" },
+                      { value: "Job", label: "Job" },
+                      { value: "Business / Farming", label: "Business / Farming" },
+                      { value: "Other", label: "Other" },
+                    ]}
+                  />
                 </div>
                 {fam.occupation === "Job" && (
                   <>

@@ -13,6 +13,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   fetchFreshUploadSignature,
   safeReadJson,
@@ -122,6 +123,7 @@ export function BulkPhotoUploadDialog({
     () => new Map()
   );
   const [uploadConfigError, setUploadConfigError] = useState<string | null>(null);
+  const [uploadConfigNotice, setUploadConfigNotice] = useState<string | null>(null);
   const [targetField, setTargetField] = useState<
     "both" | "latestPhotoUrl" | "sevakPhotoUrl"
   >("both");
@@ -137,6 +139,7 @@ export function BulkPhotoUploadDialog({
     setLoadingIndex(true);
     setIndexError(null);
     setUploadConfigError(null);
+    setUploadConfigNotice(null);
     try {
       const qs = batch ? `?batch=${encodeURIComponent(batch)}` : "";
       const res = await fetch(`/api/sevaks/bulk-photos${qs}`, {
@@ -145,6 +148,8 @@ export function BulkPhotoUploadDialog({
       const { data, rawText } = await safeReadJson<{
         sevaks?: LookupSevakItem[];
         uploadAuth?: UploadAuthPayload | null;
+        cloudinaryConfigured?: boolean;
+        uploadConfigNotice?: string | null;
         uploadConfigError?: string | null;
         error?: string;
       }>(res);
@@ -162,6 +167,7 @@ export function BulkPhotoUploadDialog({
       }
       setSevaksMap(map);
       setUploadConfigError(data?.uploadConfigError || null);
+      setUploadConfigNotice(data?.uploadConfigNotice || null);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Network error";
       setIndexError(msg);
@@ -333,10 +339,29 @@ export function BulkPhotoUploadDialog({
         )
       );
 
-      // Save in chunks of 50 so huge batches never timeout or exceed request limits
+      // Save in byte-bounded chunks (<= 2 MB and <= 50 items) so embedded images never exceed Vercel 4.5 MB limit
       if (uploadedItems.length > 0) {
-        for (let i = 0; i < uploadedItems.length; i += 50) {
-          const chunk = uploadedItems.slice(i, i + 50);
+        const MAX_CHUNK_BYTES = 2 * 1024 * 1024;
+        const chunks: Array<typeof uploadedItems> = [];
+        let currentChunk: typeof uploadedItems = [];
+        let currentBytes = 0;
+
+        for (const item of uploadedItems) {
+          const itemBytes = item.url.length + 128;
+          if (
+            currentChunk.length >= 50 ||
+            (currentChunk.length > 0 && currentBytes + itemBytes > MAX_CHUNK_BYTES)
+          ) {
+            chunks.push(currentChunk);
+            currentChunk = [];
+            currentBytes = 0;
+          }
+          currentChunk.push(item);
+          currentBytes += itemBytes;
+        }
+        if (currentChunk.length > 0) chunks.push(currentChunk);
+
+        for (const chunk of chunks) {
           const saveRes = await fetch("/api/sevaks/bulk-photos", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -427,6 +452,25 @@ export function BulkPhotoUploadDialog({
           />
 
           <div className="space-y-4">
+            {uploadConfigNotice && !uploadConfigError && (
+              <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/90 dark:bg-amber-950/30 p-3 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2.5">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                <div className="space-y-1 flex-1">
+                  <p className="font-semibold">Direct Portal Photo Storage Active</p>
+                  <p className="text-[11px] leading-relaxed">
+                    Cloudinary CDN is not configured yet (using compressed portal storage instead — you can upload photos right now).{" "}
+                  </p>
+                  <Link
+                    href="/settings#cloud-storage"
+                    onClick={() => setOpen(false)}
+                    className="inline-block text-[11px] font-semibold text-amber-800 dark:text-amber-300 underline hover:opacity-80"
+                  >
+                    Optional: Configure Cloudinary CDN in Settings →
+                  </Link>
+                </div>
+              </div>
+            )}
+
             {uploadConfigError && (
               <div className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/90 dark:bg-rose-950/30 p-3 text-xs text-rose-800 dark:text-rose-200 flex items-start gap-2.5">
                 <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
@@ -452,11 +496,13 @@ export function BulkPhotoUploadDialog({
                 </span>
                 <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-zinc-400">
                   <span>
-                    {loadingIndex
-                      ? "Loading Sevak IDs..."
-                      : indexError
-                      ? "Index failed to load"
-                      : `${sevaksMap.size} Sevaks indexed ${batch ? `(Batch ${batch})` : "(All Batches)"}`}
+                    {loadingIndex ? (
+                      <Skeleton className="inline-block h-3.5 w-28 rounded bg-slate-200 dark:bg-zinc-800 align-middle" />
+                    ) : indexError ? (
+                      "Index failed to load"
+                    ) : (
+                      `${sevaksMap.size} Sevaks indexed ${batch ? `(Batch ${batch})` : "(All Batches)"}`
+                    )}
                   </span>
                   {indexError && !loadingIndex && (
                     <button

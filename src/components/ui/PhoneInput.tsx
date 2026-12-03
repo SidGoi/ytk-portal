@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, Search } from "lucide-react";
+import { FloatingMenuPortal } from "@/components/ui/FloatingMenuPortal";
 
 export interface CountryPhoneRule {
   iso: string;
@@ -328,7 +329,7 @@ export function PhoneInput({
 }: PhoneInputProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const containerRef = useRef<HTMLDivElement>(null);
+  const triggerBtnRef = useRef<HTMLButtonElement>(null);
   const listboxId = useId();
 
   const rule = getCountryPhoneRule(countryCode || "+91");
@@ -346,35 +347,19 @@ export function PhoneInput({
     );
   }, [query]);
 
-  useEffect(() => {
-    if (!open) return;
-    const handleOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpen(false);
-        setQuery("");
-      }
-    };
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setOpen(false);
-        setQuery("");
-      }
-    };
-    document.addEventListener("mousedown", handleOutside);
-    document.addEventListener("keydown", handleKey);
-    return () => {
-      document.removeEventListener("mousedown", handleOutside);
-      document.removeEventListener("keydown", handleKey);
-    };
-  }, [open]);
+  const closeDropdown = () => {
+    setOpen(false);
+    setQuery("");
+  };
 
   return (
-    <div ref={containerRef} data-field={dataField} className="space-y-1.5 min-w-0 relative">
-      <label className="block text-xs font-medium text-slate-700">
+    <div data-field={dataField} className="space-y-1.5 min-w-0 relative">
+      <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300">
         {label} {required && <span className="text-rose-500">*</span>}
       </label>
       <div className="flex gap-2 min-w-0">
         <button
+          ref={triggerBtnRef}
           type="button"
           role="combobox"
           aria-expanded={open}
@@ -383,13 +368,13 @@ export function PhoneInput({
             setOpen((prev) => !prev);
             setQuery("");
           }}
-          className="w-24 sm:w-28 shrink-0 h-10 rounded-lg border border-slate-300 bg-white px-2 text-xs font-medium text-slate-800 focus:border-blue-600 focus:outline-none cursor-pointer flex items-center justify-between gap-1"
+          className="w-24 sm:w-28 shrink-0 h-10 rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#111] px-2 text-xs font-medium text-slate-800 dark:text-zinc-100 focus:border-blue-600 focus:outline-none cursor-pointer flex items-center justify-between gap-1"
           title={`${rule.name} (${rule.code})`}
         >
           <span className="truncate">
             {rule.code} ({rule.iso})
           </span>
-          <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+          <ChevronDown className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 shrink-0" />
         </button>
 
         <input
@@ -414,26 +399,30 @@ export function PhoneInput({
         />
       </div>
 
-      {open && (
-        <div
-          id={listboxId}
-          role="listbox"
-          className="absolute z-50 left-0 mt-1 w-64 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200 bg-white shadow-xl p-2 space-y-1.5"
-        >
+      <FloatingMenuPortal
+        open={open}
+        anchorRef={triggerBtnRef}
+        onClose={closeDropdown}
+        matchAnchorWidth={false}
+        minWidth={256}
+        maxWidth={300}
+        className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#141414] shadow-xl p-2 space-y-1.5"
+      >
+        <div id={listboxId} role="listbox" className="space-y-1.5">
           <div className="relative">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+            <Search className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 absolute left-2.5 top-2.5" />
             <input
               type="text"
               autoFocus
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search country or +code..."
-              className="w-full rounded-lg border border-slate-200 bg-slate-50 pl-8 pr-2.5 py-1.5 text-xs focus:bg-white focus:border-blue-500 outline-none"
+              className="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#1a1a1a] pl-8 pr-2.5 py-1.5 text-xs text-slate-900 dark:text-zinc-100 focus:bg-white dark:focus:bg-[#111] focus:border-blue-500 outline-none"
             />
           </div>
-          <div className="max-h-52 overflow-y-auto divide-y divide-slate-50">
+          <div className="max-h-52 overflow-y-auto divide-y divide-slate-50 dark:divide-zinc-800/70">
             {filteredCountries.length === 0 ? (
-              <p className="px-2 py-2 text-xs text-slate-400">No country found</p>
+              <p className="px-2 py-2 text-xs text-slate-400 dark:text-zinc-500">No country found</p>
             ) : (
               filteredCountries.map((c) => {
                 const isSelected = rule.code === c.code && rule.iso === c.iso;
@@ -449,23 +438,23 @@ export function PhoneInput({
                       setOpen(false);
                       setQuery("");
                     }}
-                    className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs cursor-pointer flex items-center justify-between gap-2 ${
+                    className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs cursor-pointer flex items-center justify-between gap-2 transition-colors ${
                       isSelected
-                        ? "bg-blue-50 font-semibold text-blue-700"
-                        : "text-slate-700 hover:bg-blue-50/60"
+                        ? "bg-blue-50 dark:bg-blue-950/60 font-semibold text-blue-700 dark:text-blue-300"
+                        : "text-slate-700 dark:text-zinc-200 hover:bg-blue-50/60 dark:hover:bg-zinc-800/70"
                     }`}
                   >
                     <span className="truncate">
-                      {c.name} <span className="text-slate-400">({c.code})</span>
+                      {c.name} <span className="text-slate-400 dark:text-zinc-500">({c.code})</span>
                     </span>
-                    {isSelected && <Check className="w-3.5 h-3.5 text-blue-600 shrink-0" />}
+                    {isSelected && <Check className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />}
                   </button>
                 );
               })
             )}
           </div>
         </div>
-      )}
+      </FloatingMenuPortal>
 
       {errorMsg && (
         <p className="text-[11px] font-medium text-rose-600">{errorMsg}</p>

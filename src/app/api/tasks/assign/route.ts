@@ -60,25 +60,47 @@ export async function GET() {
 
     const rollover = await ensureRecurringTaskRefreshIST();
 
-    const [docs, userMap, users, eventMasterDoc] = await Promise.all([
+    const [docs, userMap, users, masterDocs] = await Promise.all([
       AssignedTask.find({})
         .sort({ status: 1, createdAt: -1 })
         .lean<RawAssignedTaskDoc[]>(),
       buildUserMap(),
       listActivePortalUsers(),
-      MasterItem.findOne(categoryFilter("EVENT"))
-        .select("items")
-        .lean<{ items?: IMasterValue[] } | null>(),
+      MasterItem.find({
+        $or: [
+          { categoryKey: { $in: ["EVENT", "TASK_DESCRIPTION"] } },
+          { category: { $in: ["EVENT", "TASK_DESCRIPTION"] } },
+        ],
+      })
+        .select("categoryKey category items")
+        .lean<
+          Array<{
+            categoryKey?: string;
+            category?: string;
+            items?: IMasterValue[];
+          }>
+        >(),
     ]);
 
+    const extractMasterOptions = (catKey: string) => {
+      const doc = masterDocs.find(
+        (d) =>
+          String(d.categoryKey || d.category || "")
+            .trim()
+            .toUpperCase() === catKey
+      );
+      return (doc?.items || [])
+        .filter((it) => it.isActive !== false)
+        .map((it) => ({ _id: String(it._id), name: it.name }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+    };
+
     const tasks = await hydrateAssignedTasks(docs, userMap);
-    const events = (eventMasterDoc?.items || [])
-      .filter((it) => it.isActive !== false)
-      .map((it) => ({ _id: String(it._id), name: it.name }))
-      .sort((a, b) => a.name.localeCompare(b.name));
+    const events = extractMasterOptions("EVENT");
+    const taskDescriptions = extractMasterOptions("TASK_DESCRIPTION");
 
     return NextResponse.json(
-      { rollover, tasks, users, events },
+      { rollover, tasks, users, events, taskDescriptions },
       { headers: NO_STORE_HEADERS }
     );
   } catch (err) {
@@ -136,21 +158,49 @@ export async function POST(req: Request) {
         { status: 400 }
       );
     }
-    if (!mongoose.Types.ObjectId.isValid(assignedTo)) {
-      return NextResponse.json(
-        { error: "Please select a valid User to assign this task." },
-        { status: 400 }
-      );
-    }
+    const isAllUsers = assignedTo.toUpperCase() === "ALL";
+    let targetUsers: Array<{
+      _id: mongoose.Types.ObjectId;
+      name?: string;
+      email?: string;
+    }> = [];
 
-    const assignee = await User.findById(assignedTo)
-      .select("name email isActive")
-      .lean<{ name?: string; email?: string; isActive?: boolean } | null>();
-    if (!assignee || assignee.isActive === false) {
-      return NextResponse.json(
-        { error: "Selected user is unavailable or disabled." },
-        { status: 400 }
-      );
+    if (isAllUsers) {
+      targetUsers = await User.find({ isActive: { $ne: false } })
+        .select("_id name email")
+        .sort({ name: 1 })
+        .lean<
+          Array<{ _id: mongoose.Types.ObjectId; name?: string; email?: string }>
+        >();
+      if (targetUsers.length === 0) {
+        return NextResponse.json(
+          { error: "No active users found to assign this task." },
+          { status: 400 }
+        );
+      }
+    } else {
+      if (!mongoose.Types.ObjectId.isValid(assignedTo)) {
+        return NextResponse.json(
+          { error: "Please select a valid User to assign this task." },
+          { status: 400 }
+        );
+      }
+
+      const assignee = await User.findById(assignedTo)
+        .select("_id name email isActive")
+        .lean<{
+          _id: mongoose.Types.ObjectId;
+          name?: string;
+          email?: string;
+          isActive?: boolean;
+        } | null>();
+      if (!assignee || assignee.isActive === false) {
+        return NextResponse.json(
+          { error: "Selected user is unavailable or disabled." },
+          { status: 400 }
+        );
+      }
+      targetUsers = [assignee];
     }
 
     let eventId: string | null = null;
@@ -195,38 +245,44 @@ export async function POST(req: Request) {
     const now = new Date();
     const currentCycleKey = getCycleKeyForFrequency(frequency, now, refreshTimeIST);
 
-    const created = await AssignedTask.create({
-      taskType,
-      eventId,
-      eventName,
-      frequency,
-      refreshTimeIST,
-      description,
-      note,
-      assignedTo,
-      assignedBy: actor.id,
-      hasDeadline,
-      deadlineAt,
-      status: "PENDING",
-      currentCycleKey,
-    });
+    const createdDocs = await AssignedTask.insertMany(
+      targetUsers.map((u) => ({
+        taskType,
+        eventId,
+        eventName,
+        frequency,
+        refreshTimeIST,
+        description,
+        note,
+        assignedTo: u._id,
+        assignedBy: actor.id,
+        hasDeadline,
+        deadlineAt,
+        status: "PENDING",
+        currentCycleKey,
+      }))
+    );
 
     const actorLabel = formatTaskActorLabel(actor.name, actor.role);
     const eventPrefix =
       taskType === "EVENT_BASED" && eventName ? `[Event: ${eventName}] ` : "";
-    await createTaskNotification({
-      recipientId: assignedTo,
-      taskId: created._id,
-      type: "TASK_ASSIGNED",
-      title:
-        taskType === "EVENT_BASED"
-          ? "New Event Task Assigned"
-          : "New Task Assigned",
-      message: `${actorLabel} assigned you for '${eventPrefix}${description}'.`,
-      eventName,
-      frequency,
-      actorName: actor.name,
-    });
+    await Promise.all(
+      createdDocs.map((doc) =>
+        createTaskNotification({
+          recipientId: doc.assignedTo,
+          taskId: doc._id,
+          type: "TASK_ASSIGNED",
+          title:
+            taskType === "EVENT_BASED"
+              ? "New Event Task Assigned"
+              : "New Task Assigned",
+          message: `${actorLabel} assigned you for '${eventPrefix}${description}'.`,
+          eventName,
+          frequency,
+          actorName: actor.name,
+        })
+      )
+    );
 
     await recordAuditLog({
       req,
@@ -236,20 +292,30 @@ export async function POST(req: Request) {
       actorRole: actor.role,
       action: "CREATE",
       module: "TASKS",
-      targetId: created._id.toString(),
+      targetId: createdDocs[0]?._id?.toString() || "",
       targetLabel: description.slice(0, 60),
-      description: `Assigned ${frequency} ${taskType} task "${description}" to ${
-        assignee.name || assignee.email
-      }`,
+      description: isAllUsers
+        ? `Assigned ${frequency} ${taskType} task "${description}" to ALL active users (${createdDocs.length} users)`
+        : `Assigned ${frequency} ${taskType} task "${description}" to ${
+            targetUsers[0]?.name || targetUsers[0]?.email || "User"
+          }`,
     });
 
     const userMap = await buildUserMap();
-    const [hydrated] = await hydrateAssignedTasks(
-      [created.toObject() as unknown as RawAssignedTaskDoc],
+    const hydratedTasks = await hydrateAssignedTasks(
+      createdDocs.map((d) => d.toObject() as unknown as RawAssignedTaskDoc),
       userMap
     );
 
-    return NextResponse.json({ task: hydrated }, { status: 201 });
+    return NextResponse.json(
+      {
+        task: hydratedTasks[0],
+        tasks: hydratedTasks,
+        assignedCount: hydratedTasks.length,
+        allUsers: isAllUsers,
+      },
+      { status: 201 }
+    );
   } catch (err) {
     console.error("POST /api/tasks/assign failed:", err);
     return NextResponse.json(

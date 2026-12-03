@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
   Bell,
+  BellOff,
   BellRing,
   CheckCheck,
   Clock,
@@ -14,7 +15,8 @@ import {
   Pencil,
   Smartphone,
   Share,
-  X,
+  AlertTriangle,
+  RefreshCw,
 } from "lucide-react";
 import {
   Dialog,
@@ -75,8 +77,9 @@ export function TaskNotificationCenter() {
   const [pushSubscribed, setPushSubscribed] = useState(false);
   const [subscribingPush, setSubscribingPush] = useState(false);
   const [testingPush, setTestingPush] = useState(false);
-  const [showPermissionPrompt, setShowPermissionPrompt] = useState(false);
+  const [showTurnOnPopup, setShowTurnOnPopup] = useState(false);
   const [iosNeedsInstall, setIosNeedsInstall] = useState(false);
+  const [isIosDevice, setIsIosDevice] = useState(false);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const seenPopupIdsRef = useRef<Set<string>>(new Set());
@@ -185,11 +188,14 @@ export function TaskNotificationCenter() {
 
   useEffect(() => {
     let active = true;
-    const init = async () => {
+    let permStatusObj: PermissionStatus | null = null;
+
+    const refreshPermissionAndPush = async (openPopupWhenOff = false) => {
       if (!active || typeof window === "undefined") return;
 
       const ua = navigator.userAgent || "";
       const isIos = /iphone|ipad|ipod/i.test(ua);
+      setIsIosDevice(isIos);
       const isStandalone =
         window.matchMedia("(display-mode: standalone)").matches ||
         Boolean((navigator as { standalone?: boolean }).standalone);
@@ -198,19 +204,68 @@ export function TaskNotificationCenter() {
 
       if (isIos && !isStandalone) {
         setIosNeedsInstall(true);
-        if (!dismissedPrompt) setShowPermissionPrompt(true);
-      } else if ("Notification" in window) {
-        setBrowserPerm(Notification.permission);
-        if (Notification.permission === "granted") {
-          await syncServiceWorkerAndPush(true);
-        } else if (Notification.permission === "default" && !dismissedPrompt) {
-          setShowPermissionPrompt(true);
+        setPushSubscribed(false);
+        if (openPopupWhenOff && !dismissedPrompt) {
+          setShowTurnOnPopup(true);
         }
-      } else {
-        setBrowserPerm("unsupported");
+        return;
       }
 
+      setIosNeedsInstall(false);
+      if (!("Notification" in window)) {
+        setBrowserPerm("unsupported");
+        setPushSubscribed(false);
+        return;
+      }
+
+      const currentPerm = Notification.permission;
+      setBrowserPerm(currentPerm);
+
+      if (currentPerm === "granted") {
+        const synced = await syncServiceWorkerAndPush(true);
+        if (!synced) {
+          setPushSubscribed(false);
+          if (openPopupWhenOff && !dismissedPrompt) {
+            setShowTurnOnPopup(true);
+          }
+        } else {
+          setShowTurnOnPopup(false);
+        }
+      } else {
+        setPushSubscribed(false);
+        // Always notify via popup when user turned off notifications (denied) or hasn't enabled yet
+        if (currentPerm === "denied" && !dismissedPrompt) {
+          setShowTurnOnPopup(true);
+        } else if (openPopupWhenOff && !dismissedPrompt) {
+          setShowTurnOnPopup(true);
+        }
+      }
+    };
+
+    const init = async () => {
+      await refreshPermissionAndPush(true);
       await fetchNotifications();
+
+      if (typeof navigator !== "undefined" && navigator.permissions?.query) {
+        try {
+          permStatusObj = await navigator.permissions.query({
+            name: "notifications" as PermissionName,
+          });
+          permStatusObj.onchange = () => {
+            if (!active) return;
+            try {
+              if (permStatusObj?.state === "denied") {
+                window.sessionStorage.removeItem("ytk_push_prompt_dismissed");
+              }
+            } catch {
+              // Ignore storage error
+            }
+            void refreshPermissionAndPush(true);
+          };
+        } catch {
+          // Safari/iOS may not support navigator.permissions for notifications
+        }
+      }
     };
     void Promise.resolve().then(init);
 
@@ -223,6 +278,7 @@ export function TaskNotificationCenter() {
 
     const onVisibleOrFocus = () => {
       if (document.visibilityState === "visible") {
+        void refreshPermissionAndPush(true);
         void fetchNotifications();
       }
     };
@@ -231,6 +287,7 @@ export function TaskNotificationCenter() {
 
     return () => {
       active = false;
+      if (permStatusObj) permStatusObj.onchange = null;
       window.clearInterval(timer);
       window.removeEventListener("focus", onVisibleOrFocus);
       document.removeEventListener("visibilitychange", onVisibleOrFocus);
@@ -254,26 +311,67 @@ export function TaskNotificationCenter() {
     }
     setSubscribingPush(true);
     try {
-      const perm = await Notification.requestPermission();
+      const perm =
+        Notification.permission === "granted"
+          ? "granted"
+          : await Notification.requestPermission();
       setBrowserPerm(perm);
       if (perm !== "granted") {
-        toast.error(
+        setPushSubscribed(false);
+        setOpenMenu(false);
+        setShowTurnOnPopup(true);
+        toast.warning(
           perm === "denied"
-            ? "Notifications were blocked. Enable notifications in browser/site settings."
-            : "Notification permission was not granted."
+            ? "Notifications are turned off in your browser/device settings. Follow the steps in the popup to turn them on."
+            : "Notification permission was not granted yet."
         );
         return;
       }
 
       const ok = await syncServiceWorkerAndPush(false);
       if (ok) {
-        setShowPermissionPrompt(false);
-        toast.success("Device push notifications enabled! Alerts will arrive even when the app is closed.");
+        setShowTurnOnPopup(false);
+        try {
+          window.sessionStorage.removeItem("ytk_push_prompt_dismissed");
+        } catch {
+          // Ignore storage error
+        }
+        toast.success(
+          "Device notifications turned ON! Task alerts will arrive even when the app is closed."
+        );
       } else {
-        toast.error("Permission granted, but background push setup needs HTTPS or Service Worker support.");
+        toast.error(
+          "Permission granted, but background push setup needs HTTPS or Service Worker support."
+        );
       }
     } catch {
       toast.error("Unable to enable device notifications.");
+    } finally {
+      setSubscribingPush(false);
+    }
+  };
+
+  const handleDisableDevicePush = async () => {
+    setSubscribingPush(true);
+    try {
+      if (typeof window !== "undefined" && "serviceWorker" in navigator) {
+        const reg = await navigator.serviceWorker.getRegistration();
+        const sub = await reg?.pushManager?.getSubscription();
+        if (sub) {
+          await fetch("/api/push/subscribe", {
+            method: "DELETE",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ endpoint: sub.endpoint }),
+          }).catch(() => {});
+          await sub.unsubscribe().catch(() => {});
+        }
+      }
+      setPushSubscribed(false);
+      setOpenMenu(false);
+      setShowTurnOnPopup(true);
+      toast.info("Device notifications turned off for this browser.");
+    } catch {
+      toast.error("Could not turn off device notifications.");
     } finally {
       setSubscribingPush(false);
     }
@@ -297,7 +395,7 @@ export function TaskNotificationCenter() {
   };
 
   const dismissPrompt = () => {
-    setShowPermissionPrompt(false);
+    setShowTurnOnPopup(false);
     try {
       window.sessionStorage.setItem("ytk_push_prompt_dismissed", "1");
     } catch {
@@ -361,15 +459,32 @@ export function TaskNotificationCenter() {
             if (!openMenu) void fetchNotifications();
           }}
           aria-label="Task Notifications"
-          title="Task & Device Notifications"
-          className="relative flex items-center justify-center w-9 h-9 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#161616] text-slate-600 dark:text-zinc-300 hover:text-slate-900 hover:bg-slate-50 transition-colors cursor-pointer"
+          title={
+            !pushSubscribed && browserPerm !== "unsupported"
+              ? "Notifications are turned off — click to turn on"
+              : "Task & Device Notifications"
+          }
+          className={`relative flex items-center justify-center w-9 h-9 rounded-xl border transition-colors cursor-pointer ${
+            !pushSubscribed && browserPerm === "denied"
+              ? "border-amber-300 bg-amber-50 text-amber-700 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
+              : "border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#161616] text-slate-600 dark:text-zinc-300 hover:text-slate-900 hover:bg-slate-50"
+          }`}
         >
-          <Bell className="w-4 h-4" />
-          {unreadCount > 0 && (
+          {!pushSubscribed && browserPerm === "denied" ? (
+            <BellOff className="w-4 h-4" />
+          ) : (
+            <Bell className="w-4 h-4" />
+          )}
+          {unreadCount > 0 ? (
             <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center shadow-xs">
               {unreadCount > 99 ? "99+" : unreadCount}
             </span>
-          )}
+          ) : !pushSubscribed && browserPerm !== "unsupported" ? (
+            <span
+              title="Device notifications off"
+              className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-amber-500 ring-2 ring-white dark:ring-[#111]"
+            />
+          ) : null}
         </button>
 
         {openMenu && (
@@ -401,13 +516,23 @@ export function TaskNotificationCenter() {
             </div>
 
             {/* Device Push Status Strip */}
-            <div className="px-4 py-2.5 bg-slate-50/80 dark:bg-zinc-900/60 border-b border-slate-100 dark:border-zinc-800 flex items-center justify-between gap-2 text-[11px]">
+            <div className="px-4 py-2.5 bg-slate-50/80 dark:bg-zinc-900/60 border-b border-slate-100 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2 text-[11px]">
               {iosNeedsInstall ? (
-                <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300">
-                  <Share className="w-3.5 h-3.5 shrink-0" />
-                  <span>
-                    iOS Push: Tap <strong>Share → Add to Home Screen</strong>, then reopen app.
+                <div className="flex items-center justify-between gap-2 w-full text-amber-800 dark:text-amber-300">
+                  <span className="flex items-center gap-1.5">
+                    <Share className="w-3.5 h-3.5 shrink-0" />
+                    <span>Notifications off (Add to Home Screen on iOS)</span>
                   </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenu(false);
+                      setShowTurnOnPopup(true);
+                    }}
+                    className="font-semibold text-blue-600 hover:underline cursor-pointer shrink-0"
+                  >
+                    Turn On
+                  </button>
                 </div>
               ) : pushSubscribed ? (
                 <>
@@ -415,31 +540,55 @@ export function TaskNotificationCenter() {
                     <Smartphone className="w-3.5 h-3.5" />
                     Device Push Active
                   </span>
-                  <button
-                    type="button"
-                    disabled={testingPush}
-                    onClick={() => void handleTestPush()}
-                    className="font-semibold text-blue-600 hover:underline cursor-pointer disabled:opacity-50"
-                  >
-                    {testingPush ? "Sending..." : "Test Push"}
-                  </button>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      disabled={testingPush}
+                      onClick={() => void handleTestPush()}
+                      className="font-semibold text-blue-600 hover:underline cursor-pointer disabled:opacity-50"
+                    >
+                      {testingPush ? "Sending..." : "Test Push"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={subscribingPush}
+                      onClick={() => void handleDisableDevicePush()}
+                      className="font-medium text-slate-500 hover:text-rose-600 cursor-pointer disabled:opacity-50"
+                    >
+                      Turn Off
+                    </button>
+                  </div>
                 </>
               ) : browserPerm === "denied" ? (
-                <span className="text-rose-600 font-medium">
-                  Blocked in device browser settings
-                </span>
+                <>
+                  <span className="inline-flex items-center gap-1.5 text-rose-600 font-semibold">
+                    <BellOff className="w-3.5 h-3.5 shrink-0" />
+                    Notifications are Turned Off
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenu(false);
+                      setShowTurnOnPopup(true);
+                    }}
+                    className="rounded-lg bg-blue-600 hover:bg-blue-700 text-white px-2.5 py-1 text-[10px] font-semibold cursor-pointer shrink-0"
+                  >
+                    Turn On Notifications
+                  </button>
+                </>
               ) : browserPerm !== "unsupported" ? (
                 <>
-                  <span className="text-slate-600 dark:text-zinc-300">
-                    Get alerts even when app is closed
+                  <span className="text-amber-700 dark:text-amber-300 font-medium inline-flex items-center gap-1.5">
+                    <BellOff className="w-3.5 h-3.5 shrink-0" />
+                    Notifications are Off
                   </span>
                   <button
                     type="button"
                     disabled={subscribingPush}
                     onClick={() => void handleEnableDevicePush()}
-                    className="font-semibold text-blue-600 hover:underline cursor-pointer shrink-0 disabled:opacity-50"
+                    className="rounded-lg bg-blue-600 hover:bg-blue-700 text-white px-2.5 py-1 text-[10px] font-semibold cursor-pointer shrink-0 disabled:opacity-50"
                   >
-                    {subscribingPush ? "Enabling..." : "Enable Push"}
+                    {subscribingPush ? "Turning On..." : "Turn On Notifications"}
                   </button>
                 </>
               ) : (
@@ -499,60 +648,102 @@ export function TaskNotificationCenter() {
         )}
       </div>
 
-      {/* Floating Mobile/Desktop Device Notification Permission Prompt */}
-      {showPermissionPrompt && !pushSubscribed && (
-        <div className="fixed bottom-4 inset-x-3 sm:inset-x-auto sm:right-5 sm:max-w-sm z-40 rounded-2xl bg-white dark:bg-[#161616] border border-blue-200 dark:border-zinc-700 shadow-2xl p-4 space-y-2.5 print:hidden">
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex items-start gap-2.5">
-              <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
-                <Smartphone className="w-4 h-4" />
+      {/* Popup Notifying User When Device Notifications Are Turned Off */}
+      <Dialog
+        open={!activePopup && showTurnOnPopup && !pushSubscribed}
+        onOpenChange={(open) => {
+          if (!open) dismissPrompt();
+        }}
+      >
+        <DialogContent className="sm:max-w-md rounded-2xl p-5 sm:p-6">
+          <DialogHeader>
+            <div className="flex items-start gap-3">
+              <div
+                className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border ${
+                  browserPerm === "denied"
+                    ? "bg-rose-50 border-rose-200 text-rose-600"
+                    : "bg-amber-50 border-amber-200 text-amber-600"
+                }`}
+              >
+                <BellOff className="w-5 h-5" />
               </div>
-              <div className="space-y-0.5">
-                <p className="text-xs font-semibold text-slate-900 dark:text-zinc-100">
+              <div className="space-y-1 text-left">
+                <DialogTitle className="text-base font-semibold text-slate-900 dark:text-zinc-100">
                   {iosNeedsInstall
-                    ? "Enable iPhone / iPad Push Alerts"
+                    ? "Turn On iPhone / iPad Notifications"
+                    : browserPerm === "denied"
+                    ? "Notifications Are Turned Off"
                     : "Turn On Device Task Notifications"}
-                </p>
-                <p className="text-[11px] text-slate-600 dark:text-zinc-400 leading-snug">
+                </DialogTitle>
+                <DialogDescription className="text-xs text-slate-600 dark:text-zinc-400 leading-relaxed">
                   {iosNeedsInstall
-                    ? "Tap Share → Add to Home Screen in Safari, then open YTK Portal from your Home Screen to get notifications even when closed."
-                    : "Receive assigned tasks and reminders right in your Android, iOS, or Desktop notification panel even when the web app is closed."}
-                </p>
+                    ? "You won't receive background task alerts in Safari until YTK Portal is added to your Home Screen."
+                    : browserPerm === "denied"
+                    ? "You turned off or blocked notifications on this device. Turn them back on to receive assigned tasks and Admin reminders even when the app is closed."
+                    : "Device notifications are currently turned off. Turn them on to receive instant task and reminder alerts right in your phone notification panel."}
+                </DialogDescription>
               </div>
             </div>
-            <button
+          </DialogHeader>
+
+          {iosNeedsInstall ? (
+            <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-900 space-y-1">
+              <p className="font-semibold flex items-center gap-1.5">
+                <Share className="w-3.5 h-3.5" /> How to Turn On iOS Notifications:
+              </p>
+              <p className="text-[11px] leading-relaxed">
+                1. Tap the <strong>Share</strong> button in Safari.<br />
+                2. Select <strong>Add to Home Screen</strong>.<br />
+                3. Open YTK Portal from your Home Screen and tap <strong>Turn On Notifications</strong>.
+              </p>
+            </div>
+          ) : browserPerm === "denied" ? (
+            <div className="rounded-xl border border-rose-200 bg-rose-50/70 dark:border-rose-900/50 dark:bg-rose-950/30 p-3 text-xs text-rose-900 dark:text-rose-200 space-y-1">
+              <p className="font-semibold flex items-center gap-1.5">
+                <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                How to Turn Notifications Back On:
+              </p>
+              <p className="text-[11px] leading-relaxed">
+                {isIosDevice
+                  ? "Open Phone Settings → Notifications → YTK Portal → turn ON Allow Notifications, then tap Check & Turn On below."
+                  : "Tap the Tune / Lock icon next to the website URL → Permissions → Notifications → set to Allow, then click Check & Turn On below."}
+              </p>
+            </div>
+          ) : null}
+
+          <DialogFooter className="gap-2 sm:justify-end">
+            <Button
               type="button"
+              variant="outline"
               onClick={dismissPrompt}
-              aria-label="Dismiss notification prompt"
-              className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer shrink-0"
+              className="rounded-xl text-xs cursor-pointer"
             >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-          {!iosNeedsInstall && (
-            <div className="flex items-center justify-end gap-2">
+              Later
+            </Button>
+            {!iosNeedsInstall && (
               <Button
                 type="button"
-                variant="outline"
-                size="sm"
-                onClick={dismissPrompt}
-                className="h-8 rounded-xl text-[11px] cursor-pointer"
-              >
-                Later
-              </Button>
-              <Button
-                type="button"
-                size="sm"
                 disabled={subscribingPush}
                 onClick={() => void handleEnableDevicePush()}
-                className="h-8 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[11px] cursor-pointer"
+                className="rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs cursor-pointer inline-flex items-center gap-1.5"
               >
-                {subscribingPush ? "Allowing..." : "Allow Notifications"}
+                {subscribingPush ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <BellRing className="w-3.5 h-3.5" />
+                )}
+                {browserPerm === "denied"
+                  ? subscribingPush
+                    ? "Checking..."
+                    : "Check & Turn On Notifications"
+                  : subscribingPush
+                  ? "Turning On..."
+                  : "Turn On Notifications"}
               </Button>
-            </div>
-          )}
-        </div>
-      )}
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Prominent Popup Modal for Unread Task Notifications / Reminders */}
       <Dialog
@@ -599,6 +790,23 @@ export function TaskNotificationCenter() {
                   +{popupQueue.length - 1} more alert(s)
                 </span>
               )}
+            </div>
+          )}
+
+          {!pushSubscribed && browserPerm !== "unsupported" && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <span className="text-amber-900 font-medium inline-flex items-center gap-1.5">
+                <BellOff className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                Device notifications are off
+              </span>
+              <button
+                type="button"
+                disabled={subscribingPush}
+                onClick={() => void handleEnableDevicePush()}
+                className="rounded-lg bg-blue-600 hover:bg-blue-700 text-white px-2.5 py-1 text-[10px] font-semibold cursor-pointer shrink-0 disabled:opacity-50"
+              >
+                {subscribingPush ? "Turning On..." : "Turn On Notifications"}
+              </button>
             </div>
           )}
 

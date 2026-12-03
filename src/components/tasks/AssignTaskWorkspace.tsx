@@ -24,6 +24,9 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { AppSelect } from "@/components/ui/AppSelect";
+import { Skeleton } from "@/components/ui/skeleton";
+import { TaskListSkeleton } from "@/components/ui/PageSkeletons";
 import { SmartDropdown } from "@/components/ui/SmartDropdown";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
@@ -41,9 +44,110 @@ import {
   normalizeRefreshTimeIST,
 } from "@/lib/taskTime";
 
-interface EventOption {
+interface MasterOption {
   _id: string;
   name: string;
+}
+
+function TaskDescriptionField({
+  options,
+  value,
+  onChange,
+  onOptionAdded,
+  required = true,
+}: {
+  options: MasterOption[];
+  value: string;
+  onChange: (nextVal: string) => void;
+  onOptionAdded: (item: MasterOption) => void;
+  required?: boolean;
+}) {
+  const [saveTrigger, setSaveTrigger] = useState<{
+    nonce: number;
+    text: string;
+  } | null>(null);
+
+  const normalized = value.trim().toLowerCase();
+  const matchedOption = normalized
+    ? options.find((o) => o.name.trim().toLowerCase() === normalized)
+    : undefined;
+  const isTemporaryCustom = Boolean(value.trim() && !matchedOption);
+
+  return (
+    <div className="space-y-2.5 rounded-xl border border-slate-200/80 bg-slate-50/50 p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-semibold text-slate-800">
+          Task Description <span className="text-rose-500">*</span>
+        </span>
+        {matchedOption ? (
+          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-800">
+            Saved in Master Data
+          </span>
+        ) : isTemporaryCustom ? (
+          <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-semibold text-amber-800">
+            Temporary · Not Saved in Master Data
+          </span>
+        ) : (
+          <span className="text-[10px] text-slate-500">
+            Select template or type temporary task below
+          </span>
+        )}
+      </div>
+
+      <SmartDropdown
+        label="Master Data Templates (Optional)"
+        placeholderText="Search Master Data or type a temporary task..."
+        category="TASK_DESCRIPTION"
+        options={options}
+        value={matchedOption?._id || ""}
+        onChange={(id) => {
+          if (!id) {
+            if (matchedOption) onChange("");
+            return;
+          }
+          const picked = options.find((o) => o._id === id);
+          if (picked) onChange(picked.name);
+        }}
+        onUseTemporary={(rawText) => onChange(rawText)}
+        onOptionAdded={(item) => {
+          onOptionAdded(item);
+          onChange(item.name);
+        }}
+        externalAddTrigger={saveTrigger}
+      />
+
+      <div className="space-y-1">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label className="text-[11px] font-medium text-slate-600 block">
+            Task Text (Temporary or from Master Data)
+          </label>
+          {isTemporaryCustom && (
+            <button
+              type="button"
+              onClick={() =>
+                setSaveTrigger((prev) => ({
+                  nonce: (prev?.nonce || 0) + 1,
+                  text: value.trim(),
+                }))
+              }
+              className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 px-2.5 py-0.5 text-[10px] font-semibold text-blue-700 cursor-pointer transition"
+            >
+              <Plus className="w-3 h-3" />
+              Save to Master Data
+            </button>
+          )}
+        </div>
+        <textarea
+          required={required}
+          rows={2}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder="Type any task temporarily (will NOT be stored in Master Data unless you click Save to Master Data)"
+          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+        />
+      </div>
+    </div>
+  );
 }
 
 function formatIstDateTime(iso: string | null): string {
@@ -86,7 +190,8 @@ function splitIstDateAndTime(iso: string | null): { date: string; time: string }
 export function AssignTaskWorkspace() {
   const [tasks, setTasks] = useState<AssignedTaskDTO[]>([]);
   const [users, setUsers] = useState<PortalUserOption[]>([]);
-  const [events, setEvents] = useState<EventOption[]>([]);
+  const [events, setEvents] = useState<MasterOption[]>([]);
+  const [taskDescriptions, setTaskDescriptions] = useState<MasterOption[]>([]);
   const [dailyKey, setDailyKey] = useState("");
   const [loading, setLoading] = useState(true);
   const [nowTs, setNowTs] = useState<number>(() => Date.now());
@@ -150,11 +255,13 @@ export function AssignTaskWorkspace() {
         rollover?: { dailyKey?: string };
         tasks?: AssignedTaskDTO[];
         users?: PortalUserOption[];
-        events?: EventOption[];
+        events?: MasterOption[];
+        taskDescriptions?: MasterOption[];
       };
       setTasks(data.tasks || []);
       setUsers(data.users || []);
       setEvents(data.events || []);
+      setTaskDescriptions(data.taskDescriptions || []);
       setDailyKey(data.rollover?.dailyKey || "");
       setNowTs(Date.now());
     } catch {
@@ -213,12 +320,21 @@ export function AssignTaskWorkspace() {
           note: note.trim(),
         }),
       });
-      const data = (await res.json()) as { task?: AssignedTaskDTO; error?: string };
+      const data = (await res.json()) as {
+        task?: AssignedTaskDTO;
+        assignedCount?: number;
+        allUsers?: boolean;
+        error?: string;
+      };
       if (!res.ok || !data.task) {
         toast.error(data.error || "Failed to assign task.");
         return;
       }
-      toast.success("Task assigned and popup notification sent!");
+      toast.success(
+        data.allUsers
+          ? `Task assigned to all ${data.assignedCount || users.length} active users!`
+          : "Task assigned and popup notification sent!"
+      );
       setDescription("");
       setNote("");
       setHasDeadline(false);
@@ -384,9 +500,16 @@ export function AssignTaskWorkspace() {
     }
   };
 
-  const handleEventAdded = (item: { _id: string; name: string }) => {
+  const handleEventAdded = (item: MasterOption) => {
     setEvents((prev) => {
       if (prev.some((e) => e._id === item._id)) return prev;
+      return [...prev, item].sort((a, b) => a.name.localeCompare(b.name));
+    });
+  };
+
+  const handleTaskDescriptionAdded = (item: MasterOption) => {
+    setTaskDescriptions((prev) => {
+      if (prev.some((d) => d._id === item._id)) return prev;
       return [...prev, item].sort((a, b) => a.name.localeCompare(b.name));
     });
   };
@@ -625,39 +748,47 @@ export function AssignTaskWorkspace() {
             )}
           </div>
 
-          {/* 3. Task Description */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-slate-700 block">
-              Task Description <span className="text-rose-500">*</span>
-            </label>
-            <textarea
-              required
-              rows={2}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="e.g. Mark morning attendance register for Batch 2026"
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-            />
-          </div>
+          {/* 3. Task Description (Master Data or Manual + Save Popup) */}
+          <TaskDescriptionField
+            options={taskDescriptions}
+            value={description}
+            onChange={setDescription}
+            onOptionAdded={handleTaskDescriptionAdded}
+          />
 
           {/* 4. Select User */}
           <div className="space-y-1.5">
             <label className="text-xs font-semibold text-slate-700 block">
               Assign to User <span className="text-rose-500">*</span>
             </label>
-            <select
+            <AppSelect
               required
               value={assignedTo}
-              onChange={(e) => setAssignedTo(e.target.value)}
-              className="w-full h-10 rounded-xl border border-slate-300 bg-white px-3 text-xs text-slate-800 focus:border-blue-600 focus:outline-none"
-            >
-              <option value="">Select user to assign...</option>
-              {users.map((u) => (
-                <option key={u._id} value={u._id}>
-                  {u.name} ({u.role}) · {u.email}
-                </option>
-              ))}
-            </select>
+              onValueChange={setAssignedTo}
+              placeholder="Select user to assign..."
+              className="w-full h-10 rounded-xl text-xs"
+              options={[
+                { value: "", label: "Select user to assign..." },
+                ...(users.length > 0
+                  ? [
+                      {
+                        value: "ALL",
+                        label: `All Users — Assign to Every Active User (${users.length} users)`,
+                      },
+                    ]
+                  : []),
+                ...users.map((u) => ({
+                  value: u._id,
+                  label: `${u.name} (${u.role}) · ${u.email}`,
+                })),
+              ]}
+            />
+            {assignedTo === "ALL" && (
+              <p className="text-[11px] font-medium text-blue-700 bg-blue-50/70 border border-blue-200 rounded-lg px-2.5 py-1.5">
+                Assigns an individual task card and sends instant push + popup alerts to all{" "}
+                {users.length} active portal users.
+              </p>
+            )}
           </div>
 
           {/* 5. Add Deadline Checkbox -> Date & Time */}
@@ -742,15 +873,27 @@ export function AssignTaskWorkspace() {
           <div className="grid grid-cols-3 gap-2 sm:gap-3">
             <div className="rounded-2xl bg-white border border-slate-200/80 p-2.5 sm:p-3.5 shadow-xs">
               <p className="text-[10px] sm:text-[11px] text-slate-500">Total Assigned</p>
-              <p className="text-lg sm:text-xl font-bold text-slate-900">{tasks.length}</p>
+              {loading && tasks.length === 0 ? (
+                <Skeleton className="h-6 w-10 mt-1 rounded-md bg-slate-200/80" />
+              ) : (
+                <p className="text-lg sm:text-xl font-bold text-slate-900">{tasks.length}</p>
+              )}
             </div>
             <div className="rounded-2xl bg-amber-50/70 border border-amber-200 p-2.5 sm:p-3.5">
               <p className="text-[10px] sm:text-[11px] text-amber-800">Pending Now</p>
-              <p className="text-lg sm:text-xl font-bold text-amber-800">{pendingTotal}</p>
+              {loading && tasks.length === 0 ? (
+                <Skeleton className="h-6 w-10 mt-1 rounded-md bg-amber-200/70" />
+              ) : (
+                <p className="text-lg sm:text-xl font-bold text-amber-800">{pendingTotal}</p>
+              )}
             </div>
             <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200 p-2.5 sm:p-3.5">
               <p className="text-[10px] sm:text-[11px] text-emerald-700">Completed</p>
-              <p className="text-lg sm:text-xl font-bold text-emerald-700">{completedTotal}</p>
+              {loading && tasks.length === 0 ? (
+                <Skeleton className="h-6 w-10 mt-1 rounded-md bg-emerald-200/70" />
+              ) : (
+                <p className="text-lg sm:text-xl font-bold text-emerald-700">{completedTotal}</p>
+              )}
             </div>
           </div>
 
@@ -767,30 +910,30 @@ export function AssignTaskWorkspace() {
                 />
               </div>
 
-              <select
+              <AppSelect
                 value={filterUserId}
-                onChange={(e) => setFilterUserId(e.target.value)}
-                className="h-9 rounded-xl border border-slate-200 bg-white px-2.5 text-xs text-slate-700"
-              >
-                <option value="ALL">All Assigned Users</option>
-                {users.map((u) => (
-                  <option key={u._id} value={u._id}>
-                    {u.name}
-                  </option>
-                ))}
-              </select>
+                onValueChange={setFilterUserId}
+                aria-label="Filter by assigned user"
+                className="w-full h-9 rounded-xl border-slate-200 text-xs text-slate-700"
+                options={[
+                  { value: "ALL", label: "All Assigned Users" },
+                  ...users.map((u) => ({ value: u._id, label: u.name })),
+                ]}
+              />
 
-              <select
+              <AppSelect
                 value={filterType}
-                onChange={(e) =>
-                  setFilterType(e.target.value as "ALL" | "TASK" | "EVENT_BASED")
+                onValueChange={(v) =>
+                  setFilterType((v as "ALL" | "TASK" | "EVENT_BASED") || "ALL")
                 }
-                className="h-9 rounded-xl border border-slate-200 bg-white px-2.5 text-xs text-slate-700"
-              >
-                <option value="ALL">All Types (Task + Event)</option>
-                <option value="TASK">Routine / General Task</option>
-                <option value="EVENT_BASED">Event Based Task</option>
-              </select>
+                aria-label="Filter by task type"
+                className="w-full h-9 rounded-xl border-slate-200 text-xs text-slate-700"
+                options={[
+                  { value: "ALL", label: "All Types (Task + Event)" },
+                  { value: "TASK", label: "Routine / General Task" },
+                  { value: "EVENT_BASED", label: "Event Based Task" },
+                ]}
+              />
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -839,9 +982,7 @@ export function AssignTaskWorkspace() {
 
           {/* Assigned Task Items */}
           {loading ? (
-            <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center text-xs text-slate-400">
-              Loading assigned tasks...
-            </div>
+            <TaskListSkeleton count={4} showCheckbox={false} />
           ) : visibleTasks.length === 0 ? (
             <div className="bg-white rounded-2xl border border-dashed border-slate-200 p-10 text-center text-xs text-slate-400">
               No assigned tasks found matching your filters.
@@ -1123,36 +1264,30 @@ export function AssignTaskWorkspace() {
                 <label className="text-xs font-medium text-slate-700 block">
                   Repeat Schedule
                 </label>
-                <select
+                <AppSelect
                   value={editFrequency}
-                  onChange={(e) =>
-                    setEditFrequency(
-                      e.target.value as "ONE_TIME" | "DAILY" | "WEEKLY"
-                    )
+                  onValueChange={(v) =>
+                    setEditFrequency((v as "ONE_TIME" | "DAILY" | "WEEKLY") || "ONE_TIME")
                   }
-                  className="w-full h-9 rounded-xl border border-slate-300 bg-white px-2.5 text-xs"
-                >
-                  <option value="ONE_TIME">One-Time</option>
-                  <option value="DAILY">Daily Refresh</option>
-                  <option value="WEEKLY">Weekly (Mon) Refresh</option>
-                </select>
+                  className="w-full h-9 rounded-xl text-xs"
+                  options={[
+                    { value: "ONE_TIME", label: "One-Time" },
+                    { value: "DAILY", label: "Daily Refresh" },
+                    { value: "WEEKLY", label: "Weekly (Mon) Refresh" },
+                  ]}
+                />
               </div>
 
               <div className="space-y-1">
                 <label className="text-xs font-medium text-slate-700 block">
                   Assigned User
                 </label>
-                <select
+                <AppSelect
                   value={editAssignedTo}
-                  onChange={(e) => setEditAssignedTo(e.target.value)}
-                  className="w-full h-9 rounded-xl border border-slate-300 bg-white px-2.5 text-xs"
-                >
-                  {users.map((u) => (
-                    <option key={u._id} value={u._id}>
-                      {u.name}
-                    </option>
-                  ))}
-                </select>
+                  onValueChange={setEditAssignedTo}
+                  className="w-full h-9 rounded-xl text-xs"
+                  options={users.map((u) => ({ value: u._id, label: u.name }))}
+                />
               </div>
             </div>
 
@@ -1178,18 +1313,12 @@ export function AssignTaskWorkspace() {
               </div>
             )}
 
-            <div className="space-y-1">
-              <label className="text-xs font-medium text-slate-700 block">
-                Task Description *
-              </label>
-              <textarea
-                required
-                rows={2}
-                value={editDescription}
-                onChange={(e) => setEditDescription(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
-              />
-            </div>
+            <TaskDescriptionField
+              options={taskDescriptions}
+              value={editDescription}
+              onChange={setEditDescription}
+              onOptionAdded={handleTaskDescriptionAdded}
+            />
 
             <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
               <label className="flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer">
@@ -1275,21 +1404,19 @@ export function AssignTaskWorkspace() {
               <label className="text-xs font-medium text-slate-700 block">
                 Select New User *
               </label>
-              <select
+              <AppSelect
                 required
                 value={passToUserId}
-                onChange={(e) => setPassToUserId(e.target.value)}
-                className="w-full h-9 rounded-xl border border-slate-300 bg-white px-3 text-xs"
-              >
-                <option value="">Choose target user...</option>
-                {users
-                  .filter((u) => u._id !== passTarget?.assignedToId)
-                  .map((u) => (
-                    <option key={u._id} value={u._id}>
-                      {u.name} ({u.role})
-                    </option>
-                  ))}
-              </select>
+                onValueChange={setPassToUserId}
+                placeholder="Choose target user..."
+                className="w-full h-9 rounded-xl text-xs"
+                options={[
+                  { value: "", label: "Choose target user..." },
+                  ...users
+                    .filter((u) => u._id !== passTarget?.assignedToId)
+                    .map((u) => ({ value: u._id, label: `${u.name} (${u.role})` })),
+                ]}
+              />
             </div>
 
             <div className="space-y-1.5">

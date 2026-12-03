@@ -2,8 +2,9 @@
 
 import { useState, useEffect, use } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Loader2 } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { SevakRegistrationForm } from "@/components/sevaks/SevakRegistrationForm";
+import { FormPageSkeleton } from "@/components/ui/PageSkeletons";
 
 export default function EditSevakPage({
   params,
@@ -45,12 +46,7 @@ export default function EditSevakPage({
   }, [id]);
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center gap-2 py-20 text-xs text-slate-500">
-        <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
-        Loading Sevak profile...
-      </div>
-    );
+    return <FormPageSkeleton />;
   }
 
   if (error || !sevak) {

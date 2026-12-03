@@ -13,6 +13,7 @@ import type { FullSevakProfile } from "@/types/sevakProfile";
 import { downloadSevakProfilePdf } from "@/lib/sevakProfilePdf";
 import { sanitizeExportCell } from "@/lib/exportUtils";
 import { Button } from "@/components/ui/button";
+import { SevakProfileModalSkeleton } from "@/components/ui/PageSkeletons";
 import {
   Dialog,
   DialogContent,
@@ -222,10 +223,7 @@ export function SevakProfileViewModal({
         </DialogHeader>
 
         {loading ? (
-          <div className="py-20 flex flex-col items-center justify-center gap-2 text-xs text-slate-500">
-            <Loader2 className="w-5 h-5 animate-spin text-blue-600" />
-            Loading profile...
-          </div>
+          <SevakProfileModalSkeleton />
         ) : error || !profile ? (
           <div className="p-8 text-center space-y-3">
             <p className="text-sm font-medium text-rose-600">{error || "Profile not found."}</p>

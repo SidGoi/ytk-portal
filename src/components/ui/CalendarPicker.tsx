@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   format,
   startOfMonth,
@@ -14,6 +14,7 @@ import {
   isWithinInterval,
 } from "date-fns";
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight } from "lucide-react";
+import { FloatingMenuPortal } from "@/components/ui/FloatingMenuPortal";
 
 interface CalendarPickerProps {
   label: string;
@@ -38,6 +39,7 @@ export function CalendarPicker({
 }: CalendarPickerProps) {
   const [open, setOpen] = useState(false);
   const [currentMonth, setCurrentMonth] = useState<Date>(value ? new Date(value) : new Date());
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   const selectedDate = value ? new Date(value) : null;
   const fromDate = fromValue ? new Date(fromValue) : null;
@@ -89,39 +91,47 @@ export function CalendarPicker({
         {label} {required && <span className="text-rose-500">*</span>}
       </label>
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setOpen(!open)}
-        className="w-full flex items-center justify-between rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-left text-slate-800 hover:border-slate-400 focus:border-blue-600 focus:outline-none"
+        className="w-full flex items-center justify-between rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#111] px-3 py-2 text-sm text-left text-slate-800 dark:text-zinc-100 hover:border-slate-400 focus:border-blue-600 focus:outline-none cursor-pointer"
       >
-        <span className={displayValue ? "text-slate-900" : "text-slate-400"}>
+        <span className={displayValue ? "text-slate-900 dark:text-zinc-100" : "text-slate-400 dark:text-zinc-500"}>
           {displayValue || (mode === "single" ? "dd-mm-yyyy" : "Select From - To Date")}
         </span>
-        <CalendarIcon className="w-4 h-4 text-slate-400" />
+        <CalendarIcon className="w-4 h-4 text-slate-400 dark:text-zinc-500" />
       </button>
 
-      {open && (
-        <div className="absolute z-40 mt-1.5 w-72 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xl">
+      <FloatingMenuPortal
+        open={open}
+        anchorRef={triggerRef}
+        onClose={() => setOpen(false)}
+        matchAnchorWidth={false}
+        minWidth={288}
+        maxWidth={320}
+        className="rounded-2xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#141414] p-3.5 shadow-xl"
+      >
           <div className="flex items-center justify-between mb-3">
             <button
               type="button"
               onClick={() => setCurrentMonth(subMonths(currentMonth, 1))}
-              className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600"
+              className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-600 dark:text-zinc-300 cursor-pointer"
               title="Previous Month"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
-            <span className="text-xs font-bold text-slate-900">{format(currentMonth, "MMMM yyyy")}</span>
+            <span className="text-xs font-bold text-slate-900 dark:text-zinc-100">{format(currentMonth, "MMMM yyyy")}</span>
             <button
               type="button"
               onClick={() => setCurrentMonth(addMonths(currentMonth, 1))}
-              className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600"
+              className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-600 dark:text-zinc-300 cursor-pointer"
               title="Next Month"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
           </div>
 
-          <div className="grid grid-cols-7 text-center text-[10px] font-semibold text-slate-400 mb-1">
+          <div className="grid grid-cols-7 text-center text-[10px] font-semibold text-slate-400 dark:text-zinc-500 mb-1">
             {["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].map((d) => (
               <div key={d}>{d}</div>
             ))}
@@ -142,10 +152,12 @@ export function CalendarPicker({
                   key={idx}
                   type="button"
                   onClick={() => handleDayClick(day)}
-                  className={`py-1.5 rounded-lg transition ${
-                    !inMonth ? "text-slate-300" : "text-slate-700 hover:bg-blue-50"
+                  className={`py-1.5 rounded-lg transition cursor-pointer ${
+                    !inMonth
+                      ? "text-slate-300 dark:text-zinc-600"
+                      : "text-slate-700 dark:text-zinc-200 hover:bg-blue-50 dark:hover:bg-blue-950/50"
                   } ${isSelected ? "bg-blue-600 text-white font-bold hover:bg-blue-700" : ""} ${
-                    inRange && !isSelected ? "bg-blue-50 text-blue-700" : ""
+                    inRange && !isSelected ? "bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300" : ""
                   }`}
                 >
                   {format(day, "d")}
@@ -153,8 +165,7 @@ export function CalendarPicker({
               );
             })}
           </div>
-        </div>
-      )}
+      </FloatingMenuPortal>
     </div>
   );
 }

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Check, ChevronDown, Plus, Search, X } from "lucide-react";
+import { FloatingMenuPortal } from "@/components/ui/FloatingMenuPortal";
 
 interface MasterStringSelectProps {
   label?: string;
@@ -56,17 +57,10 @@ export function MasterStringSelect({
     };
   }, [category]);
 
-  useEffect(() => {
-    if (!open) return;
-    const handleOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpen(false);
-        setQuery("");
-      }
-    };
-    document.addEventListener("mousedown", handleOutside);
-    return () => document.removeEventListener("mousedown", handleOutside);
-  }, [open]);
+  const closeMenu = () => {
+    setOpen(false);
+    setQuery("");
+  };
 
   const options = useMemo(() => {
     const merged = [...masterNames, ...extraOptions];
@@ -180,10 +174,15 @@ export function MasterStringSelect({
         </div>
       </div>
 
-      {open && !disabled && (
-        <div className="absolute z-50 mt-1 w-full min-w-[200px] rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#161616] shadow-xl p-1.5 space-y-1">
+      <FloatingMenuPortal
+        open={open && !disabled}
+        anchorRef={containerRef}
+        onClose={closeMenu}
+        minWidth={200}
+        className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#141414] shadow-xl p-1.5 space-y-1"
+      >
           <div className="relative">
-            <Search className="w-3 h-3 text-slate-400 absolute left-2.5 top-2.5" />
+            <Search className="w-3 h-3 text-slate-400 dark:text-zinc-500 absolute left-2.5 top-2.5" />
             <input
               type="text"
               autoFocus
@@ -208,8 +207,7 @@ export function MasterStringSelect({
                     void handleSaveNew(query.trim());
                   }
                 } else if (e.key === "Escape") {
-                  setOpen(false);
-                  setQuery("");
+                  closeMenu();
                 }
               }}
               placeholder={`Search ${label || category}...`}
@@ -231,16 +229,16 @@ export function MasterStringSelect({
                     e.preventDefault();
                     selectItem(opt);
                   }}
-                  className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs cursor-pointer flex items-center justify-between ${
+                  className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs cursor-pointer flex items-center justify-between transition-colors ${
                     value === opt
-                      ? "bg-blue-50 dark:bg-blue-950/50 font-semibold text-blue-700 dark:text-blue-300"
+                      ? "bg-blue-50 dark:bg-blue-950/60 font-semibold text-blue-700 dark:text-blue-300"
                       : idx === highlightIdx
-                      ? "bg-slate-100 dark:bg-zinc-800 text-slate-900 dark:text-zinc-100"
-                      : "text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-800/60"
+                      ? "bg-blue-50/60 dark:bg-zinc-800 text-slate-900 dark:text-zinc-100"
+                      : "text-slate-700 dark:text-zinc-200 hover:bg-blue-50/50 dark:hover:bg-zinc-800/70"
                   }`}
                 >
                   <span className="truncate">{opt}</span>
-                  {value === opt && <Check className="w-3.5 h-3.5 text-blue-600 shrink-0" />}
+                  {value === opt && <Check className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />}
                 </button>
               ))
             )}
@@ -271,8 +269,7 @@ export function MasterStringSelect({
               </button>
             </div>
           )}
-        </div>
-      )}
+      </FloatingMenuPortal>
 
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">

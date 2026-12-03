@@ -5,6 +5,8 @@ import { toast } from "sonner";
 import { useBatch } from "@/context/BatchContext";
 import { SmartDropdown } from "@/components/ui/SmartDropdown";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { AppSelect } from "@/components/ui/AppSelect";
+import { GroupSessionsSkeleton } from "@/components/ui/PageSkeletons";
 import {
   downloadFormattedExcel,
   downloadFormattedPdfTable,
@@ -28,8 +30,11 @@ export default function GroupAllocationPage() {
   const [sevaks, setSevaks] = useState<any[]>([]);
   const [sessions, setSessions] = useState<any[]>([]);
   const [activeSession, setActiveSession] = useState<any | null>(null);
+  const [loadedBatch, setLoadedBatch] = useState<string | null>(null);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deletingSession, setDeletingSession] = useState(false);
+
+  const loadingSessions = loadedBatch !== selectedBatch;
 
   // Configuration Inputs
   const [groupNameMaster, setGroupNameMaster] = useState("");
@@ -72,10 +77,11 @@ export default function GroupAllocationPage() {
 
   useEffect(() => {
     let active = true;
+    const batchKey = selectedBatch;
     Promise.all([
       fetch("/api/masters/GROUP_NAME", { cache: "no-store" }).then((r) => r.json()),
-      fetch(`/api/sevaks?limit=all&view=directory&batch=${encodeURIComponent(selectedBatch)}`).then((r) => r.json()),
-      fetch(`/api/groups/allocate?batch=${encodeURIComponent(selectedBatch)}`, { cache: "no-store" }).then((r) => r.json()),
+      fetch(`/api/sevaks?limit=all&view=directory&batch=${encodeURIComponent(batchKey)}`).then((r) => r.json()),
+      fetch(`/api/groups/allocate?batch=${encodeURIComponent(batchKey)}`, { cache: "no-store" }).then((r) => r.json()),
     ])
       .then(([gRes, sRes, sessRes]) => {
         if (!active) return;
@@ -86,8 +92,11 @@ export default function GroupAllocationPage() {
         setActiveSession((curr: any) =>
           curr && list.some((s: any) => s._id === curr._id) ? curr : list[0] || null
         );
+        setLoadedBatch(batchKey);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (active) setLoadedBatch(batchKey);
+      });
     return () => {
       active = false;
     };
@@ -374,20 +383,20 @@ export default function GroupAllocationPage() {
         </div>
 
         {sessions.length > 0 && (
-          <select
+          <AppSelect
             value={activeSession?._id || ""}
-            onChange={(e) => {
-              const found = sessions.find((s) => s._id === e.target.value);
+            onValueChange={(v) => {
+              const found = sessions.find((s) => s._id === v);
               setActiveSession(found || null);
             }}
-            className="w-full sm:w-auto max-w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold"
-          >
-            {sessions.map((s) => (
-              <option key={s._id} value={s._id}>
-                {s.groupBaseName} — {format(new Date(s.generatedAt), "dd/MM/yyyy HH:mm")}
-              </option>
-            ))}
-          </select>
+            align="end"
+            aria-label="Select group session"
+            className="w-full sm:w-auto max-w-full h-9 rounded-xl px-3.5 text-xs font-semibold"
+            options={sessions.map((s) => ({
+              value: s._id,
+              label: `${s.groupBaseName} — ${format(new Date(s.generatedAt), "dd/MM/yyyy HH:mm")}`,
+            }))}
+          />
         )}
       </div>
 
@@ -612,7 +621,9 @@ export default function GroupAllocationPage() {
       </form>
 
       {/* Group Name Tabs (e.g. Ravi Sabha) */}
-      {groupNameTabs.length > 0 && (
+      {loadingSessions && sessions.length === 0 ? (
+        <GroupSessionsSkeleton />
+      ) : groupNameTabs.length > 0 && (
         <div className="bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-xs space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
@@ -751,21 +762,22 @@ export default function GroupAllocationPage() {
 
                 {/* Add Unassigned Member */}
                 <div className="flex gap-2 mb-3">
-                  <select
+                  <AppSelect
                     value={addMemberRoll[gIdx] || ""}
-                    onChange={(e) => setAddMemberRoll({ ...addMemberRoll, [gIdx]: e.target.value })}
-                    className="flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-                  >
-                    <option value="">Add unassigned Sevak...</option>
-                    {unassignedPool.map((sv) => {
-                      const rNo = Number(sv.rollNumber ?? sv.rollNo ?? 0);
-                      return (
-                        <option key={sv._id} value={rNo}>
-                          Roll {rNo} - {sv.personal?.firstName} {sv.personal?.lastName}
-                        </option>
-                      );
-                    })}
-                  </select>
+                    onValueChange={(v) => setAddMemberRoll({ ...addMemberRoll, [gIdx]: v })}
+                    aria-label="Add unassigned Sevak"
+                    className="flex-1 min-w-0 h-8 rounded-lg text-xs"
+                    options={[
+                      { value: "", label: "Add unassigned Sevak..." },
+                      ...unassignedPool.map((sv) => {
+                        const rNo = Number(sv.rollNumber ?? sv.rollNo ?? 0);
+                        return {
+                          value: String(rNo),
+                          label: `Roll ${rNo} - ${sv.personal?.firstName} ${sv.personal?.lastName}`,
+                        };
+                      }),
+                    ]}
+                  />
                   <button
                     type="button"
                     onClick={() => addUnassignedMember(gIdx)}
@@ -787,18 +799,19 @@ export default function GroupAllocationPage() {
                         </span>
                       </div>
                       <div className="flex items-center gap-1.5">
-                        <select
+                        <AppSelect
+                          size="sm"
                           title="Move to another group"
-                          value={gIdx}
-                          onChange={(e) => moveMemberToGroup(gIdx, m.rollNo, Number(e.target.value))}
-                          className="rounded border border-slate-200 px-1.5 py-0.5 text-[11px]"
-                        >
-                          {activeSession.groups.map((targetGrp: any, tIdx: number) => (
-                            <option key={tIdx} value={tIdx}>
-                              G{targetGrp.groupNumber}
-                            </option>
-                          ))}
-                        </select>
+                          aria-label={`Move ${m.fullName} to another group`}
+                          value={String(gIdx)}
+                          onValueChange={(v) => moveMemberToGroup(gIdx, m.rollNo, Number(v))}
+                          align="end"
+                          className="h-7 rounded border-slate-200 px-2 text-[11px]"
+                          options={activeSession.groups.map((targetGrp: any, tIdx: number) => ({
+                            value: String(tIdx),
+                            label: `G${targetGrp.groupNumber}`,
+                          }))}
+                        />
                         <button
                           type="button"
                           onClick={() => removeMember(gIdx, m.rollNo)}

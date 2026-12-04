@@ -64,12 +64,13 @@ export function GujaratiInput({
       </div>
       <input
         type="text"
+        lang={gujaratiMode ? "gu" : "en"}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={handleKeyDown}
         placeholder={placeholder}
         aria-invalid={Boolean(error)}
-        className={`w-full h-10 rounded-lg border bg-white px-3 text-sm text-slate-800 focus:outline-none focus:ring-2 transition ${
+        className={`w-full h-10 rounded-xl border bg-white px-3 text-sm text-slate-800 font-sans focus:outline-none focus:ring-2 transition ${
           error
             ? "border-rose-500 ring-2 ring-rose-500/20 focus:border-rose-600 focus:ring-rose-500/20"
             : "border-slate-300 focus:border-blue-600 focus:ring-blue-600/20"

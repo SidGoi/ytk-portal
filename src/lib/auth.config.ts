@@ -1,13 +1,14 @@
 import type { NextAuthConfig } from "next-auth";
 import type { UserPermissionsMap } from "./permissions";
-import { SESSION_MAX_AGE_SEC } from "./sessionTimeout";
+import { STAFF_SESSION_MAX_AGE_SEC } from "./sessionTimeout";
 
 export const authConfig: NextAuthConfig = {
   trustHost: true,
   session: {
     strategy: "jwt",
-    maxAge: SESSION_MAX_AGE_SEC, // 8 hours absolute session & cookie expiry
-    updateAge: 15 * 60,
+    // Keep base cookie persistent for staff task alerts; Super Admin strict expiry is enforced per-role
+    maxAge: STAFF_SESSION_MAX_AGE_SEC,
+    updateAge: 60 * 60,
   },
   pages: { signIn: "/login" },
   providers: [], // Providers using Mongoose/bcrypt stay in src/lib/auth.ts

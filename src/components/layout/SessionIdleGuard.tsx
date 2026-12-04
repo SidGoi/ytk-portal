@@ -273,7 +273,7 @@ export function SessionIdleGuard() {
                 Session Expiring Soon
               </DialogTitle>
               <DialogDescription className="text-xs text-slate-500 dark:text-zinc-400">
-                Inactive session security timeout
+                Super Admin inactive session security timeout
               </DialogDescription>
             </div>
           </div>

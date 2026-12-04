@@ -961,8 +961,8 @@ export default function AuditLogsPage() {
                     <p className="text-slate-500 dark:text-zinc-400 font-medium mb-1.5">
                       Field-Level Changes (Before → After)
                     </p>
-                    <div className="rounded-lg border border-slate-200 dark:border-zinc-800 overflow-hidden">
-                      <table className="w-full text-[11px] text-left">
+                    <div className="rounded-2xl border border-slate-200 dark:border-zinc-800 overflow-x-auto">
+                      <table className="w-full min-w-[460px] text-[11px] text-left">
                         <thead className="bg-slate-100 dark:bg-zinc-900 text-slate-600 dark:text-zinc-400">
                           <tr>
                             <th className="py-1.5 px-2.5 font-semibold">Field</th>

@@ -36,11 +36,11 @@ export function ConfirmDialog({
 }: ConfirmDialogProps) {
   return (
     <Dialog open={open} onOpenChange={(next) => !loading && onOpenChange(next)}>
-      <DialogContent className="sm:max-w-md rounded-2xl p-5">
+      <DialogContent className="sm:max-w-md rounded-3xl p-5 sm:p-6">
         <DialogHeader>
           <div className="flex items-start gap-3">
             <div
-              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+              className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${
                 variant === "danger"
                   ? "bg-rose-500/10 text-rose-600 dark:text-rose-400"
                   : "bg-blue-500/10 text-blue-600 dark:text-blue-400"
@@ -66,7 +66,7 @@ export function ConfirmDialog({
             size="sm"
             disabled={loading}
             onClick={() => onOpenChange(false)}
-            className="rounded-xl text-xs cursor-pointer"
+            className="rounded-full text-xs cursor-pointer"
           >
             {cancelLabel}
           </Button>
@@ -75,7 +75,7 @@ export function ConfirmDialog({
             size="sm"
             disabled={loading}
             onClick={() => void onConfirm()}
-            className={`rounded-xl text-xs font-semibold cursor-pointer ${
+            className={`rounded-full text-xs font-semibold cursor-pointer ${
               variant === "danger"
                 ? "bg-rose-600 hover:bg-rose-700 text-white"
                 : "bg-blue-600 hover:bg-blue-700 text-white"

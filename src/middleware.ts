@@ -1,6 +1,4 @@
-import NextAuth from "next-auth";
-import { authConfig } from "@/lib/auth.config";
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import {
   PERMISSION_MODULES,
   hasModulePermission,
@@ -8,36 +6,30 @@ import {
   type PermissionAction,
 } from "@/lib/permissions";
 import {
-  AUTH_COOKIE_NAMES,
   IDLE_COOKIE_NAME,
   IDLE_TIMEOUT_MS,
   IDLE_TIMEOUT_SEC,
+  SUPER_ADMIN_MAX_AGE_MS,
+  isSessionExpiryEnforced,
 } from "@/lib/sessionTimeout";
+import {
+  expireAllAuthCookies,
+  getVerifiedAuthToken,
+} from "@/lib/authCookieUtils";
 
-const { auth } = NextAuth(authConfig);
-
-function expireAllSessionCookies(res: NextResponse) {
-  for (const name of AUTH_COOKIE_NAMES) {
-    res.cookies.set(name, "", {
-      path: "/",
-      maxAge: 0,
-      httpOnly: true,
-      sameSite: "lax",
-    });
-  }
-  return res;
-}
-
-function isIdleSessionExpired(
+function isSuperAdminSessionExpired(
   lastActiveRaw: string | undefined,
   loginAt: unknown,
   now: number
 ): boolean {
+  const loginAtMs = typeof loginAt === "number" ? loginAt : Number(loginAt || 0);
+  if (loginAtMs > 0 && now - loginAtMs > SUPER_ADMIN_MAX_AGE_MS) {
+    return true;
+  }
   const lastActiveMs = lastActiveRaw ? Number(lastActiveRaw) : NaN;
   if (Number.isFinite(lastActiveMs) && lastActiveMs > 0) {
     return now - lastActiveMs > IDLE_TIMEOUT_MS;
   }
-  const loginAtMs = typeof loginAt === "number" ? loginAt : Number(loginAt || 0);
   // Allow brief grace immediately after fresh login before first heartbeat/navigation cookie lands
   if (loginAtMs > 0 && now - loginAtMs <= 20_000) {
     return false;
@@ -62,12 +54,8 @@ const MODULE_DEFAULT_ROUTES: Record<string, string> = {
   settings: "/settings",
 };
 
-export default auth((req) => {
+export default async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
-  const sessionUser = req.auth?.user as
-    | { role?: string; isPermanent?: boolean; permissions?: unknown }
-    | undefined;
-  const isLoggedIn = Boolean(sessionUser);
 
   // Public authentication, PWA assets, self-registration invite portal, and geo lookup endpoints
   if (
@@ -82,13 +70,52 @@ export default auth((req) => {
     return NextResponse.next();
   }
 
+  const token = await getVerifiedAuthToken(req);
+  const sessionUser = token
+    ? {
+        role: token.role,
+        isPermanent: token.isPermanent,
+        permissions: token.permissions,
+      }
+    : undefined;
+  const isLoggedIn = Boolean(sessionUser);
+
   const isBackgroundPoll =
     pathname === "/api/task-notifications" && req.method.toUpperCase() === "GET";
   const now = Date.now();
+  const enforceSessionExpiry = isLoggedIn && isSessionExpiryEnforced(sessionUser);
   const lastActiveCookie = req.cookies.get(IDLE_COOKIE_NAME)?.value;
-  const sessionLoginAt = (req.auth as { loginAt?: number } | null)?.loginAt;
+  const sessionLoginAt = token?.loginAt;
   const expiredDueToIdle =
-    isLoggedIn && isIdleSessionExpired(lastActiveCookie, sessionLoginAt, now);
+    enforceSessionExpiry &&
+    isSuperAdminSessionExpired(lastActiveCookie, sessionLoginAt, now);
+
+  const isHttps =
+    req.headers.get("x-forwarded-proto")?.split(",")[0].trim().toLowerCase() === "https" ||
+    req.nextUrl.protocol === "https:";
+
+  const applyIdleCookie = (res: NextResponse, slideCookie: boolean) => {
+    if (enforceSessionExpiry && slideCookie) {
+      res.cookies.set(IDLE_COOKIE_NAME, String(now), {
+        path: "/",
+        httpOnly: true,
+        sameSite: "lax",
+        ...(isHttps ? { secure: true } : {}),
+        maxAge: IDLE_TIMEOUT_SEC,
+      });
+    } else if (isLoggedIn && !enforceSessionExpiry && lastActiveCookie) {
+      // Remove any leftover idle cookie for non-Super Admin staff so their session stays active
+      res.cookies.set(IDLE_COOKIE_NAME, "", {
+        path: "/",
+        maxAge: 0,
+        expires: new Date(0),
+        httpOnly: true,
+        sameSite: "lax",
+        ...(isHttps ? { secure: true } : {}),
+      });
+    }
+    return res;
+  };
 
   // Reject unauthenticated or unauthorized API requests cleanly
   if (pathname.startsWith("/api/")) {
@@ -96,7 +123,8 @@ export default auth((req) => {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
     if (expiredDueToIdle) {
-      return expireAllSessionCookies(
+      return expireAllAuthCookies(
+        req,
         NextResponse.json(
           {
             error: "Session expired due to inactivity. Please sign in again.",
@@ -112,17 +140,7 @@ export default auth((req) => {
       const method = req.method.toUpperCase();
       // Allow any signed-in user to read dropdown master lists and look up sevaks in permitted forms
       if (mod === "masters" && method === "GET") {
-        const res = NextResponse.next();
-        if (!isBackgroundPoll) {
-          res.cookies.set(IDLE_COOKIE_NAME, String(now), {
-            path: "/",
-            httpOnly: true,
-            sameSite: "lax",
-            secure: process.env.NODE_ENV === "production",
-            maxAge: IDLE_TIMEOUT_SEC,
-          });
-        }
-        return res;
+        return applyIdleCookie(NextResponse.next(), !isBackgroundPoll);
       }
       if (mod === "masters" && method === "POST") {
         const canQuickAdd =
@@ -135,15 +153,7 @@ export default auth((req) => {
         if (!canQuickAdd) {
           return NextResponse.json({ error: "Permission denied" }, { status: 403 });
         }
-        const res = NextResponse.next();
-        res.cookies.set(IDLE_COOKIE_NAME, String(now), {
-          path: "/",
-          httpOnly: true,
-          sameSite: "lax",
-          secure: process.env.NODE_ENV === "production",
-          maxAge: IDLE_TIMEOUT_SEC,
-        });
-        return res;
+        return applyIdleCookie(NextResponse.next(), true);
       }
 
       const action: PermissionAction =
@@ -158,17 +168,7 @@ export default auth((req) => {
       }
     }
 
-    const res = NextResponse.next();
-    if (!isBackgroundPoll) {
-      res.cookies.set(IDLE_COOKIE_NAME, String(now), {
-        path: "/",
-        httpOnly: true,
-        sameSite: "lax",
-        secure: process.env.NODE_ENV === "production",
-        maxAge: IDLE_TIMEOUT_SEC,
-      });
-    }
-    return res;
+    return applyIdleCookie(NextResponse.next(), !isBackgroundPoll);
   }
 
   if (!isLoggedIn && pathname !== "/login") {
@@ -177,8 +177,11 @@ export default auth((req) => {
 
   if (isLoggedIn) {
     if (pathname === "/login") {
-      if (req.nextUrl.searchParams.get("reason") === "idle_expired" || expiredDueToIdle) {
-        return expireAllSessionCookies(NextResponse.next());
+      if (
+        req.nextUrl.searchParams.get("reason") === "idle_expired" ||
+        expiredDueToIdle
+      ) {
+        return expireAllAuthCookies(req, NextResponse.next());
       }
       const firstPermittedMod = PERMISSION_MODULES.find((m) =>
         hasModulePermission(sessionUser, m.key, "view")
@@ -194,7 +197,8 @@ export default auth((req) => {
     }
 
     if (expiredDueToIdle) {
-      return expireAllSessionCookies(
+      return expireAllAuthCookies(
+        req,
         NextResponse.redirect(new URL("/login?reason=idle_expired", req.url))
       );
     }
@@ -221,19 +225,11 @@ export default auth((req) => {
       }
     }
 
-    const res = NextResponse.next();
-    res.cookies.set(IDLE_COOKIE_NAME, String(now), {
-      path: "/",
-      httpOnly: true,
-      sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
-      maxAge: IDLE_TIMEOUT_SEC,
-    });
-    return res;
+    return applyIdleCookie(NextResponse.next(), true);
   }
 
   return NextResponse.next();
-});
+}
 
 export const config = {
   matcher: [

@@ -218,7 +218,7 @@ export function SevakProfileViewModal({
 
   return (
     <Dialog open={Boolean(sevakId)} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="!max-w-[96vw] sm:!max-w-3xl rounded-2xl p-0 overflow-hidden bg-white dark:bg-[#111111] border border-slate-200 dark:border-zinc-800 shadow-2xl">
+      <DialogContent className="!max-w-[96vw] sm:!max-w-3xl rounded-3xl p-0 overflow-hidden bg-white dark:bg-[#111216] border border-slate-200/80 dark:border-zinc-800 shadow-2xl">
         <DialogHeader className="sr-only">
           <DialogTitle>{fullName}</DialogTitle>
           <DialogDescription>Sevak Profile Summary</DialogDescription>
@@ -596,26 +596,28 @@ export function SevakProfileViewModal({
                     {eduList.length === 0 ? (
                       <p className="text-xs text-slate-400">No education details recorded.</p>
                     ) : (
-                      <table className="w-full text-xs text-left">
-                        <thead className="border-b border-slate-200 dark:border-zinc-800 text-[11px] text-slate-500">
-                          <tr>
-                            <th className="py-2 pr-3 font-medium">Degree</th>
-                            <th className="py-2 pr-3 font-medium">Specialization</th>
-                            <th className="py-2 pr-3 font-medium">Year</th>
-                            <th className="py-2 font-medium">Remark</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100 dark:divide-zinc-800">
-                          {eduList.map((e, i) => (
-                            <tr key={i}>
-                              <td className="py-2 pr-3 font-medium">{displayVal(e.degree) || "—"}</td>
-                              <td className="py-2 pr-3">{displayVal(e.specialization) || "—"}</td>
-                              <td className="py-2 pr-3">{displayVal(e.passoutYear) || "—"}</td>
-                              <td className="py-2 text-slate-500">{displayVal(e.remark) || "—"}</td>
+                      <div className="overflow-x-auto -mx-1 px-1">
+                        <table className="w-full min-w-[420px] text-xs text-left">
+                          <thead className="border-b border-slate-200 dark:border-zinc-800 text-[11px] text-slate-500">
+                            <tr>
+                              <th className="py-2 pr-3 font-medium">Degree</th>
+                              <th className="py-2 pr-3 font-medium">Specialization</th>
+                              <th className="py-2 pr-3 font-medium">Year</th>
+                              <th className="py-2 font-medium">Remark</th>
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 dark:divide-zinc-800">
+                            {eduList.map((e, i) => (
+                              <tr key={i}>
+                                <td className="py-2 pr-3 font-medium">{displayVal(e.degree) || "—"}</td>
+                                <td className="py-2 pr-3">{displayVal(e.specialization) || "—"}</td>
+                                <td className="py-2 pr-3">{displayVal(e.passoutYear) || "—"}</td>
+                                <td className="py-2 text-slate-500">{displayVal(e.remark) || "—"}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
                     )}
                   </SectionBlock>
 
@@ -623,32 +625,34 @@ export function SevakProfileViewModal({
                     {empList.length === 0 ? (
                       <p className="text-xs text-slate-400">No employment history recorded.</p>
                     ) : (
-                      <table className="w-full text-xs text-left">
-                        <thead className="border-b border-slate-200 dark:border-zinc-800 text-[11px] text-slate-500">
-                          <tr>
-                            <th className="py-2 pr-3 font-medium">Company</th>
-                            <th className="py-2 pr-3 font-medium">Role</th>
-                            <th className="py-2 pr-3 font-medium">Specialization</th>
-                            <th className="py-2 pr-3 font-medium">Industry</th>
-                            <th className="py-2 font-medium">Period</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100 dark:divide-zinc-800">
-                          {empList.map((e, i) => (
-                            <tr key={i}>
-                              <td className="py-2 pr-3 font-medium">{displayVal(e.companyName) || "—"}</td>
-                              <td className="py-2 pr-3">{displayVal(e.jobRole) || "—"}</td>
-                              <td className="py-2 pr-3">
-                                {displayVal(e.specializationName || e.specialization) || "—"}
-                              </td>
-                              <td className="py-2 pr-3">{displayVal(e.industryType) || "—"}</td>
-                              <td className="py-2 whitespace-nowrap text-slate-500">
-                                {displayVal(e.fromYear) || "?"} – {displayVal(e.toYear) || "Present"}
-                              </td>
+                      <div className="overflow-x-auto -mx-1 px-1">
+                        <table className="w-full min-w-[460px] text-xs text-left">
+                          <thead className="border-b border-slate-200 dark:border-zinc-800 text-[11px] text-slate-500">
+                            <tr>
+                              <th className="py-2 pr-3 font-medium">Company</th>
+                              <th className="py-2 pr-3 font-medium">Role</th>
+                              <th className="py-2 pr-3 font-medium">Specialization</th>
+                              <th className="py-2 pr-3 font-medium">Industry</th>
+                              <th className="py-2 font-medium">Period</th>
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 dark:divide-zinc-800">
+                            {empList.map((e, i) => (
+                              <tr key={i}>
+                                <td className="py-2 pr-3 font-medium">{displayVal(e.companyName) || "—"}</td>
+                                <td className="py-2 pr-3">{displayVal(e.jobRole) || "—"}</td>
+                                <td className="py-2 pr-3">
+                                  {displayVal(e.specializationName || e.specialization) || "—"}
+                                </td>
+                                <td className="py-2 pr-3">{displayVal(e.industryType) || "—"}</td>
+                                <td className="py-2 whitespace-nowrap text-slate-500">
+                                  {displayVal(e.fromYear) || "?"} – {displayVal(e.toYear) || "Present"}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
                     )}
                   </SectionBlock>
 
@@ -656,34 +660,36 @@ export function SevakProfileViewModal({
                     {famList.length === 0 ? (
                       <p className="text-xs text-slate-400">No family members recorded.</p>
                     ) : (
-                      <table className="w-full text-xs text-left">
-                        <thead className="border-b border-slate-200 dark:border-zinc-800 text-[11px] text-slate-500">
-                          <tr>
-                            <th className="py-2 pr-3 font-medium">Relation</th>
-                            <th className="py-2 pr-3 font-medium">Name</th>
-                            <th className="py-2 pr-3 font-medium">Satsang</th>
-                            <th className="py-2 pr-3 font-medium">Mobile</th>
-                            <th className="py-2 font-medium">Occupation / Work</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100 dark:divide-zinc-800">
-                          {famList.map((f, i) => (
-                            <tr key={i}>
-                              <td className="py-2 pr-3 font-medium">{displayVal(f.relationship) || "—"}</td>
-                              <td className="py-2 pr-3">{displayVal(f.name) || "—"}</td>
-                              <td className="py-2 pr-3">{displayVal(f.satsangStatus) || "—"}</td>
-                              <td className="py-2 pr-3 whitespace-nowrap">
-                                {f.mobileNo ? `${f.countryCode || "+91"} ${f.mobileNo}` : "—"}
-                              </td>
-                              <td className="py-2 text-slate-600 dark:text-zinc-300">
-                                {[f.occupation, f.companyName || f.businessType || f.industryType]
-                                  .filter(Boolean)
-                                  .join(" · ") || "—"}
-                              </td>
+                      <div className="overflow-x-auto -mx-1 px-1">
+                        <table className="w-full min-w-[440px] text-xs text-left">
+                          <thead className="border-b border-slate-200 dark:border-zinc-800 text-[11px] text-slate-500">
+                            <tr>
+                              <th className="py-2 pr-3 font-medium">Relation</th>
+                              <th className="py-2 pr-3 font-medium">Name</th>
+                              <th className="py-2 pr-3 font-medium">Satsang</th>
+                              <th className="py-2 pr-3 font-medium">Mobile</th>
+                              <th className="py-2 font-medium">Occupation / Work</th>
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 dark:divide-zinc-800">
+                            {famList.map((f, i) => (
+                              <tr key={i}>
+                                <td className="py-2 pr-3 font-medium">{displayVal(f.relationship) || "—"}</td>
+                                <td className="py-2 pr-3">{displayVal(f.name) || "—"}</td>
+                                <td className="py-2 pr-3">{displayVal(f.satsangStatus) || "—"}</td>
+                                <td className="py-2 pr-3 whitespace-nowrap">
+                                  {f.mobileNo ? `${f.countryCode || "+91"} ${f.mobileNo}` : "—"}
+                                </td>
+                                <td className="py-2 text-slate-600 dark:text-zinc-300">
+                                  {[f.occupation, f.companyName || f.businessType || f.industryType]
+                                    .filter(Boolean)
+                                    .join(" · ") || "—"}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
                     )}
                   </SectionBlock>
                 </>
@@ -738,53 +744,57 @@ export function SevakProfileViewModal({
 
                   {karyakarList.length > 0 && (
                     <SectionBlock title="Registered Karyakar">
-                      <table className="w-full text-xs text-left">
-                        <thead className="border-b border-slate-200 dark:border-zinc-800 text-[11px] text-slate-500">
-                          <tr>
-                            <th className="py-2 pr-3 font-medium">Activity</th>
-                            <th className="py-2 pr-3 font-medium">Designation</th>
-                            <th className="py-2 font-medium">Details</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100 dark:divide-zinc-800">
-                          {karyakarList.map((rk, i) => (
-                            <tr key={i}>
-                              <td className="py-2 pr-3 font-medium">
-                                {displayVal(rk.activityName || rk.activity) || "—"}
-                              </td>
-                              <td className="py-2 pr-3">
-                                {displayVal(rk.designationName || rk.designation) || "—"}
-                              </td>
-                              <td className="py-2 text-slate-500">{displayVal(rk.details) || "—"}</td>
+                      <div className="overflow-x-auto -mx-1 px-1">
+                        <table className="w-full min-w-[380px] text-xs text-left">
+                          <thead className="border-b border-slate-200 dark:border-zinc-800 text-[11px] text-slate-500">
+                            <tr>
+                              <th className="py-2 pr-3 font-medium">Activity</th>
+                              <th className="py-2 pr-3 font-medium">Designation</th>
+                              <th className="py-2 font-medium">Details</th>
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 dark:divide-zinc-800">
+                            {karyakarList.map((rk, i) => (
+                              <tr key={i}>
+                                <td className="py-2 pr-3 font-medium">
+                                  {displayVal(rk.activityName || rk.activity) || "—"}
+                                </td>
+                                <td className="py-2 pr-3">
+                                  {displayVal(rk.designationName || rk.designation) || "—"}
+                                </td>
+                                <td className="py-2 text-slate-500">{displayVal(rk.details) || "—"}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
                     </SectionBlock>
                   )}
 
                   {utsavList.length > 0 && (
                     <SectionBlock title="Utsav Seva">
-                      <table className="w-full text-xs text-left">
-                        <thead className="border-b border-slate-200 dark:border-zinc-800 text-[11px] text-slate-500">
-                          <tr>
-                            <th className="py-2 pr-3 font-medium">Utsav</th>
-                            <th className="py-2 pr-3 font-medium">Department</th>
-                            <th className="py-2 pr-3 font-medium">Role</th>
-                            <th className="py-2 font-medium">Days</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100 dark:divide-zinc-800">
-                          {utsavList.map((u, i) => (
-                            <tr key={i}>
-                              <td className="py-2 pr-3 font-medium">{displayVal(u.utsavName) || "—"}</td>
-                              <td className="py-2 pr-3">{displayVal(u.department) || "—"}</td>
-                              <td className="py-2 pr-3">{displayVal(u.roleType) || "—"}</td>
-                              <td className="py-2">{displayVal(u.days) || "—"}</td>
+                      <div className="overflow-x-auto -mx-1 px-1">
+                        <table className="w-full min-w-[400px] text-xs text-left">
+                          <thead className="border-b border-slate-200 dark:border-zinc-800 text-[11px] text-slate-500">
+                            <tr>
+                              <th className="py-2 pr-3 font-medium">Utsav</th>
+                              <th className="py-2 pr-3 font-medium">Department</th>
+                              <th className="py-2 pr-3 font-medium">Role</th>
+                              <th className="py-2 font-medium">Days</th>
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 dark:divide-zinc-800">
+                            {utsavList.map((u, i) => (
+                              <tr key={i}>
+                                <td className="py-2 pr-3 font-medium">{displayVal(u.utsavName) || "—"}</td>
+                                <td className="py-2 pr-3">{displayVal(u.department) || "—"}</td>
+                                <td className="py-2 pr-3">{displayVal(u.roleType) || "—"}</td>
+                                <td className="py-2">{displayVal(u.days) || "—"}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
                     </SectionBlock>
                   )}
 
@@ -792,26 +802,28 @@ export function SevakProfileViewModal({
                     <SectionBlock title="Talents, Achievements & Languages">
                       <div className="space-y-4">
                         {talentList.length > 0 && (
-                          <table className="w-full text-xs text-left">
-                            <thead className="border-b border-slate-200 dark:border-zinc-800 text-[11px] text-slate-500">
-                              <tr>
-                                <th className="py-2 pr-3 font-medium">Talent</th>
-                                <th className="py-2 pr-3 font-medium">Grade</th>
-                                <th className="py-2 pr-3 font-medium">Experience</th>
-                                <th className="py-2 font-medium">Detail</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100 dark:divide-zinc-800">
-                              {talentList.map((t, i) => (
-                                <tr key={i}>
-                                  <td className="py-2 pr-3 font-medium">{displayVal(t.talent) || "—"}</td>
-                                  <td className="py-2 pr-3">{displayVal(t.grade) || "—"}</td>
-                                  <td className="py-2 pr-3">{displayVal(t.experience) || "—"}</td>
-                                  <td className="py-2 text-slate-500">{displayVal(t.detail) || "—"}</td>
+                          <div className="overflow-x-auto -mx-1 px-1">
+                            <table className="w-full min-w-[400px] text-xs text-left">
+                              <thead className="border-b border-slate-200 dark:border-zinc-800 text-[11px] text-slate-500">
+                                <tr>
+                                  <th className="py-2 pr-3 font-medium">Talent</th>
+                                  <th className="py-2 pr-3 font-medium">Grade</th>
+                                  <th className="py-2 pr-3 font-medium">Experience</th>
+                                  <th className="py-2 font-medium">Detail</th>
                                 </tr>
-                              ))}
-                            </tbody>
-                          </table>
+                              </thead>
+                              <tbody className="divide-y divide-slate-100 dark:divide-zinc-800">
+                                {talentList.map((t, i) => (
+                                  <tr key={i}>
+                                    <td className="py-2 pr-3 font-medium">{displayVal(t.talent) || "—"}</td>
+                                    <td className="py-2 pr-3">{displayVal(t.grade) || "—"}</td>
+                                    <td className="py-2 pr-3">{displayVal(t.experience) || "—"}</td>
+                                    <td className="py-2 text-slate-500">{displayVal(t.detail) || "—"}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
                         )}
 
                         {achList.length > 0 && (
@@ -827,30 +839,32 @@ export function SevakProfileViewModal({
                         )}
 
                         {langList.length > 0 && (
-                          <table className="w-full text-xs text-left">
-                            <thead className="border-b border-slate-200 dark:border-zinc-800 text-[11px] text-slate-500">
-                              <tr>
-                                <th className="py-2 pr-3 font-medium">Language</th>
-                                <th className="py-2 pr-3 font-medium">Listening</th>
-                                <th className="py-2 pr-3 font-medium">Reading</th>
-                                <th className="py-2 pr-3 font-medium">Speaking</th>
-                                <th className="py-2 font-medium">Writing</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100 dark:divide-zinc-800">
-                              {langList.map((l, i) => (
-                                <tr key={i}>
-                                  <td className="py-2 pr-3 font-medium">
-                                    {displayVal(l.languageName || l.language) || "—"}
-                                  </td>
-                                  <td className="py-2 pr-3">{displayVal(l.listening) || "—"}</td>
-                                  <td className="py-2 pr-3">{displayVal(l.reading) || "—"}</td>
-                                  <td className="py-2 pr-3">{displayVal(l.speaking) || "—"}</td>
-                                  <td className="py-2">{displayVal(l.writing) || "—"}</td>
+                          <div className="overflow-x-auto -mx-1 px-1">
+                            <table className="w-full min-w-[400px] text-xs text-left">
+                              <thead className="border-b border-slate-200 dark:border-zinc-800 text-[11px] text-slate-500">
+                                <tr>
+                                  <th className="py-2 pr-3 font-medium">Language</th>
+                                  <th className="py-2 pr-3 font-medium">Listening</th>
+                                  <th className="py-2 pr-3 font-medium">Reading</th>
+                                  <th className="py-2 pr-3 font-medium">Speaking</th>
+                                  <th className="py-2 font-medium">Writing</th>
                                 </tr>
-                              ))}
-                            </tbody>
-                          </table>
+                              </thead>
+                              <tbody className="divide-y divide-slate-100 dark:divide-zinc-800">
+                                {langList.map((l, i) => (
+                                  <tr key={i}>
+                                    <td className="py-2 pr-3 font-medium">
+                                      {displayVal(l.languageName || l.language) || "—"}
+                                    </td>
+                                    <td className="py-2 pr-3">{displayVal(l.listening) || "—"}</td>
+                                    <td className="py-2 pr-3">{displayVal(l.reading) || "—"}</td>
+                                    <td className="py-2 pr-3">{displayVal(l.speaking) || "—"}</td>
+                                    <td className="py-2">{displayVal(l.writing) || "—"}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
                         )}
                       </div>
                     </SectionBlock>
@@ -901,34 +915,36 @@ export function SevakProfileViewModal({
                     {!profile.examResults?.length ? (
                       <p className="text-xs text-slate-400">No exam marks recorded yet.</p>
                     ) : (
-                      <table className="w-full text-xs text-left">
-                        <thead className="border-b border-slate-200 dark:border-zinc-800 text-[11px] text-slate-500">
-                          <tr>
-                            <th className="py-2 pr-3 font-medium">Exam</th>
-                            <th className="py-2 pr-3 font-medium">Date</th>
-                            <th className="py-2 pr-3 font-medium">Marks</th>
-                            <th className="py-2 pr-3 font-medium">%</th>
-                            <th className="py-2 pr-3 font-medium">Grade</th>
-                            <th className="py-2 font-medium">Result</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100 dark:divide-zinc-800">
-                          {profile.examResults.map((ex, i) => (
-                            <tr key={i}>
-                              <td className="py-2 pr-3 font-medium">{ex.examName}</td>
-                              <td className="py-2 pr-3 text-slate-500">{formatDate(ex.examDate) || "—"}</td>
-                              <td className="py-2 pr-3">
-                                {ex.status === "Absent"
-                                  ? "Absent"
-                                  : `${ex.marksObtained} / ${ex.maxMarks}`}
-                              </td>
-                              <td className="py-2 pr-3">{ex.percentage}%</td>
-                              <td className="py-2 pr-3">{ex.grade}</td>
-                              <td className="py-2 font-semibold">{ex.result}</td>
+                      <div className="overflow-x-auto -mx-1 px-1">
+                        <table className="w-full min-w-[440px] text-xs text-left">
+                          <thead className="border-b border-slate-200 dark:border-zinc-800 text-[11px] text-slate-500">
+                            <tr>
+                              <th className="py-2 pr-3 font-medium">Exam</th>
+                              <th className="py-2 pr-3 font-medium">Date</th>
+                              <th className="py-2 pr-3 font-medium">Marks</th>
+                              <th className="py-2 pr-3 font-medium">%</th>
+                              <th className="py-2 pr-3 font-medium">Grade</th>
+                              <th className="py-2 font-medium">Result</th>
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 dark:divide-zinc-800">
+                            {profile.examResults.map((ex, i) => (
+                              <tr key={i}>
+                                <td className="py-2 pr-3 font-medium">{ex.examName}</td>
+                                <td className="py-2 pr-3 text-slate-500">{formatDate(ex.examDate) || "—"}</td>
+                                <td className="py-2 pr-3">
+                                  {ex.status === "Absent"
+                                    ? "Absent"
+                                    : `${ex.marksObtained} / ${ex.maxMarks}`}
+                                </td>
+                                <td className="py-2 pr-3">{ex.percentage}%</td>
+                                <td className="py-2 pr-3">{ex.grade}</td>
+                                <td className="py-2 font-semibold">{ex.result}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
                     )}
                   </SectionBlock>
                 </>

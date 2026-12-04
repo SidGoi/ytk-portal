@@ -506,16 +506,16 @@ export default function SevakDirectoryPage() {
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
+    <div className="space-y-5 sm:space-y-6">
+      <div className="bg-white/95 dark:bg-[#111216] rounded-3xl border border-slate-200/75 dark:border-zinc-800/85 p-5 shadow-[0_6px_28px_-10px_rgba(15,23,42,0.06)] dark:shadow-none flex flex-wrap items-center justify-between gap-4">
+        <div className="min-w-0">
           <div className="flex items-center flex-wrap gap-2">
-            <h1 className="text-xl font-semibold text-slate-900">Sevak Directory</h1>
-            <span className="rounded-lg bg-blue-50 border border-blue-200/70 px-2.5 py-0.5 text-xs font-semibold text-blue-700">
+            <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-zinc-100">Sevak Directory</h1>
+            <span className="rounded-full bg-blue-50 dark:bg-blue-950/50 border border-blue-200/70 dark:border-blue-800/60 px-3 py-0.5 text-xs font-semibold text-blue-700 dark:text-blue-300">
               {selectedBatch ? `Batch ${selectedBatch}` : "All Batches"}
             </span>
             {meta && (
-              <span className="rounded-lg bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600">
+              <span className="rounded-full bg-slate-100 dark:bg-zinc-900 px-3 py-0.5 text-xs font-medium text-slate-600 dark:text-zinc-300 tabular-nums">
                 {total} of{" "}
                 {filters.status === "All (Incl. Inactive)"
                   ? meta.totalInBatch
@@ -544,7 +544,7 @@ export default function SevakDirectoryPage() {
               </button>
             )}
           </div>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1">
             Filter and manage registered Sevaks by roll number, city area, kshetra, room, and profile attributes.
           </p>
         </div>
@@ -560,7 +560,7 @@ export default function SevakDirectoryPage() {
           />
           <ShareRegistrationLinkButton />
           <Link href="/sevaks/register">
-            <Button className="rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs cursor-pointer">
+            <Button className="rounded-full bg-blue-600 hover:bg-blue-700 text-white text-xs px-4 cursor-pointer">
               <UserPlus className="w-4 h-4 mr-1.5" />
               New Registration
             </Button>
@@ -568,7 +568,7 @@ export default function SevakDirectoryPage() {
         </div>
       </div>
 
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs">
+      <div className="bg-white/95 dark:bg-[#111216] rounded-3xl border border-slate-200/75 dark:border-zinc-800/85 shadow-[0_6px_28px_-10px_rgba(15,23,42,0.06)] dark:shadow-none overflow-hidden">
         {/* Primary Filters Bar */}
         <div className="p-4 border-b border-slate-200 space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 items-center">
@@ -1104,30 +1104,42 @@ export default function SevakDirectoryPage() {
                         {s.contact?.primary?.mobileNo || "—"}
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">
-                        <AppSelect
-                          size="sm"
-                          aria-label={`Availability for ${fullName}`}
-                          value={avail}
-                          onValueChange={(v) =>
-                            void updateAvailability(s._id, v, avail)
-                          }
-                          className={`h-7 rounded-full px-2.5 text-[11px] font-semibold ${availStyle}`}
-                          options={[
-                            { value: "Available", label: "Available" },
-                            { value: "Sick", label: "Sick" },
-                            { value: "Unavailable", label: "Unavailable" },
-                          ]}
-                        />
+                        {isLeft ? (
+                          <span className="inline-flex items-center rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-[11px] font-semibold text-rose-700">
+                            Inactive
+                          </span>
+                        ) : (
+                          <AppSelect
+                            size="sm"
+                            aria-label={`Availability for ${fullName}`}
+                            value={avail}
+                            onValueChange={(v) =>
+                              void updateAvailability(s._id, v, avail)
+                            }
+                            className={`h-7 rounded-full px-2.5 text-[11px] font-semibold ${availStyle}`}
+                            options={[
+                              { value: "Available", label: "Available" },
+                              { value: "Sick", label: "Sick" },
+                              { value: "Unavailable", label: "Unavailable" },
+                            ]}
+                          />
+                        )}
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">
                         <div className="flex items-center gap-3 whitespace-nowrap">
                           {["Not Arrived", "Arrived", "Not Complete"].map((st) => (
-                            <label key={st} className="inline-flex items-center gap-1 cursor-pointer">
+                            <label
+                              key={st}
+                              className={`inline-flex items-center gap-1 ${
+                                isLeft ? "cursor-not-allowed opacity-65" : "cursor-pointer"
+                              }`}
+                            >
                               <input
                                 type="checkbox"
+                                disabled={isLeft}
                                 checked={s.status === st}
                                 onChange={() => updateStatus(s._id, st, s.status)}
-                                className="rounded border-slate-300 text-blue-600 cursor-pointer"
+                                className="rounded border-slate-300 text-blue-600 cursor-pointer disabled:cursor-not-allowed"
                               />
                               <span
                                 className={`text-[11px] font-medium ${
@@ -1221,7 +1233,7 @@ export default function SevakDirectoryPage() {
           </table>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#111] px-4 py-3 text-xs text-slate-600 dark:text-zinc-400 rounded-b-xl">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 dark:border-zinc-800 bg-white dark:bg-[#111216] px-4 py-3 text-xs text-slate-600 dark:text-zinc-400 rounded-b-3xl">
           <span>
             Showing all <span className="font-semibold text-slate-900 dark:text-zinc-100">{sevaks.length}</span> matching Sevak(s)
             {meta?.totalInBatch ? ` out of ${meta.totalInBatch} in batch` : ""}

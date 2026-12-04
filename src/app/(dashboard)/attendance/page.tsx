@@ -142,9 +142,9 @@ export default function AttendancePage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center flex-wrap gap-2.5">
           <Link href="/settings">
-            <Button variant="secondary" size="sm">
+            <Button variant="secondary" size="sm" className="rounded-full px-4">
               <Link2 className="w-4 h-4 mr-1.5" />
               Integration Settings
             </Button>
@@ -152,6 +152,7 @@ export default function AttendancePage() {
           <Button
             variant="default"
             size="sm"
+            className="rounded-full px-4"
             onClick={() => setRefreshTick((t) => t + 1)}
             disabled={loading}
           >
@@ -166,20 +167,20 @@ export default function AttendancePage() {
         {stats.map((stat) => {
           const Icon = stat.icon;
           return (
-            <Card key={stat.label} className="p-4 flex items-center justify-between">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+            <Card key={stat.label} className="rounded-3xl p-4 sm:p-5 flex-row items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-zinc-400 truncate">
                   {stat.label}
                 </p>
                 {loading && data.records.length === 0 ? (
                   <Skeleton className="h-7 w-12 mt-1.5 rounded-md bg-slate-200/80 dark:bg-zinc-800" />
                 ) : (
-                  <p className="text-2xl font-bold text-slate-900 dark:text-zinc-100 mt-1">
+                  <p className="text-2xl font-bold text-slate-900 dark:text-zinc-100 mt-1 tabular-nums">
                     {stat.value}
                   </p>
                 )}
               </div>
-              <div className={`w-10 h-10 rounded-xl border flex items-center justify-center ${stat.tint}`}>
+              <div className={`w-10 h-10 rounded-2xl border flex items-center justify-center shrink-0 ${stat.tint}`}>
                 <Icon className="w-5 h-5" />
               </div>
             </Card>
@@ -188,7 +189,7 @@ export default function AttendancePage() {
       </div>
 
       {/* Filter Bar */}
-      <Card className="p-4">
+      <Card className="rounded-3xl p-4 sm:p-5">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="relative sm:col-span-2">
             <Search className="w-4 h-4 text-slate-400 dark:text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />

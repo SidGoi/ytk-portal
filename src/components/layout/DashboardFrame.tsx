@@ -6,6 +6,7 @@ import { Sidebar } from "@/components/layout/Sidebar";
 import { LoginToastListener } from "@/components/layout/LoginToastListener";
 import { TaskNotificationCenter } from "@/components/layout/TaskNotificationCenter";
 import { SessionIdleGuard } from "@/components/layout/SessionIdleGuard";
+import { isSessionExpiryEnforced } from "@/lib/sessionTimeout";
 
 interface DashboardFrameProps {
   role?: string;
@@ -26,6 +27,7 @@ export function DashboardFrame({
 }: DashboardFrameProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const enforceSuperAdminTimeout = isSessionExpiryEnforced({ role, isPermanent });
 
   useEffect(() => {
     if (!mobileOpen) return;
@@ -44,7 +46,7 @@ export function DashboardFrame({
   return (
     <div className="min-h-screen flex bg-[#edf1f7] dark:bg-[#07080a] text-slate-900 dark:text-neutral-100">
       <LoginToastListener />
-      <SessionIdleGuard />
+      {enforceSuperAdminTimeout && <SessionIdleGuard />}
 
       <Sidebar
         role={role}
